@@ -7,7 +7,7 @@
 | Owner | Abdullah Faruk Özbek |
 | Reviewer | Hasan Yalçın Arıkanoğlu |
 | Draft date | 12 November 2026 |
-| Status | Original draft approved by Hasan on 12 November. Faruk approved publication of the review fixes on 13 November. Hasan's follow-up review is pending. API client blocked by WBS-1.1. |
+| Status | Foundation merged in PR #39. API client local draft added on 26 November. The draft depends on PR #49 and needs Faruk's review before publication. |
 
 ## 1. Purpose and scope
 
@@ -34,7 +34,7 @@ This note supports the later Design Spec. It is not a replacement for the formal
 | FR-13 to FR-23 | Source, question, summary and quiz placeholders. | Copy reflects the specified flows. No feature is claimed complete. |
 | FR-27 to FR-34 | Study-plan and monitoring placeholders. | No grades, plans or usage totals are fabricated. |
 | FR-08, FR-09, FR-12 | Administrator account-management placeholder. | No account mutation is possible. |
-| NFR-26 | Contract-first API integration remains a dependency. | No `contracts/openapi.yaml` exists on the inspected main revision, `e7f2398`. No endpoints are invented. |
+| NFR-26 | Contract-derived API types and a web adapter are in a local draft. | See [API client](api-client.md). Backend and page integration remain pending. |
 
 ## 3. Structure
 
@@ -101,7 +101,7 @@ Unknown URLs have a recovery link to the login page.
 WBS-1.6 is not complete until its API client is generated from the agreed contract.
 Burak leads WBS-1.1 in issue #10, with Metin and Berkay in #11 and #12.
 
-After the contract is merged:
+Completion checklist:
 
 1. Agree the generator and output location with the API owners.
 2. Generate the client from `contracts/openapi.yaml`. Do not hand-edit generated files.
@@ -110,8 +110,11 @@ After the contract is merged:
 5. Add contract-based tests with mocked responses.
 6. Re-run the checks and ask Hasan to review the completed issue.
 
-Until then, a PR for this slice must say `Refs #18`, not claim that #18 is complete.
-The issue remains open. The team can split the remaining client work into a linked issue if it agrees.
+The [26 November client draft](api-client.md) implements generation, a drift check, an application adapter and mocked contract tests.
+It uses the cookie contract from PR #49. Update the branch after that PR merges.
+Faruk must read the draft before publication. Hasan's client review remains pending.
+Issue #18 is currently closed. The supplied team feedback recommends reopening it, with Burak to decide.
+Until that decision and review, use `Refs #18` and do not claim that WBS-1.6 is complete.
 
 ## 7. Review and handoff
 
