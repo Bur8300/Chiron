@@ -201,7 +201,7 @@ The [access and privacy design](access-privacy.md) decides the points about pass
 | Point | Proposal in this draft | Decides in |
 |---|---|---|
 | Account takeover at activation. With only the portal ID, a person who knows the portal ID of another user can activate that account first. | Add a second check, for example a one-time activation code for each user in the portal data. This changes FR-02, so the team must decide. | Team decision; Requirements Analysis |
-| Monthly token limit for each student | Not set | Design Specification (FR-37 note) |
+| Monthly token limit for each student | Default 500,000 tokens, see the [gateway design](gateway.md), section 5.3 | Design Specification (FR-37 note) |
 | Where bge-m3 runs | Not set | WBS-4.1, WBS-9.1 |
 | Redis on GCP (Memorystore or another service) | Not set | WBS-9.1 (Berkay) |
 | Scheduler for the weekly planning run | Not set | WBS-1.7, WBS-6.1 |

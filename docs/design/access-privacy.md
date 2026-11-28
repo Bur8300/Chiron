@@ -169,7 +169,7 @@ The AI providers receive the question, the passages of the selected sources and 
 
 - **Proposal:** the gateway sends no name, portal ID or user ID to a provider. It records the token usage for the student inside Chiron (FR-35).
 - Uploaded files can have personal data in them. The student chooses what to upload.
-- The providers are outside Turkey. WBS-8.1 must choose providers that do not use API data for training. The team must write this in the gateway design.
+- The providers are outside Turkey. Chiron uses only providers that do not use API data for training, in the tier that Chiron uses. The [gateway design](gateway.md), section 3.2, gives this rule. WBS-8.3 chooses the models with this rule.
 
 ### 7.3 Logs
 

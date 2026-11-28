@@ -1,0 +1,282 @@
+# LLM Gateway Design (WBS-8.1)
+
+| Field | Details |
+|---|---|
+| WBS activity | WBS-8.1 Gateway design (task T-08, issue #27) |
+| Owner | Burak Emre Polat |
+| Reviewer | Metin Furkan Amarat |
+| Used by | WBS-8.2 gateway tests (Berkay), WBS-8.3 LLM gateway (Burak), WBS-4.4 cited question answering, WBS-5.3 summary and quiz generation, WBS-6.x study planner, WBS-7.x dashboards |
+| Status | Draft, 29.11.2026. The due date in the plan was 08.11.2026. |
+
+This note describes how Chiron sends AI requests to the providers.
+It gives the provider chain, the retry and time-out rules and the monthly token limit for each student.
+It builds on the [architecture note](architecture.md), the [access and privacy design](access-privacy.md), the [database design](database.md) and the [API contract](../../contracts/openapi.yaml).
+
+Requirements: FR-35, FR-36, FR-37, NFR-09, NFR-17, NFR-18, NFR-19. Use case: UC-11.
+Items marked **Proposal** are not decided yet. The review of this PR decides them.
+
+## 1. Decisions
+
+| Decision | Section | Who |
+|---|---|---|
+| All AI requests go through one gateway in `backend/app/ai/`. The gateway uses the LiteLLM Router. | 2 | Charter; architecture note |
+| This note does not name the providers or the models. It gives the roles and the selection rules. WBS-8.3 chooses the models and writes them in the configuration. | 3 | Burak, 26.11.2026 |
+| Chiron uses only provider tiers that do not use API data for training. This rule also applies to the free tiers. | 3.2 | Burak, 26.11.2026 (access and privacy design, section 7.2) |
+| The provider chain has three roles: primary (free tier), secondary (free tier of another company), paid fallback. | 3 | Burak, 26.11.2026 |
+| Retry and time-out rules in section 4. | 4 | Burak, 26.11.2026, open for team review |
+| The gateway checks the limit before the request and records the real tokens after the request. The last request of a student can go a little over the limit. | 5.2 | Burak, 26.11.2026 |
+| The monthly limit is a configuration value. Section 5.3 gives the formula and a default. The Design Specification gives the final value. | 5.3 | Burak, 26.11.2026 |
+
+## 2. Place in the system
+
+The gateway is a Python module in `backend/app/ai/gateway/`. It is not a separate service.
+The API process (questions) and the worker process (summaries, quizzes, study steps) both call it.
+No other code calls a language model provider directly.
+
+Limits of the gateway:
+
+- **Embeddings.** The bge-m3 embeddings of passages and questions (WBS-4.1) do not go through the gateway. They do not count for the monthly limit of the student. If bge-m3 runs on a paid hosted API (open point in the architecture note, section 6), WBS-4.1 adds its cost to the team budget check (section 5.4).
+- **Prompt injection (NFR-07).** The gateway sends the messages as it gets them. It does not change or check their content. The generation code (WBS-4.4, WBS-5.3) builds the prompts so that the text of an uploaded file is only content (NFR-07).
+
+The gateway has one entry point for each kind of call:
+
+- `stream(student_id, purpose, messages, deadline)` for questions. It returns the answer in parts.
+- `complete(student_id, purpose, messages, deadline, job_id)` for jobs. It returns the full answer.
+
+`purpose` is one of `question`, `summary`, `quiz`, `study_plan` (the `token_purpose` type in the database).
+`deadline` is the time when the caller stops waiting. Section 4 gives the values.
+
+Each call does these steps (UC-11):
+
+1. Check the monthly limit of the student (section 5). If the student is over the limit, stop. Do not send a request.
+2. Send the request to the first provider of the chain (section 3).
+3. If the provider fails, apply the rules of section 4.
+4. Record the tokens of the request in `token_usage` (section 5.1).
+5. Return the answer, or an error if all providers fail.
+
+## 3. Providers and fallback order (FR-36, NFR-17)
+
+### 3.1 Roles
+
+| Order | Role | Purpose |
+|---|---|---|
+| 1 | Primary | Free tier. Takes all requests in normal operation. |
+| 2 | Secondary | Free tier of another company. Takes the requests when the primary fails or rate-limits. |
+| 3 | Paid fallback | Paid API. Takes the requests when both free tiers fail. Limited by the team budget (section 5.4). |
+
+The secondary must be from another company than the primary.
+Then an outage or a rate limit of one company does not stop both free providers.
+
+### 3.2 Selection rules
+
+WBS-8.3 chooses a model for each role. Each model must meet all these rules:
+
+- **No training on API data.** The provider does not use the requests to train its models, in the tier that Chiron uses (access and privacy design, section 7.2). The questions and the uploaded sources go to the provider, and they can contain personal data. The providers are outside Turkey (KVKK).
+  - Free tiers often have other data terms than paid tiers. If the free tier of a provider uses API data for training, Chiron does not use that free tier, also when it costs nothing.
+  - Write the link to the data terms of the tier next to each model in the configuration file.
+  - The reviewer of the WBS-8.3 PR checks each link before the merge.
+- **LiteLLM support** with streaming and token usage in the response.
+- **Turkish.** The model answers in good Turkish (NFR-11). Check this with some questions from the evaluation set (WBS-10.2) before the choice.
+- **Context.** The model accepts the prompt of the largest summary job.
+- **Price.** The paid fallback has a blended price of at most $1.33 for 1 million tokens. Section 5.3 explains this value.
+  - Blended price = (9 × input price + 1 × output price) / 10.
+  - **Proposal:** the ratio of input tokens to output tokens is 9:1, because the prompts contain the source passages. WBS-8.3 measures the real ratio and checks the rule again with it.
+
+### 3.3 Configuration
+
+The chain is in the configuration, not in the code. A change of a model does not need a code change.
+
+- The order of the chain and the model names are in a configuration file in `backend/`.
+- Each model has a `tier` value in the configuration: `free` or `paid`. Section 5.1 uses it for `cost_usd`.
+- The API keys are environment variables. On GCP they come from Secret Manager. They are never in the repository.
+- A role with no API key is skipped. Then development works with only one free key.
+- The tests use mocked providers (WBS-1.5). They send no real request and cost nothing.
+
+## 4. Retry and time-out rules (FR-36, NFR-09, NFR-17, NFR-18)
+
+### 4.1 Kinds of failure
+
+| Failure | Action |
+|---|---|
+| `429` rate limit, `5xx` error, connection error | Wait 1 second. Try the same provider again one time. If it fails again, go to the next provider. If `Retry-After` is longer than 2 seconds, go to the next provider at once. |
+| Time-out (section 4.2) | Go to the next provider at once. Do not try the same provider again. |
+| `401` or `403` (wrong or expired API key) | Go to the next provider at once. Write an error log, because the configuration is wrong. |
+| `400` (bad request, for example the prompt is too long) | Stop. Do not try other providers. Return an error. |
+| Invalid answer (for example no text) | Treat it like a `5xx` error. |
+
+The validation of the content (for example an invalid quiz or LaTeX that does not compile) is not a gateway failure.
+The generation code (WBS-5.3) handles it with the job rules (FR-25).
+
+### 4.2 Time-outs
+
+| Call | Rule | Source |
+|---|---|---|
+| Question (`stream`) | The first part of the answer must come in 8 seconds. If not, go to the next provider. | NFR-09 (10 seconds) |
+| Question (`stream`), all attempts | If no provider started the answer after 30 seconds, stop and return an error. | Proposal |
+| Job request (`complete`) | The time-out of one request is 45 seconds or the time left until the deadline of the job, whichever is shorter. | Proposal |
+| Job, all attempts | The job has 2 minutes in total (NFR-18). The gateway gets the deadline of the job. It does not start a new attempt when less than 10 seconds are left. | NFR-18 |
+
+**Time budget of a question (NFR-09).** The 10 seconds start when the client sends the question.
+**Proposal:** the 10 seconds are split as in this table.
+
+| Step | Time |
+|---|---|
+| API: token check, limit check, retrieval of the passages (pgvector), prompt | At most 2 seconds |
+| Gateway: first part of the answer from the first provider | At most 8 seconds |
+
+The API gives the gateway the deadline `sent time + 10 seconds`.
+The first-part time-out of the first provider is the time left until this deadline, at most 8 seconds.
+WBS-4.4 measures the time of retrieval. If it takes more than 2 seconds, the first-part time-out gets shorter.
+
+**Open point: NFR-09 during a fallback.** NFR-09 gives 10 seconds with no exception.
+When the first provider fails, the second provider starts after the first one, so the answer can start later than 10 seconds.
+The team and the Test Specification decide one of these:
+
+- NFR-09 is measured in normal operation, and the fallback has its own limit (30 seconds in this draft).
+- The first-part time-out is much shorter (for example 4 seconds), so that the second provider also has time inside the 10 seconds. A slow but working provider then causes more fallbacks.
+
+### 4.3 After the answer started
+
+The gateway does not fall back after the first part of an answer reached the student.
+A second provider would write a different answer, and the student already sees the first one.
+
+- For a question, the API sends the `error` event of the stream with a `Problem` (contract, `askQuestion`).
+- For a job, the job becomes `failed`. The student can try again (FR-25).
+
+### 4.4 All providers fail (UC-11 E2)
+
+The gateway returns the error code `ai_unavailable`.
+
+- For a question, the `error` event has this code. The client shows a message and the student can ask again.
+- For a job, `error_code` is `ai_unavailable`.
+
+## 5. Token usage and the monthly limit (FR-35, FR-37, NFR-19)
+
+### 5.1 Records (FR-35)
+
+The gateway writes one `token_usage` row for each provider request that used tokens:
+
+- `student_id`, `purpose`, `job_id` (only for jobs),
+- `provider` and `model` of the provider that answered,
+- `prompt_tokens` and `completion_tokens` from the response of the provider,
+- `cost_usd`:
+  - For a model with `tier: free` in the configuration, `cost_usd` is always `0`. The LiteLLM price data often gives the paid price of a model, also when Chiron calls it on a free tier. The gateway ignores this price.
+  - For a model with `tier: paid`, `cost_usd` comes from the LiteLLM price data.
+
+Rules:
+
+- For a stream, the gateway asks the provider for the token usage at the end of the stream. If the provider does not give it, the gateway counts the tokens with the LiteLLM token counter.
+- If a stream stops after it started, the gateway records the tokens up to that point.
+- A request that failed before the answer started (for example `429`) used no tokens. The gateway writes no row for it.
+- The weekly planning run records its requests for the student of the plan, with `purpose = study_plan`.
+
+### 5.2 Limit check (FR-37)
+
+1. Before each request, the gateway adds `prompt_tokens + completion_tokens` of the student in the current month.
+2. If the sum is equal to or more than the limit, the gateway stops. It sends no request (FR-37).
+3. If the sum is less than the limit, the gateway sends the request. It records the real tokens after the request.
+
+The last request of a student can go over the limit by the size of one request.
+Two requests of one student at the same time can also both pass the check.
+We accept this. The overshoot is small, and the team budget has its own check (section 5.4).
+
+All purposes and all providers count, also the free tiers. The limit shares the AI use fairly between the students.
+
+The API checks the limit also before it accepts a request (contract: `askQuestion`, summary and quiz jobs).
+Then the student gets `429 token_limit_reached` with `resets_at` at once (FR-37).
+`GET /me/token-usage` shows `used_tokens`, `limit_tokens` and `resets_at`.
+
+**Proposal:** a month is a calendar month in the `Europe/Istanbul` time zone.
+The limit resets on the first day of the month at 00:00. `resets_at` is this time.
+
+### 5.3 Value of the limit
+
+The limit is a configuration value (for example `CHIRON_MONTHLY_TOKEN_LIMIT`). The Design Specification gives the final value (architecture note, section 6).
+
+Formula. All requests must stay under the paid budget, also when all requests go to the paid fallback:
+
+```
+limit for each student = paid budget / (number of students × price of the paid fallback for 1 token)
+```
+
+**Proposal for the default:** 500,000 tokens for each student in a month.
+
+- Paid budget: $20 in a month for the whole team (NFR-19).
+- Number of students: 30 in the mock portal data ([portal data design](portal-data.md)).
+- 30 × 500,000 = 15 million tokens. $20 / 15 million tokens = $1.33 for 1 million tokens.
+- So the default is safe when the paid fallback costs at most $1.33 for 1 million tokens (selection rule in section 3.2).
+
+Rough size: one question with its passages uses about 5,000 tokens. Then 500,000 tokens are about 100 questions in a month.
+WBS-8.3 measures the real sizes. The Design Specification uses them for the final value.
+
+### 5.4 Team budget for the paid fallback (NFR-19)
+
+The limit of section 5.3 is not enough alone. The number of students or the price can change.
+
+**Proposal:**
+
+- The gateway adds `cost_usd` of all students in the current month. Free models have `cost_usd = 0` (section 5.1), so only the paid fallback counts.
+- If the sum reaches the paid budget ($20), the gateway removes the paid fallback from the chain until the next month. The free tiers still work.
+- When the sum reaches 80% of the budget, the gateway writes a warning log. Burak checks it.
+- The team also sets a spend limit in the account of the paid provider, if the provider has one.
+
+### 5.5 Weekly planning run
+
+The planning run is not started by the student (UC-12), but its requests count for the student (UC-11).
+
+**Proposal:** if the student is over the limit, the planner makes the study steps with simple rules and no AI request.
+Then each weak student still gets a weekly plan (FR-30). WBS-6.1 (Hasan) decides this.
+
+## 6. Privacy (access and privacy design, section 7.2)
+
+- The gateway sends no name, portal ID or user ID to a provider. It does not set the `user` field of the request.
+- The gateway does not write the prompts or the answers to the logs. It writes the provider, the model, the purpose, the token counts, the time and the error codes.
+- The LiteLLM proxy server, its database and its dashboard are not used. Chiron uses LiteLLM only as a Python library. The usage data stays in the Chiron database.
+
+## 7. Tests (WBS-8.2)
+
+The tests use mocked providers. They send no real request.
+
+| Test | Requirement |
+|---|---|
+| Each request makes one `token_usage` row with the right student, purpose, provider and tokens. | FR-35 |
+| Primary returns `5xx` two times: the secondary answers. | FR-36, NFR-17 |
+| Primary returns `429` one time, then answers: the primary answers after one retry. | NFR-17 |
+| Primary returns `429` with `Retry-After` longer than 2 seconds: no retry, the secondary answers. | Section 4.1 |
+| Primary returns `400`: no retry, no other provider is called, the result is an error. | Section 4.1 |
+| Primary does not start the stream in 8 seconds: the secondary answers. | FR-36, NFR-09 |
+| Retrieval took 4 seconds: the first-part time-out of the primary is 6 seconds. | NFR-09, section 4.2 |
+| Primary has a wrong API key: the secondary answers and an error log is written. | FR-36 |
+| A job request does not answer in 45 seconds: the next provider is called. | Section 4.2 |
+| A job with 30 seconds left: the time-out of the next request is 30 seconds, not 45. | NFR-18, section 4.2 |
+| All providers fail: the result is `ai_unavailable`. | UC-11 E2 |
+| Stream stops after the first part: `error` event, no fallback, tokens up to that point are recorded. | Section 4.3 |
+| Student at the limit: no request is sent, the result is `token_limit_reached` with `resets_at`. | FR-37 |
+| Student one token under the limit: the request is sent. | FR-37 |
+| Usage of the last month does not count in the new month. | FR-37 |
+| Paid budget reached: the paid fallback is not called, the free tiers still answer. | NFR-19 |
+| Paid usage reaches 80% of the budget: a warning log is written. | Section 5.4 |
+| A free model with a LiteLLM price: the row has `cost_usd = 0`, and the paid budget does not change. | Sections 5.1, 5.4 |
+| A job with less than 10 seconds left does not start a new attempt. | NFR-18 |
+| No name, portal ID or user ID is in the request to the provider. | Section 6 |
+
+## 8. Open points
+
+| Point | Proposal in this draft | Decides in |
+|---|---|---|
+| Models for the three roles | Selection rules in section 3.2 | WBS-8.3 |
+| Final value of the monthly limit | Default 500,000 tokens (section 5.3) | Design Specification |
+| Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
+| Planning run for a student over the limit | Rule-based steps (section 5.5) | WBS-6.1 (Hasan) |
+| Team budget check for the paid fallback | Section 5.4 | Review of this PR |
+| Time-outs of 30 seconds (question) and 45 seconds (job request) | Section 4.2 | Review of this PR |
+| NFR-09 during a fallback | Two options in section 4.2 | Team decision; Test Specification |
+| Ratio of input tokens to output tokens for the blended price | 9:1 (section 3.2) | WBS-8.3 measures it |
+
+## 9. Changes for other activities
+
+| Change | Activity |
+|---|---|
+| Contract: write `ai_unavailable` as an example code of the `error` event of `askQuestion` and of `Job.error_code` | WBS-1.1 (small contract PR) |
+| Architecture note, section 6: link the open point "Monthly token limit" to section 5.3 of this note | This PR |
+| Mocked providers that can return `429`, `5xx`, a slow first part and a broken stream | WBS-8.2 (Berkay) |
