@@ -169,7 +169,10 @@ The AI providers receive the question, the passages of the selected sources and 
 
 - **Proposal:** the gateway sends no name, portal ID or user ID to a provider. It records the token usage for the student inside Chiron (FR-35).
 - Uploaded files can have personal data in them. The student chooses what to upload.
-- The providers are outside Turkey. Chiron uses only providers that do not use API data for training, in the tier that Chiron uses. The [gateway design](gateway.md), section 3.2, gives this rule. WBS-8.3 chooses the models with this rule.
+- Chiron sends the AI requests to EVREN, an LLM platform of the Presidency of Defence Industries of Turkey (Savunma Sanayii Başkanlığı, SSB). The [gateway design](gateway.md), section 3, gives the details.
+- The team expects that EVREN runs the models in Turkey. Then the data does not leave Turkey. No written source confirms this yet. The team must confirm it before Chiron uses real student data. Until then, Chiron uses only the mock portal data.
+- Chiron uses only providers that do not use API data for training. This rule applies to EVREN and to an external fallback (gateway design, section 3.2).
+- An external fallback is outside Turkey, so the data leaves Turkey. The team decides the KVKK basis for this before it adds an external fallback (gateway design, section 3.4).
 
 ### 7.3 Logs
 
@@ -201,7 +204,7 @@ The AI providers receive the question, the passages of the selected sources and 
 | `404` or `403` for a resource of another user | Proposal in section 6.1 | Review |
 | One origin for the web application and the API | Needed for the cookie (section 3.2) | WBS-9.1 (Berkay) |
 | Client IP address behind the Cloud Run front end | Needed for the IP limit (section 4) | WBS-9.1 (Berkay) |
-| AI providers that do not use API data for training | Needed for KVKK (section 7.2) | WBS-8.1 (Burak) |
+| Where EVREN runs the models, and its data terms | Needed for KVKK (section 7.2). Open point in the gateway design, section 8. | Burak, with a written source |
 | GCP region of the database and the files | Not set | WBS-9.1 (Berkay) |
 
 ## 9. Changes for other activities

@@ -5,7 +5,7 @@
 | WBS activity | WBS-8.1 Gateway design (task T-08, issue #27) |
 | Owner | Burak Emre Polat |
 | Reviewer | Metin Furkan Amarat |
-| Used by | WBS-8.2 gateway tests (Berkay), WBS-8.3 LLM gateway (Burak), WBS-4.4 cited question answering, WBS-5.3 summary and quiz generation, WBS-6.x study planner, WBS-7.x dashboards |
+| Used by | WBS-8.2 gateway tests (Berkay), WBS-8.3 LLM gateway (Burak), WBS-4.4 cited question answering, WBS-5.3 summary generation, WBS-5.4 quiz generation, WBS-6.x study planner, WBS-7.x dashboards |
 | Status | Draft, 29.11.2026. The due date in the plan was 08.11.2026. |
 
 This note describes how Chiron sends AI requests to the providers.
@@ -20,9 +20,10 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | Decision | Section | Who |
 |---|---|---|
 | All AI requests go through one gateway in `backend/app/ai/`. The gateway uses the LiteLLM Router. | 2 | Charter; architecture note |
-| This note does not name the providers or the models. It gives the roles and the selection rules. WBS-8.3 chooses the models and writes them in the configuration. | 3 | Burak, 26.11.2026 |
-| Chiron uses only provider tiers that do not use API data for training. This rule also applies to the free tiers. | 3.2 | Burak, 26.11.2026 (access and privacy design, section 7.2) |
-| The provider chain has three roles: primary (free tier), secondary (free tier of another company), paid fallback. | 3 | Burak, 26.11.2026 |
+| EVREN is the main LLM platform of Chiron. | 3 | Team decision (the first decision of the team). Written in this note on 29.11.2026 after the review of Metin. |
+| The provider chain has three roles: primary (an EVREN model), secondary (an EVREN model of another model family), external fallback (a provider outside EVREN, only if the team adds one). | 3.2 | Burak, 29.11.2026 |
+| WBS-8.3 chooses the two EVREN models with the rules in section 3.2. | 3.2 | Burak, 29.11.2026 |
+| Chiron uses only providers that do not use API data for training. This rule applies to EVREN and to an external fallback. | 3.2 | Burak, 26.11.2026 (access and privacy design, section 7.2) |
 | Retry and time-out rules in section 4. | 4 | Burak, 26.11.2026, open for team review |
 | The gateway checks the limit before the request and records the real tokens after the request. The last request of a student can go a little over the limit. | 5.2 | Burak, 26.11.2026 |
 | The monthly limit is a configuration value. Section 5.3 gives the formula and a default. The Design Specification gives the final value. | 5.3 | Burak, 26.11.2026 |
@@ -36,7 +37,7 @@ No other code calls a language model provider directly.
 Limits of the gateway:
 
 - **Embeddings.** The bge-m3 embeddings of passages and questions (WBS-4.1) do not go through the gateway. They do not count for the monthly limit of the student. If bge-m3 runs on a paid hosted API (open point in the architecture note, section 6), WBS-4.1 adds its cost to the team budget check (section 5.4).
-- **Prompt injection (NFR-07).** The gateway sends the messages as it gets them. It does not change or check their content. The generation code (WBS-4.4, WBS-5.3) builds the prompts so that the text of an uploaded file is only content (NFR-07).
+- **Prompt injection (NFR-07).** The gateway sends the messages as it gets them. It does not change or check their content. The generation code (WBS-4.4, WBS-5.3, WBS-5.4) builds the prompts so that the text of an uploaded file is only content (NFR-07).
 
 The gateway has one entry point for each kind of call:
 
@@ -56,41 +57,70 @@ Each call does these steps (UC-11):
 
 ## 3. Providers and fallback order (FR-36, NFR-17)
 
-### 3.1 Roles
+### 3.1 EVREN
+
+EVREN is an LLM platform of the Presidency of Defence Industries of Turkey (Savunma Sanayii Başkanlığı, SSB).
+Burak gave these facts on 29.11.2026:
+
+- A user logs in to EVREN with e-Devlet.
+- Each account gets 15 million tokens each day.
+- The models are `glm-5.3`, `deepseek-v4.1-flash`, `gemma-4-31b` and `qwen3.8-flash-next`.
+- The API is compatible with the OpenAI API (`https://evren-llmapi.ssyz.org.tr/v1`). LiteLLM calls it as an OpenAI-compatible provider.
+
+These points are not confirmed by a written source yet (section 8):
+
+- **Where the models run.** The team expects that EVREN runs the models in Turkey, because SSB runs the platform. If this is true, the AI requests do not leave Turkey (KVKK). Metin said in the review that EVREN can send the requests to the original providers. A written source must decide this.
+- **Data terms.** EVREN does not use the API data for training.
+- **Cost.** The daily quota has no cost for Chiron.
+
+### 3.2 Roles
 
 | Order | Role | Purpose |
 |---|---|---|
-| 1 | Primary | Free tier. Takes all requests in normal operation. |
-| 2 | Secondary | Free tier of another company. Takes the requests when the primary fails or rate-limits. |
-| 3 | Paid fallback | Paid API. Takes the requests when both free tiers fail. Limited by the team budget (section 5.4). |
+| 1 | Primary | An EVREN model. Takes all requests in normal operation. |
+| 2 | Secondary | An EVREN model of another model family. Takes the requests when the primary fails, rate-limits or does not answer in time. |
+| 3 | External fallback | A provider outside EVREN. **Not set.** The team adds it only when it is necessary (section 3.4). |
 
-The secondary must be from another company than the primary.
-Then an outage or a rate limit of one company does not stop both free providers.
+Limits of this chain:
 
-### 3.2 Selection rules
+- The primary and the secondary use the same EVREN account. When the daily quota is used up, both fail (section 5.5).
+- An outage of EVREN stops both. Only an external fallback helps then.
+- FR-36 says "another AI provider". The team decides if two EVREN models meet FR-36, or if FR-36 needs an external fallback (section 8).
 
-WBS-8.3 chooses a model for each role. Each model must meet all these rules:
+WBS-8.3 chooses the primary and the secondary from the EVREN models. Each model must meet all these rules:
 
-- **No training on API data.** The provider does not use the requests to train its models, in the tier that Chiron uses (access and privacy design, section 7.2). The questions and the uploaded sources go to the provider, and they can contain personal data. The providers are outside Turkey (KVKK).
-  - Free tiers often have other data terms than paid tiers. If the free tier of a provider uses API data for training, Chiron does not use that free tier, also when it costs nothing.
-  - Write the link to the data terms of the tier next to each model in the configuration file.
+- **Another model family.** The secondary is from another model family than the primary. Then a problem of one model does not stop both.
+- **No training on API data** (access and privacy design, section 7.2). The questions and the uploaded sources go to the provider, and they can contain personal data.
+  - Write the link to the data terms next to each model in the configuration file.
   - The reviewer of the WBS-8.3 PR checks each link before the merge.
 - **LiteLLM support** with streaming and token usage in the response.
 - **Turkish.** The model answers in good Turkish (NFR-11). Check this with some questions from the evaluation set (WBS-10.2) before the choice.
 - **Context.** The model accepts the prompt of the largest summary job.
-- **Price.** The paid fallback has a blended price of at most $1.33 for 1 million tokens. Section 5.3 explains this value.
-  - Blended price = (9 × input price + 1 × output price) / 10.
-  - **Proposal:** the ratio of input tokens to output tokens is 9:1, because the prompts contain the source passages. WBS-8.3 measures the real ratio and checks the rule again with it.
 
 ### 3.3 Configuration
 
 The chain is in the configuration, not in the code. A change of a model does not need a code change.
 
 - The order of the chain and the model names are in a configuration file in `backend/`.
-- Each model has a `tier` value in the configuration: `free` or `paid`. Section 5.1 uses it for `cost_usd`.
-- The API keys are environment variables. On GCP they come from Secret Manager. They are never in the repository.
-- A role with no API key is skipped. Then development works with only one free key.
+- Each model has a `tier` value in the configuration: `free` or `paid`. The EVREN models are `free`. Section 5.1 uses this value for `cost_usd`.
+- The API keys are environment variables (for example `EVREN_API_KEY`). On GCP they come from Secret Manager. They are never in the repository.
+- A role with no API key is skipped. Then development works with only the EVREN key.
 - The tests use mocked providers (WBS-1.5). They send no real request and cost nothing.
+
+### 3.4 External fallback
+
+The team adds an external fallback only when it decides that it is necessary. For example:
+
+- EVREN has outages or quota problems in development or in the tests.
+- The team decides that FR-36 needs a provider outside EVREN.
+
+An external fallback must meet the rules of section 3.2. It must also meet these rules:
+
+- **KVKK.** An external provider is outside Turkey, so the data leaves Turkey. The team decides the KVKK basis for this before it adds the provider (access and privacy design, section 7.2).
+- **Free tiers.** Free tiers often have other data terms than paid tiers. If the free tier of a provider uses API data for training, Chiron does not use that free tier.
+- **Price.** A paid external fallback has a blended price of at most $1.33 for 1 million tokens. Section 5.3 explains this value.
+  - Blended price = (9 × input price + 1 × output price) / 10.
+  - **Proposal:** the ratio of input tokens to output tokens is 9:1, because the prompts contain the source passages. WBS-8.3 measures the real ratio.
 
 ## 4. Retry and time-out rules (FR-36, NFR-09, NFR-17, NFR-18)
 
@@ -103,9 +133,10 @@ The chain is in the configuration, not in the code. A change of a model does not
 | `401` or `403` (wrong or expired API key) | Go to the next provider at once. Write an error log, because the configuration is wrong. |
 | `400` (bad request, for example the prompt is too long) | Stop. Do not try other providers. Return an error. |
 | Invalid answer (for example no text) | Treat it like a `5xx` error. |
+| EVREN daily quota used up (section 5.5) | Do not call the EVREN models until the quota resets. Go to the external fallback. If there is no external fallback, return `ai_unavailable`. |
 
 The validation of the content (for example an invalid quiz or LaTeX that does not compile) is not a gateway failure.
-The generation code (WBS-5.3) handles it with the job rules (FR-25).
+The generation code (WBS-5.3, WBS-5.4) handles it with the job rules (FR-25).
 
 ### 4.2 Time-outs
 
@@ -160,7 +191,7 @@ The gateway writes one `token_usage` row for each provider request that used tok
 - `provider` and `model` of the provider that answered,
 - `prompt_tokens` and `completion_tokens` from the response of the provider,
 - `cost_usd`:
-  - For a model with `tier: free` in the configuration, `cost_usd` is always `0`. The LiteLLM price data often gives the paid price of a model, also when Chiron calls it on a free tier. The gateway ignores this price.
+  - For a model with `tier: free` in the configuration (the EVREN models), `cost_usd` is always `0`. The LiteLLM price data can give a price for a model with the same name at another provider. The gateway ignores this price.
   - For a model with `tier: paid`, `cost_usd` comes from the LiteLLM price data.
 
 Rules:
@@ -178,7 +209,7 @@ Rules:
 
 The last request of a student can go over the limit by the size of one request.
 Two requests of one student at the same time can also both pass the check.
-We accept this. The overshoot is small, and the team budget has its own check (section 5.4).
+We accept this. The overshoot is small, and the EVREN quota and the team budget have their own checks (sections 5.4 and 5.5).
 
 All purposes and all providers count, also the free tiers. The limit shares the AI use fairly between the students.
 
@@ -193,7 +224,10 @@ The limit resets on the first day of the month at 00:00. `resets_at` is this tim
 
 The limit is a configuration value (for example `CHIRON_MONTHLY_TOKEN_LIMIT`). The Design Specification gives the final value (architecture note, section 6).
 
-Formula. All requests must stay under the paid budget, also when all requests go to the paid fallback:
+The limit must keep two rules:
+
+1. **EVREN quota.** The usage of all students in one day stays under the EVREN quota (15 million tokens).
+2. **Paid budget.** If the team adds a paid external fallback, all requests stay under the paid budget (NFR-19), also when all requests go to the paid fallback:
 
 ```
 limit for each student = paid budget / (number of students × price of the paid fallback for 1 token)
@@ -201,26 +235,38 @@ limit for each student = paid budget / (number of students × price of the paid 
 
 **Proposal for the default:** 500,000 tokens for each student in a month.
 
-- Paid budget: $20 in a month for the whole team (NFR-19).
 - Number of students: 30 in the mock portal data ([portal data design](portal-data.md)).
-- 30 × 500,000 = 15 million tokens. $20 / 15 million tokens = $1.33 for 1 million tokens.
-- So the default is safe when the paid fallback costs at most $1.33 for 1 million tokens (selection rule in section 3.2).
+- 30 × 500,000 = 15 million tokens in a month. This is equal to the EVREN quota of one day. So all students together cannot use up the quota, also when they use their full limit on the same day. Development and the evaluation runs (WBS-10.2) also use the quota if they use the same account.
+- Paid budget: $20 in a month for the whole team (NFR-19). $20 / 15 million tokens = $1.33 for 1 million tokens. So the default is also safe with a paid external fallback that costs at most $1.33 for 1 million tokens (section 3.4).
 
 Rough size: one question with its passages uses about 5,000 tokens. Then 500,000 tokens are about 100 questions in a month.
 WBS-8.3 measures the real sizes. The Design Specification uses them for the final value.
 
-### 5.4 Team budget for the paid fallback (NFR-19)
+### 5.4 Team budget for a paid external fallback (NFR-19)
 
+This section applies only when the team adds a paid external fallback (section 3.4). If the EVREN quota has no cost (section 3.1), Chiron meets NFR-19 without this check.
 The limit of section 5.3 is not enough alone. The number of students or the price can change.
 
 **Proposal:**
 
 - The gateway adds `cost_usd` of all students in the current month. Free models have `cost_usd = 0` (section 5.1), so only the paid fallback counts.
-- If the sum reaches the paid budget ($20), the gateway removes the paid fallback from the chain until the next month. The free tiers still work.
+- If the sum reaches the paid budget ($20), the gateway removes the paid fallback from the chain until the next month. EVREN still works.
 - When the sum reaches 80% of the budget, the gateway writes a warning log. Burak checks it.
 - The team also sets a spend limit in the account of the paid provider, if the provider has one.
 
-### 5.5 Weekly planning run
+### 5.5 EVREN daily quota
+
+The EVREN quota is for the account, not for each student. Requests of the weekly planning run and of all students use the same quota.
+
+**Proposal:**
+
+- The gateway adds `prompt_tokens + completion_tokens` of all rows with `provider = evren` in the current day.
+- If the sum reaches the quota, the gateway does not call the EVREN models until the quota resets (section 4.1).
+- If EVREN returns a quota error before this, the gateway does the same.
+- When the sum reaches 80% of the quota, the gateway writes a warning log. Burak checks it.
+- The time when EVREN resets the quota is not known yet (section 8). Until then, the gateway uses 00:00 in the `Europe/Istanbul` time zone.
+
+### 5.6 Weekly planning run
 
 The planning run is not started by the student (UC-12), but its requests count for the student (UC-11).
 
@@ -241,6 +287,7 @@ The tests use mocked providers. They send no real request.
 |---|---|
 | Each request makes one `token_usage` row with the right student, purpose, provider and tokens. | FR-35 |
 | Primary returns `5xx` two times: the secondary answers. | FR-36, NFR-17 |
+| Primary and secondary are of the same model family in the configuration: the configuration check fails. | Section 3.2 |
 | Primary returns `429` one time, then answers: the primary answers after one retry. | NFR-17 |
 | Primary returns `429` with `Retry-After` longer than 2 seconds: no retry, the secondary answers. | Section 4.1 |
 | Primary returns `400`: no retry, no other provider is called, the result is an error. | Section 4.1 |
@@ -254,9 +301,12 @@ The tests use mocked providers. They send no real request.
 | Student at the limit: no request is sent, the result is `token_limit_reached` with `resets_at`. | FR-37 |
 | Student one token under the limit: the request is sent. | FR-37 |
 | Usage of the last month does not count in the new month. | FR-37 |
-| Paid budget reached: the paid fallback is not called, the free tiers still answer. | NFR-19 |
-| Paid usage reaches 80% of the budget: a warning log is written. | Section 5.4 |
-| A free model with a LiteLLM price: the row has `cost_usd = 0`, and the paid budget does not change. | Sections 5.1, 5.4 |
+| EVREN daily quota used up, no external fallback: no EVREN request is sent, the result is `ai_unavailable`. | Sections 4.1, 5.5 |
+| EVREN daily quota used up, with an external fallback: the external fallback answers. | Sections 4.1, 5.5 |
+| EVREN usage reaches 80% of the daily quota: a warning log is written. | Section 5.5 |
+| An EVREN model with a LiteLLM price: the row has `cost_usd = 0`. | Section 5.1 |
+| Only with a paid external fallback: paid budget reached, the paid fallback is not called, EVREN still answers. | NFR-19, section 5.4 |
+| Only with a paid external fallback: paid usage reaches 80% of the budget, a warning log is written. | Section 5.4 |
 | A job with less than 10 seconds left does not start a new attempt. | NFR-18 |
 | No name, portal ID or user ID is in the request to the provider. | Section 6 |
 
@@ -264,14 +314,20 @@ The tests use mocked providers. They send no real request.
 
 | Point | Proposal in this draft | Decides in |
 |---|---|---|
-| Models for the three roles | Selection rules in section 3.2 | WBS-8.3 |
+| Where EVREN runs the models (in Turkey or not) | The team expects Turkey (section 3.1). A written source is necessary. | Burak; team, before real student data |
+| Data terms of EVREN (no training on API data) | Not confirmed (section 3.1) | Burak, with a written source |
+| Cost of the EVREN quota | No cost (section 3.1) | Burak, with a written source |
+| Reset time of the EVREN daily quota | 00:00 `Europe/Istanbul` (section 5.5) | WBS-8.3 |
+| Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
+| External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
+| Primary and secondary EVREN models | Rules in section 3.2 | WBS-8.3 |
 | Final value of the monthly limit | Default 500,000 tokens (section 5.3) | Design Specification |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
-| Planning run for a student over the limit | Rule-based steps (section 5.5) | WBS-6.1 (Hasan) |
-| Team budget check for the paid fallback | Section 5.4 | Review of this PR |
+| Planning run for a student over the limit | Rule-based steps (section 5.6) | WBS-6.1 (Hasan) |
+| Team budget check for a paid external fallback | Section 5.4 | Review of this PR |
 | Time-outs of 30 seconds (question) and 45 seconds (job request) | Section 4.2 | Review of this PR |
 | NFR-09 during a fallback | Two options in section 4.2 | Team decision; Test Specification |
-| Ratio of input tokens to output tokens for the blended price | 9:1 (section 3.2) | WBS-8.3 measures it |
+| Ratio of input tokens to output tokens for the blended price | 9:1 (section 3.4) | WBS-8.3 measures it |
 
 ## 9. Changes for other activities
 
@@ -279,4 +335,4 @@ The tests use mocked providers. They send no real request.
 |---|---|
 | Contract: write `ai_unavailable` as an example code of the `error` event of `askQuestion` and of `Job.error_code` | WBS-1.1 (small contract PR) |
 | Architecture note, section 6: link the open point "Monthly token limit" to section 5.3 of this note | This PR |
-| Mocked providers that can return `429`, `5xx`, a slow first part and a broken stream | WBS-8.2 (Berkay) |
+| Mocked providers that can return `429`, `5xx`, an EVREN quota error, a slow first part and a broken stream | WBS-8.2 (Berkay) |
