@@ -4,9 +4,9 @@
 |---|---|
 | Activity | WBS-1.6, T-01, D-03; issue #18 |
 | Owner / reviewer | Abdullah Faruk Özbek / Hasan Yalçın Arıkanoğlu |
-| Date / status | 26 November 2026. Local AI draft. Human review pending. |
+| Date / status | Updated 2 December 2026. Faruk approved publication. Hasan review pending. |
 | Inputs | `contracts/openapi.yaml`, `frontend/AGENTS.md`, team feedback supplied by Faruk |
-| Base | PR #49 commit `88068e2`; cookie authentication contract |
+| Base | Main `0a87a05`; merged cookie authentication design (#49) |
 | Environment | Linux, Node 24.19.0 and Node 22.23.5, npm 11.17.0 |
 
 ## Test-first record
@@ -41,11 +41,10 @@ The strict lint command runs from the repository root:
 node frontend/node_modules/oxlint/bin/oxlint --deny-warnings -c frontend/.oxlintrc.json frontend tests/frontend
 ```
 
-This branch does not yet contain PR #50's changed npm lint script.
-Retain that script when updating the branch from main. The direct strict check above verifies this draft under the same warning policy.
+The 2 December update includes PR #50's strict npm lint script. Both frontend code and root frontend tests passed with warnings treated as errors.
 
 The repository's `.nvmrc` selects Node 22.
-The final `api:check`, 29 tests, test type check, npm lint and production build also passed on Node 22.23.5.
+The 26 November `api:check`, 29 tests, test type check, npm lint and production build also passed on Node 22.23.5. The 2 December update was checked on Node 24.19.0.
 The temporary Node 22 runtime came from the npm `node` package. It did not change the system runtime or project dependencies.
 
 ## Coverage
@@ -87,10 +86,15 @@ No page imports the adapter yet. Routing, layout and accessibility are unchanged
 Cross-tab refresh coordination, logout cancellation of displayed streams and account-page integration remain pending.
 Mobile secure storage is outside this web client.
 
-PR #49 must merge before this draft is prepared against main. Rerun checks after updating the branch.
+PR #49 is merged. On 2 December, the branch was updated from main `0a87a05` with merge commit `9844f11` after Faruk authorized publication.
+`npm ci`, all 29 tests, test type checking, strict lint, build, `generate:api` and `api:check` passed again on Node 24.19.0 with npm 11.17.0.
+`generate:api` is the command requested in #18. `api:generate` remains an alias.
+The initial dependency audit reported one moderate issue in the generator's `yaml` 2.8.1 dependency. The draft updates it to 2.9.1. npm reported zero vulnerabilities after the update.
+After that update, `api:check`, all 29 tests, test type checking, strict lint and the production build passed again.
+No frontend page or route changed in this update, so browser checks were not rerun.
 Berkay owns the CI generation-and-diff addition under #17. This draft does not change CI.
-Burak decides whether to reopen #18. No issue completion or grade is claimed.
+Burak reopened #18 on 26 November. No issue completion or grade is claimed.
 
 See the [design and usage note](../design/api-client.md) for implementation decisions and requirement traceability.
-Codex wrote the code, tests and notes. Faruk received the draft summary and documentation links before authorizing continuation.
+Codex wrote the code, tests and notes. Faruk received the draft summary and documentation links, then explicitly authorized commit, push and PR publication on 2 December.
 Hasan's review is pending. This record does not claim that a teammate has verified each AI-drafted line.

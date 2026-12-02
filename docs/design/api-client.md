@@ -4,16 +4,17 @@
 |---|---|
 | Activity | WBS-1.6, T-01, D-03; issue #18 |
 | Owner / reviewer | Abdullah Faruk Özbek / Hasan Yalçın Arıkanoğlu |
-| Date / status | 26 November 2026. Implementation draft. Teammate review pending. |
-| Contract | `contracts/openapi.yaml` from PR #49, commit `88068e2` |
-| Dependency | PR #49 is still open. Update this branch from main after that PR merges. |
+| Date / status | Updated 2 December 2026. Implementation draft. Teammate review pending. |
+| Contract | `contracts/openapi.yaml` from main at `0a87a05`, including merged PR #49 |
+| Dependency | Authentication implementation (#55) and page integration (#56 and #43) remain separate work. |
 
 ## Scope and decisions
 
 The client follows the OpenAPI 3.1 contract and the web session design in `access-privacy.md`.
 Faruk supplied the team feedback that accepts `openapi-typescript`, `openapi-fetch` and `src/api/generated/`.
 The feedback asks for native SSE reading, blobs, multipart uploads, cookie credentials and one refresh retry.
-It leaves the decision to reopen #18 to Burak. This draft does not close an issue.
+Burak reopened #18 on 26 November 2026 and confirmed the remaining client scope.
+This draft addresses that scope. The issue remains open until the work is reviewed and merged.
 
 `openapi-typescript` generates types for every contract operation.
 `openapi-fetch` uses those types for JSON requests and responses.
@@ -28,11 +29,12 @@ Run these commands from `frontend/`:
 
 ```sh
 npm ci
-npm run api:generate
+npm run generate:api
 npm run api:check
 ```
 
 The generator reads the local contract. It writes `src/api/generated/schema.d.ts` and `public-operations.ts`.
+`generate:api` is the team-agreed command. `api:generate` remains an alias for existing instructions.
 The second file lists public method/path pairs from the contract's security fields.
 Do not edit either generated file. Commit the regenerated files with a contract change.
 The generator maps `string` with `contentMediaType: application/octet-stream` to `Blob`.
@@ -48,13 +50,13 @@ Berkay owns the CI addition under #17. This draft does not edit the workflow.
 After the generated files are committed, his proposed check can use:
 
 ```sh
-npm run api:generate
+npm run generate:api
 git diff --exit-code -- src/api/generated/
 ```
 
 `npm run api:check` also detects a missing or stale generated file without rewriting it.
 Run `npm run typecheck:tests` to check the contract's negative type examples.
-The draft is based on #49. It must retain #50's stricter lint script when it is updated from main.
+The draft includes main's strict lint script from #50. Warnings fail the check.
 
 ## Web requests and sessions
 

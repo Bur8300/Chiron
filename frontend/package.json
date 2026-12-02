@@ -11,6 +11,7 @@
     "test": "vitest run",
     "typecheck:tests": "tsc -p ../tests/frontend/tsconfig.json",
     "test:browser": "playwright test",
+    "generate:api": "node tools/api-generator/generate.mjs",
     "api:generate": "node tools/api-generator/generate.mjs",
     "api:check": "node tools/api-generator/generate.mjs --check"
   },
