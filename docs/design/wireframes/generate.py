@@ -3,6 +3,7 @@ from pathlib import Path
 from html import escape
 import json
 import textwrap
+from staff_screens import generate_staff
 
 OUT = Path(__file__).resolve().parent
 SCREENS = {
@@ -170,5 +171,6 @@ for key, (title, refs, blocks, note) in SCREENS.items():
         (OUT / f'{key}-{mode}.svg').write_text(''.join(parts), encoding='utf-8')
 
 manifest = {key: {'title': value[0], 'refs': value[1]} for key, value in SCREENS.items()}
+manifest.update(generate_staff(OUT, rect, text, lines, control, field))
 (OUT / 'screens.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n')
-print(f'Generated {len(SCREENS)*2} SVG wireframes and screens.json')
+print(f'Generated {len(manifest)*2} SVG wireframes and screens.json')
