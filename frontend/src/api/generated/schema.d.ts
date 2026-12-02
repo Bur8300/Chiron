@@ -1,0 +1,2294 @@
+// Generated from contracts/openapi.yaml. Run npm run api:generate. Do not edit.
+export interface paths {
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check that the API runs */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate an imported account and log in
+         * @description The user sets a password on the first login (FR-02).
+         *     The API gives the same error for an unknown portal ID and for an account that is already active.
+         *     This does not tell which portal IDs exist (FR-05).
+         *     Password rules and rate limits: `docs/design/access-privacy.md`.
+         *
+         *     Open point: with only the portal ID, a person who knows the portal ID of another user
+         *     can activate that account first. The team decides on a second check (for example a
+         *     one-time activation code in the portal data). See `docs/design/access-privacy.md` section 7.
+         */
+        post: operations["activateAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in with portal ID and password
+         * @description A wrong portal ID and a wrong password give the same error (FR-05).
+         *     For a student, the API reads the latest grades from the portal (FR-11).
+         *     If the portal is not available, the login continues (UC-01 E3).
+         *     Rate limits: `docs/design/access-privacy.md` section 4.
+         */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a new token pair with a refresh token
+         * @description The API replaces the refresh token with a new one (rotation).
+         *     The mobile applications use this to keep the user logged in (FR-40).
+         *     The mobile applications send the refresh token in the body. The web application sends no body,
+         *     and the browser sends the `chiron_refresh` cookie (see `TokenPair`).
+         *     If a revoked refresh token is used again, the API revokes all refresh tokens of the user (reuse detection).
+         */
+        post: operations["refreshTokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log out
+         * @description The API revokes the refresh token. After this, the session cannot get new access tokens (FR-04).
+         *     The call needs only the refresh token, so a client can log out also after the access token expired.
+         *     The API returns `204` also for an unknown or revoked refresh token. It does not tell which tokens exist.
+         *     The web application sends no body. The API reads the `chiron_refresh` cookie and deletes it.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the logged-in user
+         * @description The client uses the role to show only the pages of the role (FR-06).
+         */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/token-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the AI token usage and the monthly limit of the student
+         * @description The student sees when the limit resets (FR-37).
+         */
+        get: operations["getMyTokenUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the courses of the student
+         * @description Courses, units and topics come from the portal data (FR-10).
+         */
+        get: operations["listCourses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{course_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /** Get a course with its units and topics */
+        get: operations["getCourse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the per-topic grades of the student
+         * @description The grades are the ones read from the portal at the last login or weekly planning run (FR-11).
+         *     `updated_at` shows when the API read them (UC-01 E3).
+         */
+        get: operations["getMyGrades"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{course_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /** List the sources of the student in a course */
+        get: operations["listSources"];
+        put?: never;
+        /**
+         * Upload a source
+         * @description Accepted formats: PDF (FR-13). DOCX and PPTX only if FR-14 is built.
+         *     Limits: 20 MB for each file and 20 sources for each course (FR-13).
+         *     The API stores the file and starts a processing job (FR-16).
+         *     A file without readable text fails during processing, not here (UC-04 E2).
+         */
+        post: operations["uploadSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        /** Get a source and its processing status */
+        get: operations["getSource"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a source
+         * @description The API deletes the file and its passages. Answers, summaries and quizzes do not use it after this (FR-17).
+         */
+        delete: operations["deleteSource"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download the original file of a source
+         * @description The client opens the file at the page or slide of a citation.
+         */
+        get: operations["downloadSourceFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passages/{passage_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the passage of a citation
+         * @description The student clicks a citation and reads the passage (FR-18, FR-23).
+         */
+        get: operations["getPassage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{course_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List earlier questions and answers in a course
+         * @description Newest first (FR-20).
+         */
+        get: operations["listQuestions"];
+        put?: never;
+        /**
+         * Ask a question about the selected sources
+         * @description The API answers in Turkish only from the selected sources, with citations (FR-18, NFR-11).
+         *     The answer is a server-sent event stream, so that it starts to appear early (NFR-09).
+         *
+         *     Events, in this order:
+         *     - `answer.delta` (zero or more): `{"text": "..."}`, the next part of the answer.
+         *     - `answer.citations` (one): `{"citations": [Citation]}`.
+         *     - `answer.done` (one): the full `QuestionAnswer`. The API saves it in the history (FR-20).
+         *     - `error` (instead of the events above, at any point): a `Problem`.
+         *
+         *     If no passage fits the question, the stream has one `answer.done` event
+         *     with `has_answer: false` and no AI request is sent (FR-19).
+         *
+         *     The API checks the token limit before the stream starts (FR-37).
+         */
+        post: operations["askQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the status of a background job
+         * @description The client polls this endpoint to show the status (FR-01).
+         */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a failed summary or quiz job again
+         * @description The student tries again after a failure (FR-25).
+         *     Only `summary` and `quiz` jobs can run again. To try a failed source again, the student deletes it and uploads it again (UC-04 E2).
+         */
+        post: operations["retryJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{course_id}/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /** List the summaries of the student in a course */
+        get: operations["listSummaries"];
+        put?: never;
+        /**
+         * Start a summary of the selected sources
+         * @description The API starts a background job (FR-01, FR-21).
+         */
+        post: operations["createSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/summaries/{summary_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                summary_id: components["parameters"]["SummaryId"];
+            };
+            cookie?: never;
+        };
+        /** Get a summary */
+        get: operations["getSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/summaries/{summary_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                summary_id: components["parameters"]["SummaryId"];
+            };
+            cookie?: never;
+        };
+        /** Download the summary PDF */
+        get: operations["downloadSummaryPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{course_id}/quizzes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /** List the quizzes of the student in a course */
+        get: operations["listQuizzes"];
+        put?: never;
+        /**
+         * Start a quiz from the selected sources
+         * @description The API starts a background job that generates 5 to 10 multiple-choice questions (FR-01, FR-22).
+         */
+        post: operations["createQuiz"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quizzes/{quiz_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a quiz
+         * @description Before the submission, the API does not send the correct options.
+         *     After the submission, the API also sends the result (FR-24).
+         */
+        get: operations["getQuiz"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quizzes/{quiz_id}/submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit the answers of a quiz
+         * @description The API saves the answers and the score per topic (FR-24).
+         *     It returns the score, the correct options and a citation for each question (FR-23).
+         *     A student can submit a quiz only one time.
+         */
+        post: operations["submitQuiz"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/study-plans/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the study plan of this week
+         * @description The weekly planning run creates the plan on Monday morning (FR-30).
+         */
+        get: operations["getCurrentStudyPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/students": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the assigned students with per-topic success rates
+         * @description A teacher gets only the assigned students, and only in the subject of the teacher (FR-07, FR-32).
+         *     An administrator gets the assigned students in all subjects (FR-07, FR-33).
+         */
+        get: operations["listDashboardStudents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/students/{student_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get one assigned student with per-topic success rates
+         * @description The API refuses access to a student who is not assigned to the user (UC-09 E1).
+         */
+        get: operations["getDashboardStudent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/token-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the AI token usage of the assigned students for a period
+         * @description The period includes both dates (FR-34). A period with no usage gives zero totals (UC-10 A1).
+         */
+        get: operations["getDashboardTokenUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the teachers and students assigned to the administrator */
+        get: operations["getAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/students/{student_id}/teacher": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a student to another teacher
+         * @description A teacher teaches one subject. The new teacher replaces the current teacher of the student in that subject (FR-08).
+         *     The new teacher must be assigned to the same administrator (UC-02 E1).
+         *     Later imports do not change this assignment (FR-12).
+         */
+        put: operations["setStudentTeacher"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teachers/{teacher_id}/administrator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teacher_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a teacher to another administrator
+         * @description UC-02 A3 (FR-08). The students of the teacher stay with their current administrator.
+         *     To move a student too, use `PUT /api/v1/admin/students/{student_id}/administrator`.
+         *     The teacher stays the teacher of the same students (`student_teachers` does not change).
+         */
+        put: operations["setTeacherAdministrator"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/students/{student_id}/administrator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a student to another administrator
+         * @description FR-08, UC-02 A3 step 3. The administrator moves one of the administrator's students.
+         *     The teachers of the student do not change.
+         */
+        put: operations["setStudentAdministrator"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import new accounts from the portal
+         * @description The API adds new accounts with their assignments. It does not change existing assignments (FR-12).
+         *     The import runs as a background job.
+         */
+        post: operations["startImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a user account
+         * @description The API deletes the account, its sources, its files and its generated material (FR-09, NFR-06).
+         *     The user cannot log in after this.
+         *     The administrator can delete only students and teachers of the administrator's group.
+         *     The API returns `403` for an administrator account, also for the administrator's own account.
+         *     When a teacher is deleted, the students of the teacher have no teacher in that subject until an administrator assigns one (FR-08).
+         */
+        delete: operations["deleteUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        /** @description Error body (RFC 9457). `detail` is a Turkish message that the client can show to the user. */
+        Problem: {
+            /** @description A URI that identifies the error type. */
+            type: string;
+            title: string;
+            status: number;
+            detail?: string;
+            /** @description A stable error code for the client, for example `token_limit_reached`. */
+            code: string;
+            /**
+             * Format: date-time
+             * @description Only for `token_limit_reached`.
+             */
+            resets_at?: string;
+            /** @description Only for `validation_error`. */
+            errors?: {
+                field: string;
+                message: string;
+            }[];
+        };
+        /**
+         * @description `web`: the API puts the refresh token in the `chiron_refresh` cookie and not in the body.
+         *     `mobile`: the API puts the refresh token in the body. The application keeps it in secure storage (FR-40).
+         * @default mobile
+         * @enum {string}
+         */
+        ClientType: "web" | "mobile";
+        ActivateRequest: {
+            portal_id: string;
+            /**
+             * Format: password
+             * @description 8 to 128 characters. The API refuses a common password and a password that is the same as
+             *     the portal ID (`weak_password`). No other rules (docs/design/access-privacy.md section 2).
+             */
+            password: string;
+            client?: components["schemas"]["ClientType"];
+        };
+        LoginRequest: {
+            portal_id: string;
+            /** Format: password */
+            password: string;
+            client?: components["schemas"]["ClientType"];
+        };
+        /** @description Only for the mobile applications. The web application sends the cookie instead. */
+        RefreshRequest: {
+            refresh_token: string;
+        };
+        /**
+         * @description For `client: web`, the body has no `refresh_token`. The API sets the `chiron_refresh` cookie instead.
+         *     The web application keeps the access token only in memory.
+         */
+        TokenPair: {
+            access_token: string;
+            /** @description Only for `client: mobile`. Valid for 30 days after it is issued. */
+            refresh_token?: string;
+            /** @constant */
+            token_type: "bearer";
+            /** @description Lifetime of the access token in seconds. */
+            expires_in: number;
+        };
+        /** @enum {string} */
+        Role: "student" | "teacher" | "administrator";
+        User: {
+            /** Format: uuid */
+            id: string;
+            portal_id: string;
+            full_name: string;
+            role: components["schemas"]["Role"];
+            /** @description Only for teachers. The subject that the teacher teaches. */
+            subject?: components["schemas"]["Subject"];
+        };
+        TokenBudget: {
+            used_tokens: number;
+            limit_tokens: number;
+            /** Format: date-time */
+            resets_at: string;
+        };
+        Subject: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        CourseSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @example Kimya 10 */
+            name: string;
+            subject: components["schemas"]["Subject"];
+            /** @example 10-A */
+            class_name: string;
+        };
+        Course: components["schemas"]["CourseSummary"] & {
+            units: components["schemas"]["Unit"][];
+        };
+        Unit: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            topics: components["schemas"]["Topic"][];
+        };
+        Topic: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        GradeList: {
+            /**
+             * Format: date-time
+             * @description When the API read the grades from the portal. `null` if it never read them.
+             */
+            updated_at: string | null;
+            grades: components["schemas"]["TopicGrade"][];
+        };
+        TopicGrade: {
+            topic: components["schemas"]["Topic"];
+            /** Format: uuid */
+            course_id: string;
+            /** @description Success rate in percent (FR-27). */
+            success_rate: number;
+        };
+        /** @enum {string} */
+        SourceFormat: "pdf" | "docx" | "pptx";
+        Source: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            course_id: string;
+            file_name: string;
+            format: components["schemas"]["SourceFormat"];
+            size_bytes: number;
+            /** @enum {string} */
+            status: "processing" | "ready" | "failed";
+            /** @description Only when `status` is `failed`, for example `no_readable_text` (UC-04 E2). */
+            failure_code?: string | null;
+            failure_message?: string | null;
+            /**
+             * Format: uuid
+             * @description The processing job.
+             */
+            job_id?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Where the passage is in the file (FR-18). One of the fields is set, as given by the format of the source. */
+        Location: {
+            /** @description Page number of a PDF (from 1). */
+            page?: number;
+            /** @description Slide number of a PPTX (from 1). */
+            slide?: number;
+            /** @description Nearest heading of a DOCX. */
+            heading?: string;
+        };
+        Passage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            source_id: string;
+            /** @description The passage in its original language (NFR-11). */
+            text: string;
+            location: components["schemas"]["Location"];
+        };
+        Citation: {
+            /** @description The number that the answer text uses for this citation, for example `[1]`. */
+            marker: number;
+            /** Format: uuid */
+            passage_id: string;
+            /** Format: uuid */
+            source_id: string;
+            source_file_name: string;
+            location: components["schemas"]["Location"];
+        };
+        /**
+         * @description All sources must belong to the logged-in student and to the course of the path.
+         *     For a source of another course or of another user, the API returns `404` (`source_not_found`).
+         *     It does not tell which source IDs exist.
+         */
+        SourceSelection: {
+            source_ids: string[];
+        };
+        QuestionRequest: components["schemas"]["SourceSelection"] & {
+            question: string;
+        };
+        QuestionAnswer: {
+            /** Format: uuid */
+            id: string;
+            question: string;
+            /** @description `false` if the selected sources do not contain an answer (FR-19). */
+            has_answer: boolean;
+            /** @description The answer in Turkish with citation markers. Empty if `has_answer` is `false`. */
+            answer: string;
+            citations: components["schemas"]["Citation"][];
+            source_ids: string[];
+            /** Format: date-time */
+            created_at: string;
+        };
+        QuestionPage: {
+            items: components["schemas"]["QuestionAnswer"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description A `source_processing`, `summary` or `quiz` job that runs longer than 2 minutes becomes `failed` (FR-01, NFR-18).
+         *     The 2-minute limit does not apply to `portal_import`.
+         * @enum {string}
+         */
+        JobStatus: "waiting" | "running" | "done" | "failed";
+        Job: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            type: "source_processing" | "summary" | "quiz" | "portal_import";
+            status: components["schemas"]["JobStatus"];
+            /** @description Only when `status` is `failed`, for example `pdf_compile_failed`, `invalid_ai_output`, `timeout`. */
+            error_code?: string | null;
+            /** @description A Turkish message that the client can show (FR-25). */
+            error_message?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        Summary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            course_id: string;
+            source_ids: string[];
+            job: components["schemas"]["Job"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        QuizSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            course_id: string;
+            source_ids: string[];
+            job: components["schemas"]["Job"];
+            submitted: boolean;
+            /** @description Score in percent. `null` before the submission. */
+            score?: number | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        QuizOption: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+        };
+        QuizQuestion: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            topic: components["schemas"]["Topic"];
+            options: components["schemas"]["QuizOption"][];
+        };
+        Quiz: components["schemas"]["QuizSummary"] & {
+            /** @description Empty until the job is `done`. 5 to 10 questions when it is `done` (FR-22). */
+            questions: components["schemas"]["QuizQuestion"][];
+            /** @description Only after the submission (FR-24). */
+            result?: components["schemas"]["QuizResult"];
+        };
+        /**
+         * @description The student can leave questions without an answer. A question without an answer counts as wrong,
+         *     and the result shows its correct option and citation (FR-23).
+         *     A question that is not in the quiz, or an option that is not an option of the question, gives `422`.
+         */
+        QuizSubmission: {
+            answers: {
+                /** Format: uuid */
+                question_id: string;
+                /** Format: uuid */
+                option_id: string;
+            }[];
+        };
+        QuizResult: {
+            /** @description Score in percent. */
+            score: number;
+            questions: {
+                /** Format: uuid */
+                question_id: string;
+                /** Format: uuid */
+                selected_option_id: string | null;
+                /** Format: uuid */
+                correct_option_id: string;
+                is_correct: boolean;
+                citation: components["schemas"]["Citation"];
+            }[];
+            /** @description Score per topic (FR-24). */
+            topic_scores: {
+                topic: components["schemas"]["Topic"];
+                correct: number;
+                total: number;
+            }[];
+        };
+        StudyPlan: {
+            /**
+             * Format: date
+             * @description The Monday of the week (FR-30).
+             */
+            week_start: string;
+            /**
+             * @description `no_weak_topics`: UC-08 A1. `no_grades`: UC-08 E1. `items` is empty for both.
+             * @enum {string}
+             */
+            status: "ready" | "no_weak_topics" | "no_grades";
+            items: components["schemas"]["StudyPlanItem"][];
+            /** Format: date-time */
+            created_at: string;
+        };
+        StudyPlanItem: {
+            topic: components["schemas"]["Topic"];
+            /** Format: uuid */
+            course_id: string;
+            /**
+             * @description Which rule of FR-28 put the topic in the plan.
+             * @enum {string}
+             */
+            reason: "below_threshold" | "below_class_average";
+            success_rate: number;
+            /** @description Only when the class rule applies (FR-31). Otherwise `null`. */
+            class_average: number | null;
+            /** @description Study hours for the week (FR-29). */
+            hours: number;
+            steps: components["schemas"]["StudyStep"][];
+        };
+        StudyStep: {
+            /** @enum {string} */
+            kind: "review_topic" | "practice_questions";
+            /** @description The step in Turkish. The AI writes it (UC-12). */
+            text: string;
+        };
+        StudentRef: {
+            /** Format: uuid */
+            id: string;
+            full_name: string;
+            class_name: string;
+        };
+        StudentPerformance: {
+            student: components["schemas"]["StudentRef"];
+            topics: {
+                topic: components["schemas"]["Topic"];
+                subject: components["schemas"]["Subject"];
+                success_rate: number;
+            }[];
+        };
+        StudentTokenUsage: {
+            student: components["schemas"]["StudentRef"];
+            total_tokens: number;
+            request_count: number;
+        };
+        AssignmentTree: {
+            teachers: {
+                /** Format: uuid */
+                id: string;
+                full_name: string;
+                subject: components["schemas"]["Subject"];
+                students: components["schemas"]["StudentRef"][];
+            }[];
+            /** @description Students of the administrator who have no teacher in a subject. */
+            unassigned_students: components["schemas"]["StudentRef"][];
+        };
+    };
+    responses: {
+        /** @description The access token is missing, is not valid or has expired (`unauthorized`). */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The role or the assignments of the user do not allow this (`forbidden`, FR-06, FR-07). */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The resource does not exist (`not_found`). */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The request body or a parameter is not valid (`validation_error`). */
+        ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The portal ID or the password is wrong (`login_failed`). The message is the same for both (FR-05). */
+        LoginFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The portal ID is unknown or the account is already active (`activation_failed`). The message is the same for both. */
+        ActivationFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description Too many failed attempts for this portal ID or from this IP address (`too_many_attempts`).
+         *     The `Retry-After` header gives the seconds to wait. See `docs/design/access-privacy.md` section 4.
+         */
+        TooManyAttempts: {
+            headers: {
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description A selected source is not ready (`source_not_ready`, FR-16). */
+        SourceNotReady: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The student reached the monthly token limit (`token_limit_reached`, FR-37). `resets_at` shows when the limit resets. */
+        TokenLimitReached: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+    };
+    parameters: {
+        /**
+         * @description Refresh token of the web application. The API sets it as an `HttpOnly`, `Secure`,
+         *     `SameSite=Strict` cookie with the path `/api/v1/auth` (docs/design/access-privacy.md section 3).
+         */
+        RefreshCookie: string;
+        CourseId: string;
+        SourceId: string;
+        JobId: string;
+        SummaryId: string;
+        QuizId: string;
+        StudentId: string;
+        Limit: number;
+        /** @description The `next_cursor` value of the previous page. */
+        Cursor: string;
+    };
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The API runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "ok";
+                    };
+                };
+            };
+        };
+    };
+    activateAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateRequest"];
+            };
+        };
+        responses: {
+            /** @description The account is active. The user is logged in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["ActivationFailed"];
+            /** @description The request is not valid (`validation_error`), or the password does not follow the password rules (`weak_password`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyAttempts"];
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description The user is logged in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            401: components["responses"]["LoginFailed"];
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyAttempts"];
+        };
+    };
+    refreshTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /**
+                 * @description Refresh token of the web application. The API sets it as an `HttpOnly`, `Secure`,
+                 *     `SameSite=Strict` cookie with the path `/api/v1/auth` (docs/design/access-privacy.md section 3).
+                 */
+                chiron_refresh?: components["parameters"]["RefreshCookie"];
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description A new token pair. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /**
+                 * @description Refresh token of the web application. The API sets it as an `HttpOnly`, `Secure`,
+                 *     `SameSite=Strict` cookie with the path `/api/v1/auth` (docs/design/access-privacy.md section 3).
+                 */
+                chiron_refresh?: components["parameters"]["RefreshCookie"];
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description The user is logged out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The logged-in user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMyTokenUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token usage of this month. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenBudget"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listCourses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The courses of the student. The list is empty if the portal has no classes for the student (UC-03 A1). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getCourse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The course. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Course"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMyGrades: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per-topic grades. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GradeList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file: Blob;
+                };
+            };
+        };
+        responses: {
+            /** @description The API accepted the file. The source has the status `processing`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The course has 20 sources (`source_limit_reached`, FR-15). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The file is larger than 20 MB (`file_too_large`, FR-15). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The file format is not accepted (`unsupported_format`, FR-15). The message lists the accepted formats. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    downloadSourceFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The original file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": Blob;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPassage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The passage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listQuestions: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` value of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the question history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    askQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SourceNotReady"];
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TokenLimitReached"];
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    retryJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job runs again with the status `waiting`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The job cannot run again:
+             *     - `job_not_failed`: the job did not fail.
+             *     - `job_not_retryable`: the job is not a `summary` or `quiz` job.
+             *     - `source_not_ready`: a selected source of the job was deleted or is not ready (FR-16, FR-17).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TokenLimitReached"];
+        };
+    };
+    listSummaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summaries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceSelection"];
+            };
+        };
+        responses: {
+            /** @description The job started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SourceNotReady"];
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TokenLimitReached"];
+        };
+    };
+    getSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                summary_id: components["parameters"]["SummaryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    downloadSummaryPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                summary_id: components["parameters"]["SummaryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The summary is not ready (`summary_not_ready`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listQuizzes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quizzes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceSelection"];
+            };
+        };
+        responses: {
+            /** @description The job started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SourceNotReady"];
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TokenLimitReached"];
+        };
+    };
+    getQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quiz. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quiz"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    submitQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuizSubmission"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The quiz is not ready (`quiz_not_ready`) or is already submitted (`quiz_already_submitted`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getCurrentStudyPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan of this week. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlan"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The weekly planning run has not created a plan for this student yet (`plan_not_created`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDashboardStudents: {
+        parameters: {
+            query?: {
+                /** @description Only for administrators. Filter by subject (UC-10). */
+                subject_id?: string;
+                /** @description Filter by class (UC-10). */
+                class_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The students. The list is empty if the user has no assigned students (UC-09 A1). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentPerformance"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getDashboardStudent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The student. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentPerformance"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDashboardTokenUsage: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                class_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token totals for each assigned student. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentTokenUsage"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getAssignments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assignments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentTree"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setStudentTeacher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    teacher_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The assignment is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The teacher is not assigned to this administrator (`teacher_not_in_group`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setTeacherAdministrator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teacher_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    administrator_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The assignment is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setStudentAdministrator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    administrator_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The assignment is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    startImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import job started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+}
