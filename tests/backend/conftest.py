@@ -5,21 +5,30 @@ from collections.abc import Iterator
 
 import pytest
 
-from fake_llm import FakeLLMProvider
+from fake_llm import UNREACHABLE_API_BASE, FakeLLMProvider
 
 # LiteLLM downloads its model price list at import time. Use the copy in the package,
 # so that the tests send no request to the internet. Set it before LiteLLM is imported.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-# The tests must never use a real provider key. A member has a personal EVREN key in
-# development (RAG design, section 6), and a real request costs money.
-REAL_PROVIDER_KEYS = ("EVREN_API_KEY",)
+# Environment variables of the OpenAI client and of LiteLLM for the default API base.
+DEFAULT_API_BASE_VARIABLES = ("OPENAI_API_BASE", "OPENAI_BASE_URL")
 
 
 @pytest.fixture(autouse=True)
-def _no_real_provider_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in REAL_PROVIDER_KEYS:
-        monkeypatch.delenv(name, raising=False)
+def _no_real_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests must never send a request to a real provider.
+
+    A member has a personal EVREN key in development (RAG design, section 6), and a real
+    request costs money. So remove every key of a provider (`EVREN_API_KEY`,
+    `OPENAI_API_KEY` and all others that end with `_API_KEY`). A request without
+    `api_base` goes to a closed port and fails, also when the test gives a key.
+    """
+    for name in list(os.environ):
+        if name.upper().endswith("_API_KEY"):
+            monkeypatch.delenv(name)
+    for name in DEFAULT_API_BASE_VARIABLES:
+        monkeypatch.setenv(name, UNREACHABLE_API_BASE)
 
 
 @pytest.fixture(scope="session")

@@ -11,12 +11,19 @@ import json
 import math
 import os
 import struct
+from collections.abc import Iterator
 
 import httpx
 import litellm
 import pytest
 
-from fake_llm import EMBEDDING_DIMENSIONS, FakeLLMProvider, Reply, default_reply_text
+from fake_llm import (
+    EMBEDDING_DIMENSIONS,
+    UNREACHABLE_API_BASE,
+    FakeLLMProvider,
+    Reply,
+    default_reply_text,
+)
 
 CHAT_MODEL = "glm-5.3"
 OTHER_CHAT_MODEL = "deepseek-v4.1-flash"
@@ -296,8 +303,50 @@ def test_litellm_embedding(fake_llm: FakeLLMProvider) -> None:
 # Safety rules of the fixtures
 
 
-def test_real_provider_key_is_not_visible_in_tests() -> None:
-    assert "EVREN_API_KEY" not in os.environ
+REAL_KEYS = {
+    "EVREN_API_KEY": "real-evren-key",
+    "OPENAI_API_KEY": "real-openai-key",
+    "CHIRON_TEST_OTHER_API_KEY": "real-other-key",
+}
+
+
+@pytest.fixture(scope="module")
+def _real_keys_on_the_machine() -> Iterator[None]:
+    """Set provider keys as a member's machine can have them.
+
+    A module fixture runs before the function fixtures of conftest.py, so the autouse
+    fixture `_no_real_providers` must remove these keys before each test.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        for name, value in REAL_KEYS.items():
+            patch.setenv(name, value)
+        yield
+
+
+@pytest.mark.usefixtures("_real_keys_on_the_machine")
+def test_no_provider_key_is_visible_in_tests() -> None:
+    assert [name for name in os.environ if name.upper().endswith("_API_KEY")] == []
+
+
+def test_default_api_base_is_unreachable() -> None:
+    assert os.environ["OPENAI_API_BASE"] == UNREACHABLE_API_BASE
+    assert os.environ["OPENAI_BASE_URL"] == UNREACHABLE_API_BASE
+
+
+def test_request_without_api_base_fails(fake_llm: FakeLLMProvider) -> None:
+    # A test that forgets api_base must not reach api.openai.com, also with a key.
+    async def run() -> litellm.ModelResponse:
+        return await litellm.acompletion(
+            model=f"openai/{CHAT_MODEL}",
+            api_key=API_KEY,
+            messages=[{"role": "user", "content": "Soru"}],
+            max_retries=0,
+        )
+
+    with pytest.raises(litellm.InternalServerError, match="Connection error"):
+        asyncio.run(run())
+
+    assert fake_llm.requests == []
 
 
 def test_litellm_uses_the_local_price_list() -> None:

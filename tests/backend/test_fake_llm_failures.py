@@ -1,9 +1,9 @@
 """Tests of the failures of the fake LLM provider (WBS-1.5).
 
 The fake must give each failure of the gateway design, section 4.1, so the gateway tests
-(WBS-8.2) can use it: 429 with and without `Retry-After`, 5xx, 401, 403, 400, an invalid
-answer, a slow answer and a broken stream. The tests check each failure over plain HTTP and
-through LiteLLM, the library of the gateway (WBS-8.3).
+(WBS-8.2) can use it: a connection error, 429 with and without `Retry-After`, 5xx, 401, 403,
+400, an invalid answer, a slow answer and a broken stream. The tests check each failure over
+plain HTTP and through LiteLLM, the library of the gateway (WBS-8.3).
 
 When the gateway exists, the gateway tests call the gateway instead of LiteLLM and use the
 same `fake_llm.reply(...)` setup.
@@ -20,6 +20,7 @@ from litellm.exceptions import MidStreamFallbackError
 
 from fake_llm import (
     EMBEDDING_DIMENSIONS,
+    Disconnect,
     Failure,
     FakeLLMProvider,
     Reply,
@@ -151,6 +152,29 @@ def test_failures_are_recorded_as_requests(fake_llm: FakeLLMProvider) -> None:
     assert len(fake_llm.chat_requests(PRIMARY)) == 1
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_disconnect_closes_the_connection_with_no_response(
+    fake_llm: FakeLLMProvider, stream: bool
+) -> None:
+    # Gateway design, section 4.1, first row: a connection error.
+    fake_llm.reply(PRIMARY, Disconnect(), "Answer after the retry.")
+
+    with pytest.raises(httpx.RemoteProtocolError, match="without sending a response"):
+        chat(fake_llm, stream=stream)
+
+    assert chat(fake_llm).json()["choices"][0]["message"]["content"] == "Answer after the retry."
+    assert len(fake_llm.chat_requests(PRIMARY)) == 2
+
+
+def test_embedding_disconnect(fake_llm: FakeLLMProvider) -> None:
+    fake_llm.reply(EMBEDDING_MODEL, Disconnect())
+
+    with pytest.raises(httpx.RemoteProtocolError):
+        httpx.post(
+            f"{fake_llm.base_url}/embeddings", json={"model": EMBEDDING_MODEL, "input": ["x"]}
+        )
+
+
 def test_embedding_failure_then_success(fake_llm: FakeLLMProvider) -> None:
     fake_llm.reply(EMBEDDING_MODEL, server_error(503))
     body = {"model": EMBEDDING_MODEL, "input": ["Hücre"]}
@@ -255,7 +279,11 @@ def test_reset_stops_a_slow_response(fake_llm: FakeLLMProvider) -> None:
     thread = threading.Thread(target=send)
     start = time.monotonic()
     thread.start()
+    deadline = time.monotonic() + 5
     while not fake_llm.chat_requests():
+        if time.monotonic() > deadline:
+            fake_llm.reset()
+            pytest.fail("The fake got no request in 5 seconds.")
         time.sleep(0.01)
     fake_llm.reset()
     thread.join(timeout=5)
@@ -291,6 +319,20 @@ def test_litellm_raises_the_error_of_the_failure(
 
     with pytest.raises(error_class):
         asyncio.run(litellm_chat(fake_llm))
+
+    assert len(fake_llm.chat_requests(PRIMARY)) == 1
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_litellm_raises_a_connection_error_on_disconnect(
+    fake_llm: FakeLLMProvider, stream: bool
+) -> None:
+    # LiteLLM gives a connection error as InternalServerError("Connection error."), not as
+    # APIConnectionError. Gateway design, section 4.1 handles both like a 5xx error.
+    fake_llm.reply(PRIMARY, Disconnect())
+
+    with pytest.raises(litellm.InternalServerError, match="Connection error"):
+        asyncio.run(litellm_chat(fake_llm, stream=stream))
 
     assert len(fake_llm.chat_requests(PRIMARY)) == 1
 
@@ -379,6 +421,23 @@ def deployment(name: str, model: str, fake: FakeLLMProvider) -> dict:
 
 def test_router_falls_back_to_the_secondary(fake_llm: FakeLLMProvider) -> None:
     fake_llm.reply(PRIMARY, server_error(503))
+    router = litellm.Router(
+        model_list=[
+            deployment("primary", PRIMARY, fake_llm),
+            deployment("secondary", SECONDARY, fake_llm),
+        ],
+        fallbacks=[{"primary": ["secondary"]}],
+        num_retries=0,
+    )
+
+    response = asyncio.run(router.acompletion(model="primary", messages=MESSAGES))
+
+    assert response.choices[0].message.content == default_reply_text(SECONDARY)
+    assert [r.model for r in fake_llm.chat_requests()] == [PRIMARY, SECONDARY]
+
+
+def test_router_falls_back_on_a_connection_error(fake_llm: FakeLLMProvider) -> None:
+    fake_llm.reply(PRIMARY, Disconnect())
     router = litellm.Router(
         model_list=[
             deployment("primary", PRIMARY, fake_llm),

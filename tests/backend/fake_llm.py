@@ -17,6 +17,7 @@ model takes the next response from the queue. A response is one of:
   stream after some parts (`break_after_parts`).
 - `Failure`: an HTTP error, for example 429 with `Retry-After`, 5xx, 401, 403 or 400.
   It can also be a status 200 with a body that is not a valid answer.
+- `Disconnect`: a connection error. The fake closes the connection with no response.
 
 These cover the failures of the gateway design, section 4.1. The format of the EVREN error
 for a used-up daily quota is not known yet (section 5.5). When WBS-8.3 finds it, write it as a
@@ -42,6 +43,10 @@ from typing import Any
 
 # Size of the passage vectors: vector(1024) in the database (RAG design, section 6).
 EMBEDDING_DIMENSIONS = 1024
+
+# A closed port on this machine. A request to it fails with a connection error.
+# conftest.py sends the requests without `api_base` here.
+UNREACHABLE_API_BASE = "http://127.0.0.1:1/v1"
 
 _WORD = re.compile(r"\w+", re.UNICODE)
 
@@ -110,7 +115,17 @@ class Failure:
     delay: float = 0.0
 
 
-Response = Reply | Failure
+@dataclass
+class Disconnect:
+    """The fake closes the connection before it sends any response: a connection error.
+
+    - `delay`: seconds before the fake closes the connection.
+    """
+
+    delay: float = 0.0
+
+
+Response = Reply | Failure | Disconnect
 
 
 def rate_limited(retry_after: int | None = None) -> Failure:
@@ -197,9 +212,10 @@ class FakeLLMProvider:
 
         A string is a `Reply` with this text. When the queue of a model is empty, a chat
         request gets `default_reply_text(model)` and an embedding request gets the vectors
-        of `fake_embedding`. An embedding request accepts only a `Failure` from the queue.
+        of `fake_embedding`. An embedding request accepts only a `Failure` or a
+        `Disconnect` from the queue.
         """
-        queue = [r if isinstance(r, Reply | Failure) else Reply(r) for r in responses]
+        queue = [r if isinstance(r, Reply | Failure | Disconnect) else Reply(r) for r in responses]
         with self._lock:
             self._responses.setdefault(model, deque()).extend(queue)
 
@@ -302,6 +318,9 @@ def _make_handler(provider: FakeLLMProvider) -> type[BaseHTTPRequestHandler]:
             if isinstance(response, Failure):
                 self._failure(response)
                 return
+            if isinstance(response, Disconnect):
+                self._disconnect(response)
+                return
             reply = response
             prompt_tokens = reply.prompt_tokens
             if prompt_tokens is None:
@@ -392,8 +411,13 @@ def _make_handler(provider: FakeLLMProvider) -> type[BaseHTTPRequestHandler]:
             if isinstance(response, Failure):
                 self._failure(response)
                 return
+            if isinstance(response, Disconnect):
+                self._disconnect(response)
+                return
             if isinstance(response, Reply):
-                message = "Test setup error: an embedding request accepts only a Failure."
+                message = (
+                    "Test setup error: an embedding request accepts only a Failure or a Disconnect."
+                )
                 self._json(500, {"error": {"message": message}})
                 return
             texts = body.get("input", [])
@@ -422,6 +446,12 @@ def _make_handler(provider: FakeLLMProvider) -> type[BaseHTTPRequestHandler]:
             )
 
         # Shared
+
+        def _disconnect(self, disconnect: Disconnect) -> None:
+            self._wait(disconnect.delay)
+            # Close the connection with no status line, so the client gets a connection error.
+            self.connection.shutdown(socket.SHUT_RDWR)
+            self.close_connection = True
 
         def _failure(self, failure: Failure) -> None:
             self._wait(failure.delay)
