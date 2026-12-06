@@ -11,7 +11,7 @@ WBS-4.3 (upload and embedding) and WBS-4.4 (cited question answering) build this
 
 Sources: Requirements Specification v1.0, Project Plan v1.1, the [architecture note](architecture.md), the [database design](database.md), the [API contract](../../contracts/openapi.yaml), the meeting of Berkay and Metin, and the experiments in section 10.
 
-This design follows the API contract and the requirements without changes. Some decisions change the database design and the embedding model of the Charter. Section 11 lists these changes. The team must accept them before WBS-4.3 and WBS-4.4 start.
+This design follows the API contract and the requirements without changes. Some decisions change other documents: the embedding model of the Charter and the Project Plan, the source size limit of the Requirements Specification and the contract, and the database design. The team made these decisions on 06.12.2026. Section 11 lists the changes. They must be done before WBS-4.3 and WBS-4.4 start.
 
 ## 1. Decisions
 
@@ -24,9 +24,11 @@ This design follows the API contract and the requirements without changes. Some 
 | Short passages (footnotes, notes, references) are stored with the flag `is_short`. | Questions about sources, footnotes and notes need them. A general summary does not use them, so the passages of a summary stay informative. | Meeting |
 | The table of contents of a PDF is used in two flows: a question about a specific part (`askQuestion`) and the summary PDF job (`createSummary`, FR-21). | A search on the whole book is slow and finds scattered passages. The table of contents points to the right pages and gives the order of the units. Section 7.2. | Meeting, review of Burak |
 | An uploaded PDF with more than 50 pages: the worker looks for the table of contents ("İçindekiler", "Contents"). | Short files do not need a table of contents. | Meeting |
-| Embedding model `qwen3-embedding-8b` on EVREN, 1024 dimensions. | bge-m3 on a CPU is too slow for the 2-minute job limit (section 10). EVREN has no bge-m3. 1024 dimensions keeps `vector(1024)`, so no migration. | Proposal, team decision (section 11) |
+| Embedding model `qwen3-embedding-8b` on EVREN, 1024 dimensions. | bge-m3 on a CPU is too slow for the 2-minute job limit (section 10). EVREN has no bge-m3. 1024 dimensions keeps `vector(1024)`, so no migration. | Team decision, 06.12.2026 (section 11) |
 | A citation in the answer text is a number in brackets, for example `[1]`. It is the `marker` of the contract. The frontend finds `[n]` in the text and makes it a link to the citation with this marker. | The contract already has `Citation.marker`. LLMs write numbered citations reliably. | Meeting, contract |
 | Chiron gives no answer from outside the sources. Three checks give `has_answer: false`: no passage fits, the LLM finds no answer in the passages, or the answer has no valid citation. | FR-19, FR-18 and the contract (`askQuestion`). | Requirements Specification |
+| "No AI request" in the contract means "no LLM request". The question embedding and the reranker still run. | The "passage fits" check needs them (section 7.1). | Decision of Burak (WBS-1.1), 06.12.2026 |
+| The size limit of a source is 32 MB, defined as 32,000,000 bytes. A student splits a larger file. | The MEB books are larger than 20 MB (section 10). 32,000,000 bytes stays under the Cloud Run request limit of 32 MiB. The decimal definition removes the difference between FR-13 (20 MB) and the contract and code (20 MiB). | Team decision, 06.12.2026 (section 11) |
 
 ## 2. Overview
 
@@ -57,7 +59,7 @@ The worker does the upload part as a `source_processing` job (FR-16). The API do
 
 Owner: Metin.
 
-At upload, the API checks the file signature. A file that does not match its format gets `unsupported_format` (FR-15). The limits of FR-13 (20 MB, 20 sources) are the same for all formats (FR-14).
+At upload, the API checks the file signature. A file that does not match its format gets `unsupported_format` (FR-15). The size limit is 32 MB (32,000,000 bytes) for each file, and 20 sources for each course. A larger file gets `file_too_large` (FR-15). The limits are the same for all formats (FR-14). The 32 MB limit is a team decision of 06.12.2026; section 11 lists the changes in FR-13, the contract and the database.
 
 ### 3.1 PDF
 
@@ -104,7 +106,7 @@ The worker finds the table of contents only for a PDF with more than 50 pages. A
 2. If the PDF has no outline, search the first pages for "İçindekiler" or "Contents". Read the entries and their printed page numbers.
 3. A printed page number can differ from the PDF page index (cover, preface). The worker finds the offset: it looks for the title of an entry on the pages near its printed number.
 4. Store the entries with their PDF pages in `source_toc_entries`, in their order (`position`) and with their `level` (1 = unit, 2 = section). A question about a specific part and the summary PDF job use these pages (section 7.2).
-5. An entry stores only its first page. Its last page is the page before the next entry with the same or a higher level (the same or a smaller `level` number). The last entry of each level ends at the last page of the PDF. If the next entry starts on the same page, the range is that one page.
+5. An entry stores only its first page. Its last page is the page before the next entry with the same or a higher level (the same or a smaller `level` number). An entry with no later entry of the same or a higher level ends at the last page of the PDF. If the next entry starts on the same page, the range is that one page.
 
 If the worker finds no table of contents, the source is still ready. Questions use the normal vector search.
 
@@ -125,7 +127,9 @@ The maximum and minimum sizes are measured in tokens, not characters. The tokens
 - Model: `qwen3-embedding-8b` on EVREN, through the OpenAI-compatible `/v1/embeddings` endpoint.
 - Size: 1024 dimensions (EVREN allows 32 to 4096).
 - The worker embeds the passages. The API embeds each question. Both use the same model and size.
-- The embedding and reranker calls do not go through the LLM gateway, as the gateway design says (section 2). They do not count for the monthly limit of the student. Their EVREN cost goes to the team budget check (gateway design, section 5.4).
+- The embedding and reranker calls do not go through the LLM gateway, as the gateway design says (section 2). They do not count for the monthly limit of the student.
+- The EVREN cost of the embedding and the reranker is not part of the gateway budget check (gateway design, section 5.4 is for a paid external fallback). Berkay checks this cost against NFR-19 ($20 per month) in WBS-9.1, together with the EVREN cost of the LLM (section 12).
+- EVREN keys: in development, each member uses their own EVREN key. In production, Chiron uses the EVREN key of Burak. If necessary, the team changes to another provider. Decision of 06.12.2026.
 - The EVREN API key is a secret. It goes to GCP Secret Manager (NFR-02).
 
 Changing the model later needs new embeddings for all passages. Changing the size needs a migration.
@@ -140,20 +144,21 @@ Changing the model later needs new embeddings for all passages. Changing the siz
 4. Check if a passage fits the question. If no passage fits, the API sends `has_answer: false` and sends no AI request (FR-19, contract).
    - The experiments show that one similarity threshold cannot do this check (section 10). Off-topic questions and real questions get similar scores.
    - Proposal: the reranker `qwen3-reranker-8b` on EVREN scores each passage against the question. The check uses the reranker score. The threshold value comes from a test (section 12).
-   - The question embedding and the reranker are also calls to EVREN. This note reads "no AI request" in the contract as "no LLM request for an answer". Section 12 asks Burak to confirm this reading.
+   - The question embedding and the reranker are also calls to EVREN. "No AI request" in the contract means "no LLM request" (decision of Burak, WBS-1.1, 06.12.2026). The question embedding and the reranker still run. They do not count for the monthly limit of the student.
+   - Under this reading, the embedding and reranker calls are not "AI requests" that FR-35 records for each student. FR-35 records the LLM requests.
 5. Send the passages that fit and the question to the LLM (section 8).
 
 All students share one HNSW index. A filtered search can return fewer than k passages. WBS-4.3 checks the iterative index scan of pgvector 0.8 and the pgvector version of Cloud SQL (WBS-9.1).
 
 ### 7.2 Specific part and summary (table of contents)
 
-Two flows use the table of contents of a PDF (section 4). A source without table of contents rows (a short PDF, a DOCX or a PPTX) uses the normal steps of each flow.
+Two flows use the table of contents of a PDF (section 4). A DOCX uses its headings in the same way (step 2). A source without table of contents rows or headings (a short PDF or a PPTX) uses the normal steps of each flow.
 
 **Question about a specific part (`askQuestion`).** For example "3. ünitede neler anlatılıyor?" or "3. ünitenin özeti".
 
 1. The API decides if the question asks about a specific part. Section 12 keeps the method open.
-2. The API matches the words of the question with the table of contents entries. It gets the page range of each matching entry (section 4, step 5).
-3. The search uses only the passages on these pages.
+2. The API matches the words of the question with the table of contents entries. It gets the page range of each matching entry (section 4, step 5). For a DOCX, the API matches the words of the question with `passages.heading` instead.
+3. The search uses only the passages on these pages, or the passages under the matching headings of a DOCX.
 4. The search does not use passages with `is_short = true`.
 5. If no entry matches, the API uses the normal search (section 7.1).
 6. The answer follows the normal rules: the "passage fits" check, markers and `has_answer` (sections 7.1 and 8).
@@ -276,7 +281,7 @@ Files:
 | Encrypted PDF | pypdf finds it. A PDF with only an owner password opens normally. |
 | Unreadable page | pypdf fails on 1 page of Tarih 9 (a map with 128,665 drawings). The other 262 pages are read. |
 | Clean-up | Tarih 9 has 1,318 soft hyphens. TDE 9 has 1,053 words split at a line end. |
-| File size | Tarih 9 is 59.6 MB, mostly images. Two other MEB books are 21.6 MB and 29.1 MB. All three are above the 20 MB limit (FR-13). |
+| File size | Tarih 9 is 59.6 MB, mostly images. Two other MEB books are 21.6 MB and 29.1 MB. All three are above the old 20 MB limit. The two smaller books are under the new 32 MB limit. A student splits Tarih 9. |
 | Tokens | Turkish: about 4.4 characters per token (bge-m3 tokenizer). An average TDE 9 page is about 375 tokens. A paragraph is shorter. |
 | bge-m3 on a CPU | TDE 9 (499 passages): 552 s on 16 threads. About 18 minutes on 4 threads, estimated from a sample. |
 | bge-m3 on a GPU | TDE 9: 31 s on an RTX 3060. |
@@ -313,14 +318,17 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 | Document | Change | Reason | Owner |
 |---|---|---|---|
 | Database design | Add `passages.is_short` (boolean). Add a table for the table of contents entries of a source. | Sections 4 and 5 | Burak (WBS-1.2), PR #113 (`source_toc_entries`) |
-| Charter, Project Plan | They name bge-m3. The proposal is `qwen3-embedding-8b` on EVREN. | Section 6. Risk R-07 allows another model. | Team decision |
+| Charter, Project Plan | Change bge-m3 to `qwen3-embedding-8b` on EVREN. | Section 6. Team decision, 06.12.2026. Risk R-07 allows another model. | Burak (project manager, WBS-11.1, WBS-11.8) |
+| Database design | `database.md` says "`vector(1024)` is the size of bge-m3" (open points table) and "`size_bytes` up to 20 MB" (`sources`). Change them to `qwen3-embedding-8b` and 32 MB. | Sections 3 and 6 | Burak (WBS-1.2) |
+| Requirements Specification | FR-13 and FR-15: 32 MB (32,000,000 bytes) in place of 20 MB. | Section 3. Team decision, 06.12.2026. | Hasan, Faruk (WBS-11.2) |
+| Contract | `uploadSource` description (line 340) and the `413` response (line 377): 32 MB. `Source.size_bytes`: `maximum: 32000000` in place of `20971520` (line 1537). | Section 3 | Burak (WBS-1.1) |
+| Database code | `MAX_SOURCE_BYTES = 32_000_000` in `backend/app/db/models.py`. A new migration for the `size_limit` check constraint of `sources`. | Section 3 | Burak (WBS-1.2) |
 
 ## 12. Open points
 
 | Question | Proposal | Who decides |
 |---|---|---|
 | The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. | Berkay |
-| "No AI request" in the contract (`askQuestion`) | It means no LLM request for an answer. The question embedding and the reranker still run. Then these calls are not recorded for each student (FR-35, NFR-19). | Burak (WBS-1.1) decides |
 | The 2-minute limit of `source_processing` (contract `JobStatus`) | Measure the EVREN embedding time for a large book in WBS-4.3. If it is too slow, the team decides. | Metin, then the team |
 | `failure_code` values for a broken and an encrypted file | For example `unreadable_file` and `encrypted_file`. | Metin |
 | The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
@@ -332,6 +340,6 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 | Text before the first heading of a DOCX (section 3.2) | The document title, then the file name. | Metin |
 | PPTX speaker notes and short slides (section 3.3) | Do not read the notes at first. Check if most slides get `is_short`. If they do, a summary of the presentation has almost no passages. | Metin |
 | `failure_code` values for a broken DOCX or PPTX | The same codes as a broken PDF. | Metin |
+| The summary job of a large source (section 7.2) | The summary job summarizes the whole selected sources. The 2-minute limit of `summary` jobs (contract `JobStatus`) and the monthly token limit of the student also apply. A book of 317 pages probably does not fit in either. | WBS-5.1 |
 | Minimum characters for `no_readable_text` | Measure on scanned and real files. | Metin |
-| The 20 MB limit (FR-13) | MEB books are larger. Keep 20 MB and tell students to upload units, or raise the limit. | Team, maybe the customer |
-| EVREN cost after 01.12.2026 | The free period of EVREN ended on 01.12.2026. This is now urgent. Check the credit cost against NFR-19 ($20 per month). | Berkay (WBS-9.1) |
+| EVREN cost against NFR-19 ($20 per month) | The free period of EVREN ended on 01.12.2026. Decided: each member uses their own key in development, and Chiron uses the key of Burak in production (section 6). Open: check the LLM, embedding and reranker cost against $20 per month. If necessary, the team changes to another provider. | Berkay (WBS-9.1) |
