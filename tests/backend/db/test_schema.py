@@ -254,15 +254,24 @@ def test_grade_points_are_not_negative(alembic_config, sql) -> None:
     )
 
 
-def test_source_size_is_at_most_20_mb(alembic_config, sql) -> None:
-    upgrade(alembic_config)
-    assert_rejected(
-        sql,
-        "ck_sources_size_limit",
-        f"INSERT INTO sources (student_id, course_id, file_name, format, size_bytes, "
+def source_of_size(size_bytes: int) -> str:
+    return (
+        "INSERT INTO sources (student_id, course_id, file_name, format, size_bytes, "
         f"storage_key, status, job_id) VALUES ('{STUDENT}', '{COURSE}', 'a.pdf', 'pdf', "
-        f"20971521, 'key', 'processing', '{JOB}')",
+        f"{size_bytes}, 'key', 'processing', '{JOB}')"
     )
+
+
+def test_source_size_is_at_most_32_000_000_bytes(alembic_config, sql) -> None:
+    """Team decision, 06.12.2026: 32 MB in decimal bytes (rag.md, sections 1 and 11)."""
+    upgrade(alembic_config)
+    assert_rejected(sql, "ck_sources_size_limit", source_of_size(32_000_001))
+
+
+def test_source_of_32_000_000_bytes_is_accepted(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    sql(SEED, source_of_size(32_000_000))
+    assert sql("SELECT size_bytes FROM sources")[0]["size_bytes"] == 32_000_000
 
 
 def test_source_format_is_checked(alembic_config, sql) -> None:

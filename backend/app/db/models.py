@@ -28,9 +28,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# bge-m3 dense vectors have 1024 dimensions. WBS-4.1 confirms the embedding model.
+# qwen3-embedding-8b on EVREN with 1024 dimensions (team decision, 06.12.2026; rag.md, section 6).
 EMBEDDING_DIMENSIONS = 1024
-MAX_SOURCE_BYTES = 20 * 1024 * 1024
+# 32 MB in decimal bytes: under the Cloud Run request limit of 32 MiB (team decision, 06.12.2026).
+MAX_SOURCE_BYTES = 32_000_000
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
