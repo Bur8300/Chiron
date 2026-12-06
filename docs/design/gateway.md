@@ -27,6 +27,7 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | Retry and time-out rules in section 4. | 4 | Burak, 26.11.2026, open for team review |
 | The gateway checks the limit before the request and records the real tokens after the request. The last request of a student can go a little over the limit. | 5.2 | Burak, 26.11.2026 |
 | The monthly limit is a configuration value. Section 5.3 gives the formula and a default. The Design Specification gives the final value. | 5.3 | Burak, 26.11.2026 |
+| Two student limits: monthly (FR-37) and daily. | 5.2, 5.3 | Burak, 29.11.2026 |
 
 ## 2. Place in the system
 
@@ -203,9 +204,17 @@ Rules:
 
 ### 5.2 Limit check (FR-37)
 
-1. Before each request, the gateway adds `prompt_tokens + completion_tokens` of the student in the current month.
-2. If the sum is equal to or more than the limit, the gateway stops. It sends no request (FR-37).
-3. If the sum is less than the limit, the gateway sends the request. It records the real tokens after the request.
+Each student has two limits: a monthly limit (FR-37) and a daily limit (section 5.3).
+
+1. Before each request, the gateway adds `prompt_tokens + completion_tokens` of the student in the current month and in the current day.
+2. If one of the sums is equal to or more than its limit, the gateway stops. It sends no request (FR-37).
+3. If both sums are less than their limits, the gateway sends the request. It records the real tokens after the request.
+
+The result of a stop is `token_limit_reached` with `resets_at`:
+
+- Monthly limit: `resets_at` is the first day of the next month at 00:00.
+- Daily limit: `resets_at` is the next day at 00:00.
+- If the student is at both limits, `resets_at` is the later time.
 
 The last request of a student can go over the limit by the size of one request.
 Two requests of one student at the same time can also both pass the check.
@@ -217,12 +226,12 @@ The API checks the limit also before it accepts a request (contract: `askQuestio
 Then the student gets `429 token_limit_reached` with `resets_at` at once (FR-37).
 `GET /me/token-usage` shows `used_tokens`, `limit_tokens` and `resets_at`.
 
-**Proposal:** a month is a calendar month in the `Europe/Istanbul` time zone.
-The limit resets on the first day of the month at 00:00. `resets_at` is this time.
+**Proposal:** a month is a calendar month in the `Europe/Istanbul` time zone. A day is a calendar day in the same time zone.
+The monthly limit resets on the first day of the month at 00:00. The daily limit resets each day at 00:00.
 
-### 5.3 Value of the limit
+### 5.3 Value of the limits
 
-The limit is a configuration value (for example `CHIRON_MONTHLY_TOKEN_LIMIT`). The Design Specification gives the final value (architecture note, section 6).
+The limits are configuration values: `CHIRON_MONTHLY_TOKEN_LIMIT` and `CHIRON_DAILY_TOKEN_LIMIT`. The Design Specification gives the final values (architecture note, section 6).
 
 The limit must keep two rules:
 
@@ -233,14 +242,23 @@ The limit must keep two rules:
 limit for each student = paid budget / (number of students × price of the paid fallback for 1 token)
 ```
 
-**Proposal for the default:** 500,000 tokens for each student in a month.
+**Defaults** (Burak, 29.11.2026):
 
+- **Monthly limit:** 3,000,000 tokens for each student in a calendar month.
+- **Daily limit:** 400,000 tokens for each student in a day.
+
+Reasons:
+
+- The first proposal (500,000 tokens in a month) was too low. One question with its passages uses about 5,000 tokens. So 500,000 tokens are about 100 questions in a month. A summary uses much more.
 - Number of students: 30 in the mock portal data ([portal data design](portal-data.md)).
-- 30 × 500,000 = 15 million tokens in a month. This is equal to the EVREN quota of one day. So all students together cannot use up the quota, also when they use their full limit on the same day. Development and the evaluation runs (WBS-10.2) also use the quota if they use the same account.
-- Paid budget: $20 in a month for the whole team (NFR-19). $20 / 15 million tokens = $1.33 for 1 million tokens. So the default is also safe with a paid external fallback that costs at most $1.33 for 1 million tokens (section 3.4).
+- 30 × 400,000 = 12 million tokens in a day. This is 80% of the EVREN quota of one day (15 million tokens). The other 3 million tokens stay free for development, the evaluation runs (WBS-10.2) and the weekly planning run.
+- The daily limit keeps rule 1. The monthly limit alone does not keep rule 1, because a student can use the full monthly limit in one day.
+- Rule 2 (paid budget) applies only with a paid external fallback (section 3.4). There is no paid fallback now.
+  - With the new monthly limit, all students can use 30 × 3,000,000 = 90 million tokens in a month. $20 / 90 million tokens = about $0.22 for 1 million tokens.
+  - The first default gave $1.33 for 1 million tokens (section 3.4). This price limit is not safe with the new monthly limit.
+  - **Open point:** before the team adds a paid fallback, the team changes the price limit of section 3.4 or the limits of this section (section 8).
 
-Rough size: one question with its passages uses about 5,000 tokens. Then 500,000 tokens are about 100 questions in a month.
-WBS-8.3 measures the real sizes. The Design Specification uses them for the final value.
+WBS-8.3 measures the real sizes. The Design Specification uses them for the final values.
 
 ### 5.4 Team budget for a paid external fallback (NFR-19)
 
@@ -301,6 +319,10 @@ The tests use mocked providers. They send no real request.
 | Student at the limit: no request is sent, the result is `token_limit_reached` with `resets_at`. | FR-37 |
 | Student one token under the limit: the request is sent. | FR-37 |
 | Usage of the last month does not count in the new month. | FR-37 |
+| Student at the daily limit: no request is sent, the result is `token_limit_reached` with `resets_at` of the next day. | Section 5.2 |
+| Student one token under the daily limit: the request is sent. | Section 5.2 |
+| Usage of yesterday does not count today. | Section 5.2 |
+| Monthly limit reached while the daily limit is free: the result is `token_limit_reached` with `resets_at` of the next month. | FR-37, section 5.2 |
 | EVREN daily quota used up, no external fallback: no EVREN request is sent, the result is `ai_unavailable`. | Sections 4.1, 5.5 |
 | EVREN daily quota used up, with an external fallback: the external fallback answers. | Sections 4.1, 5.5 |
 | EVREN usage reaches 80% of the daily quota: a warning log is written. | Section 5.5 |
@@ -321,7 +343,8 @@ The tests use mocked providers. They send no real request.
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
 | Primary and secondary EVREN models | Rules in section 3.2 | WBS-8.3 |
-| Final value of the monthly limit | Default 500,000 tokens (section 5.3) | Design Specification |
+| Final values of the monthly and the daily limit | Defaults: 3,000,000 tokens in a month and 400,000 tokens in a day (section 5.3) | Design Specification |
+| Price limit of a paid external fallback with the new monthly limit | $1.33 for 1 million tokens in section 3.4 is not safe. About $0.22 is safe (section 5.3). | Team, before a paid fallback |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
 | Planning run for a student over the limit | Rule-based steps (section 5.6) | WBS-6.1 (Hasan) |
 | Team budget check for a paid external fallback | Section 5.4 | Review of this PR |

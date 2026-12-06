@@ -1,0 +1,45 @@
+# Provider chain and limits of the LLM gateway (docs/design/gateway.md, sections 3 and 5).
+# A change of a model needs no code change. The API keys are environment variables,
+# never in this file. A role with no API key is skipped.
+
+# Calendar months and days of the student limits (gateway.md, section 5.2).
+timezone = "Europe/Istanbul"
+
+[limits]
+# Defaults. The Design Specification gives the final values (gateway.md, section 5.3).
+# Environment variables override them: CHIRON_MONTHLY_TOKEN_LIMIT, CHIRON_DAILY_TOKEN_LIMIT.
+monthly_tokens = 3_000_000
+daily_tokens = 400_000
+
+[evren]
+# Daily quota of the EVREN account (gateway.md, section 5.5). Override: EVREN_DAILY_TOKEN_QUOTA.
+daily_quota_tokens = 15_000_000
+# Time when EVREN resets the quota, in the time zone above. Not confirmed (gateway.md, section 8).
+quota_reset = "00:00"
+
+# Provisional choice (WBS-8.3). Before the merge, the team checks the Turkish answers with
+# questions of the evaluation set (WBS-10.2) and the context size against the largest summary
+# prompt (gateway.md, section 3.2).
+
+[[models]]
+role = "primary"
+provider = "evren"
+model = "openai/deepseek-v4.1-flash"
+family = "deepseek"
+tier = "free"
+api_base = "https://evren-llmapi.ssyz.org.tr/v1"
+api_key_env = "EVREN_API_KEY"
+data_terms = "TODO: written source (gateway.md §8)"
+
+[[models]]
+role = "secondary"
+provider = "evren"
+model = "openai/qwen3.8-flash-next"
+family = "qwen"
+tier = "free"
+api_base = "https://evren-llmapi.ssyz.org.tr/v1"
+api_key_env = "EVREN_API_KEY"
+data_terms = "TODO: written source (gateway.md §8)"
+
+# External fallback: not set (gateway.md, section 3.4). Add a [[models]] entry with
+# role = "external" only after a team decision.
