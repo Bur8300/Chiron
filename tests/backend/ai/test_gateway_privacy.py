@@ -39,7 +39,7 @@ def test_the_router_has_no_retries_and_no_fallbacks_of_its_own():
     client = RouterClient(make_settings(), env={"EVREN_API_KEY": "test"})
 
     assert client.router.num_retries == 0
-    assert not client.router.fallbacks
+    assert not client.router.settings().fallbacks
 
 
 def test_the_router_stream_asks_for_the_token_usage(monkeypatch):
