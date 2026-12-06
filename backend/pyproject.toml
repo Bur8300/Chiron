@@ -9,6 +9,7 @@ dependencies = [
     "litellm==1.112.2",
     "pgvector>=0.5.1",
     "sqlalchemy[asyncio]>=2.1.8",
+    "tzdata>=2026.6",
 ]
 
 [dependency-groups]
