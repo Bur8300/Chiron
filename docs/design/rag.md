@@ -11,7 +11,7 @@ WBS-4.3 (upload and embedding) and WBS-4.4 (cited question answering) build this
 
 Sources: Requirements Specification v1.0, Project Plan v1.1, the [architecture note](architecture.md), the [database design](database.md), the [API contract](../../contracts/openapi.yaml), the meeting of Berkay and Metin, and the experiments in section 10.
 
-This design follows the API contract and the requirements without changes. Some decisions change other documents: the embedding model of the Charter and the Project Plan, the source size limit of the Requirements Specification and the contract, and the database design. The team made these decisions on 06.12.2026. Section 11 lists the changes. They must be done before WBS-4.3 and WBS-4.4 start.
+The citation and no-answer flow uses the API contract without changes. Some decisions change other documents: the embedding model of the Charter and the Project Plan, the source size limit of the Requirements Specification and the contract, and the database design. The team made these decisions on 06.12.2026. Section 11 lists the changes. They must be done before WBS-4.3 and WBS-4.4 start.
 
 ## 1. Decisions
 
