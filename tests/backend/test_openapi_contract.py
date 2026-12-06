@@ -5,6 +5,7 @@ import yaml
 from fastapi.routing import APIRoute
 from openapi_spec_validator import validate
 
+from app.db.models import MAX_SOURCE_BYTES
 from app.main import app
 
 CONTRACT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "openapi.yaml"
@@ -125,3 +126,9 @@ def test_refresh_and_logout_accept_the_refresh_cookie(contract: dict) -> None:
         cookies = [p["name"] for p in parameters if p["in"] == "cookie"]
         assert cookies == [REFRESH_COOKIE], operation_id
         assert item["requestBody"]["required"] is False, operation_id
+
+
+def test_contract_and_database_use_the_same_source_limit(contract: dict) -> None:
+    """The contract and the CHECK constraint of sources give the same limit (FR-13)."""
+    size = contract["components"]["schemas"]["Source"]["properties"]["size_bytes"]
+    assert size["maximum"] == MAX_SOURCE_BYTES

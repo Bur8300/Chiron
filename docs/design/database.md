@@ -8,9 +8,13 @@
 | Status | Draft, 16.11.2026 |
 
 This note describes the PostgreSQL schema of Chiron.
-The models are in `backend/app/db/models.py`. The first migration is `backend/alembic/versions/0001_initial_schema.py`.
+The models are in `backend/app/db/models.py`. The migrations are in `backend/alembic/versions/`:
 
-Sources: Requirements Specification v1.0, Project Plan v1.1 (WBS-1.2), the [architecture note](architecture.md), the [API contract](../../contracts/openapi.yaml) and the [portal data design](portal-data.md).
+- `0001_initial_schema.py` creates the first schema (WBS-1.2).
+- `0002_rag_passages_and_toc.py` adds `passages.is_short` and the table `source_toc_entries` for the [processing and retrieval design](rag.md) (WBS-4.1).
+- `0003_source_limit_32_mb.py` changes the size limit of a source to 32,000,000 bytes (team decision, 06.12.2026).
+
+Sources: Requirements Specification v1.0, Project Plan v1.1 (WBS-1.2), the [architecture note](architecture.md), the [API contract](../../contracts/openapi.yaml), the [portal data design](portal-data.md) and the [processing and retrieval design](rag.md) (sections 4, 5, 7.2 and 11).
 
 ## 1. Decisions
 
@@ -25,6 +29,8 @@ Sources: Requirements Specification v1.0, Project Plan v1.1 (WBS-1.2), the [arch
 | Each student and each teacher has exactly one administrator. | The mock data and UC-02 use this model. Answers question 2 of the portal data design. | Burak, 16.11.2026 |
 | A later import adds a deleted user again as a new account that is not active. Chiron keeps no list of deleted users. | No trace of a deleted user stays (NFR-06). Answers question 5 of the portal data design. | Burak, 16.11.2026 |
 | A teacher and a student have separate administrator assignments. Moving a teacher does not move the students. | UC-02 A3 of the Requirements Specification. | Requirements Specification |
+| The size limit of a source is 32 MB, defined as 32,000,000 bytes. The old limit was 20 MiB (20,971,520 bytes). | The MEB books are larger than 20 MB. 32,000,000 bytes stays under the Cloud Run request limit of 32 MiB. The contract (`Source.size_bytes`) gives the same limit. A test checks this. | Team decision, 06.12.2026 (rag.md, section 11) |
+| The embedding model is `qwen3-embedding-8b` on EVREN with 1024 dimensions. `vector(1024)` does not change. | bge-m3 is too slow on a CPU. EVREN has no bge-m3 (rag.md, section 6). | Team decision, 06.12.2026 (rag.md, section 11) |
 | Chiron adds the account fields that the portal does not give: `password_hash`, `activated_at`, `grades_read_at`. | FR-02, FR-11, UC-01 E3. Answers question 6 of the portal data design. | Burak |
 
 ## 2. Tables
@@ -46,6 +52,7 @@ erDiagram
     users ||--o{ grades : "student"
     users ||--o{ sources : "student"
     sources ||--o{ passages : ""
+    sources ||--o{ source_toc_entries : ""
     users ||--o{ questions : "student"
     questions ||--o{ question_citations : ""
     passages ||--o{ question_citations : ""
@@ -88,8 +95,9 @@ erDiagram
 
 | Table | Content | Key rules |
 |---|---|---|
-| `sources` | Uploaded files of a student in a course. The file is in Cloud Storage (`storage_key`). | `size_bytes` up to 20 MB. Format: `pdf`, `docx`, `pptx`. Status: `processing`, `ready`, `failed`. |
-| `passages` | Chunks of a source with page, slide or heading, and the embedding | `vector(1024)` with an HNSW index (cosine distance) |
+| `sources` | Uploaded files of a student in a course. The file is in Cloud Storage (`storage_key`). | `size_bytes` up to 32,000,000 bytes. Format: `pdf`, `docx`, `pptx`. Status: `processing`, `ready`, `failed`. |
+| `passages` | Chunks of a source with page, slide or heading, and the embedding | `vector(1024)` with an HNSW index (cosine distance). `is_short` is true for a passage under the minimum size (footnotes, notes, references). The default is false. |
+| `source_toc_entries` | The table of contents of a PDF with more than 50 pages. One row for each entry. | Unique `position` in the source. `level` starts at 1 (1 = unit, 2 = section). `page` is the PDF page index from 1, not the printed page number. |
 | `questions` | Question history with the answer | Index on student, course and time for the history page |
 | `question_sources`, `question_citations` | The selected sources and the citations of an answer | |
 
@@ -101,6 +109,9 @@ erDiagram
 | `quizzes`, `quiz_sources` | Quiz jobs, submission time and score | Score from 0 to 100 |
 | `quiz_questions`, `quiz_options` | Questions with topic and citation, and their options | One correct option for each question (partial unique index) |
 | `quiz_answers` | The option that the student chose | One answer for each question |
+
+A summary does not use passages with `is_short = true`. A normal question searches all passages ([processing and retrieval design](rag.md), section 7).
+A question about a specific part and the summary PDF job search only the passages on the pages of the matching table of contents entries (section 7.2). An entry stores only its first page. Section 4, step 5 gives the rule for its last page.
 
 The score of each topic (FR-24) comes from `quiz_answers` with a query. Chiron does not store it again.
 
@@ -122,10 +133,10 @@ The plan keeps the success rate and the class average of the planning run. Later
 
 ## 3. Deleting data (FR-09, FR-17, NFR-06)
 
-- **A user is deleted.** The database deletes all rows of the user with `ON DELETE CASCADE`: sources, passages, questions, summaries, quizzes, study plans, grades, token usage, refresh tokens, jobs and assignments. The test `test_deleting_a_user_deletes_the_personal_data` checks this.
+- **A user is deleted.** The database deletes all rows of the user with `ON DELETE CASCADE`: sources, passages, table of contents entries, questions, summaries, quizzes, study plans, grades, token usage, refresh tokens, jobs and assignments. The test `test_deleting_a_user_deletes_the_personal_data` checks this.
 - **An administrator is deleted.** The database refuses the deletion while teachers or students are assigned to the administrator (`ON DELETE RESTRICT` on `teacher_administrators.administrator_id` and `student_administrators.administrator_id`). First move the teachers and the students to another administrator. Then each teacher and each student always has one administrator (section 1). The API does not let an administrator delete an administrator account (`deleteUser` in the contract), so only a person who manages the school setup can do this. The test `test_administrator_with_assignments_cannot_be_deleted` checks this.
 - **A teacher is deleted.** The students stay. Their `student_teachers` rows are deleted, so they have no teacher in that course. In `teaching_assignments` and `assessments`, the teacher becomes null.
-- **A source is deleted.** Its passages, its citations and its links to summaries and quizzes are deleted. A quiz question keeps its text, but its citation becomes null.
+- **A source is deleted.** Its passages, its table of contents entries, its citations and its links to summaries and quizzes are deleted. A quiz question keeps its text, but its citation becomes null.
 - **Files in Cloud Storage.** The database does not delete files. The service that deletes a user or a source must also delete the files (`storage_key`, `pdf_storage_key`). WBS-2.3 and WBS-4.3 must test this.
 
 ## 4. Rules that the database does not check
@@ -139,6 +150,9 @@ The application must check these rules. The tests of the services must cover the
 | `grades.points` is not more than `max_points` | FR-27 | Portal import (WBS-3.3) |
 | A quiz has 5 to 10 questions | FR-22 | Quiz service (WBS-5.4) |
 | A student submits a quiz only one time | Contract | Quiz service (WBS-5.5) |
+| Only a PDF with more than 50 pages has `source_toc_entries` rows. A DOCX or a PPTX has no rows. | rag.md, section 4 | Processing worker (WBS-4.3) |
+| `passages.is_short` is true only for a passage under the minimum size. The minimum size is not decided yet (rag.md, section 12). | rag.md, section 5 | Processing worker (WBS-4.3) |
+| `source_toc_entries.page` is not more than the number of pages of the PDF | rag.md, section 4 | Processing worker (WBS-4.3) |
 
 ## 5. Local database and tests
 
@@ -163,8 +177,8 @@ To change the schema: change `models.py`, run `uv run alembic revision --autogen
 
 | Point | Proposal in this draft | Decides in |
 |---|---|---|
-| Embedding size. `vector(1024)` is the size of bge-m3. | 1024 | WBS-4.1 (Metin, Berkay). A different model needs a new migration. |
 | The `contents` list of the portal data (videos, documents) | Not in the schema. No requirement uses it yet. | WBS-6.1 (study plan steps) |
 | When does Chiron read the curriculum? | The schema supports both answers. | Portal data design, question 4 |
 | An answer keeps its text after a source is deleted, but its citations to that source are deleted | Keep the answer | Review |
 | Where Cloud SQL runs and which pgvector version it has | PostgreSQL 17 | WBS-9.1 (Berkay) |
+| An index on `passages (source_id, page)` for the summary search (rag.md, section 7.2) | No index. The index `uq_passages_source_id_position` starts with `source_id`, so the search finds the passages of a source with it. One source has at most 32,000,000 bytes, so the filter on `page` reads few rows. An index makes each passage insert slower in the processing job. | WBS-4.3 (Metin). Check the query plan with `EXPLAIN`. If it is slow, add the index in a new migration. |

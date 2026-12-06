@@ -22,14 +22,16 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# bge-m3 dense vectors have 1024 dimensions. WBS-4.1 confirms the embedding model.
+# qwen3-embedding-8b on EVREN with 1024 dimensions (team decision, 06.12.2026; rag.md, section 6).
 EMBEDDING_DIMENSIONS = 1024
-MAX_SOURCE_BYTES = 20 * 1024 * 1024
+# 32 MB in decimal bytes: under the Cloud Run request limit of 32 MiB (team decision, 06.12.2026).
+MAX_SOURCE_BYTES = 32_000_000
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
@@ -325,6 +327,28 @@ class Passage(Base):
     slide: Mapped[int | None] = mapped_column(Integer)
     heading: Mapped[str | None] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    # The worker sets it for passages under the minimum size (footnotes, notes, references).
+    # A summary does not use them. A normal question searches all passages. See rag.md 5, 7.
+    # A column of this class is named "text", so the module-level text() is not usable here.
+    is_short: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+class SourceTocEntry(Base):
+    """An entry of the table of contents of a PDF with more than 50 pages (rag.md 4, 7.2)."""
+
+    __tablename__ = "source_toc_entries"
+    __table_args__ = (
+        UniqueConstraint("source_id", "position"),
+        CheckConstraint("level >= 1", name="level_positive"),
+        CheckConstraint("page >= 1", name="page_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)  # Order in the table of contents
+    level: Mapped[int] = mapped_column(SmallInteger)  # 1 = unit, 2 = section, ...
+    title: Mapped[str] = mapped_column(Text)
+    page: Mapped[int] = mapped_column(Integer)  # PDF page index from 1, not the printed number
 
 
 class Question(Base):
