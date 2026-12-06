@@ -49,10 +49,10 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check . ../tests/backend
       - run: uv run ruff format --check . ../tests/backend
-      # Coverage of app/: a table in the log and an HTML report. No minimum yet (team decision).
+      # Coverage of app/: a table in the log and an HTML report. The run fails below 80% (NFR-22, D-05).
       - run: uv run pytest --cov --cov-report=term --cov-report=html
       - run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
-      # Keep the report also when a test fails. 30 days is a proposal.
+      # Keep the report also when a test fails. Keep it for 30 days.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -78,7 +78,7 @@ jobs:
       - run: npm run typecheck:tests
       # Runs the tests. Coverage of src/: a table in the log and an HTML report.
       - run: npm run test:coverage
-      # Keep the report also when a test fails. 30 days is a proposal.
+      # Keep the report also when a test fails. Keep it for 30 days.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
