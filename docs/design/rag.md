@@ -4,9 +4,9 @@
 |---|---|
 | WBS activity | WBS-4.1 Processing and retrieval design (task T-04, issue #24) |
 | Owners | Berkay Türk, Metin Furkan Amarat |
-| Status | Draft, 29.11.2026 |
+| Status | Draft, 06.12.2026 |
 
-This note describes how Chiron turns an uploaded source into passages, and how it finds passages and cites them in an answer.
+This note describes how Chiron turns an uploaded source (PDF, DOCX or PPTX) into passages, and how it finds passages and cites them in an answer.
 WBS-4.3 (upload and embedding) and WBS-4.4 (cited question answering) build this design. WBS-4.2 tests it.
 
 Sources: Requirements Specification v1.0, Project Plan v1.1, the [architecture note](architecture.md), the [database design](database.md), the [API contract](../../contracts/openapi.yaml), the meeting of Berkay and Metin, and the experiments in section 10.
@@ -19,9 +19,10 @@ This design follows the API contract and the requirements without changes. Some 
 |---|---|---|
 | pypdf reads the PDF files. | Correct Turkish text, clear errors for broken and encrypted files, BSD license. PyMuPDF is faster but AGPL. Section 10. | Experiment, Metin agreed |
 | A passage never crosses a page. | `passages` has one `page` for each row. A citation opens that page (FR-18). | Database design |
+| python-docx reads DOCX files. python-pptx reads PPTX files. A DOCX passage never crosses a heading. A PPTX passage never crosses a slide. | FR-14 asks for DOCX and PPTX. FR-18 cites the heading of a DOCX and the slide of a PPTX. `passages` has `heading` and `slide`. Both libraries have the MIT license. Section 3. | Proposal, review of Burak |
 | A passage is one paragraph. A long paragraph is split at a sentence end. | A paragraph is one idea, so it gives a clear embedding. 512 tokens is longer than a typical paragraph (section 10). | Meeting |
 | Short passages (footnotes, notes, references) are stored with the flag `is_short`. | Questions about sources, footnotes and notes need them. A general summary does not use them, so the passages of a summary stay informative. | Meeting |
-| For a summary of a book or a question about a specific part, Chiron reads the table of contents first. | A search on the whole book is slow and finds scattered passages. The table of contents points to the right pages. | Meeting |
+| The table of contents of a PDF is used in two flows: a question about a specific part (`askQuestion`) and the summary PDF job (`createSummary`, FR-21). | A search on the whole book is slow and finds scattered passages. The table of contents points to the right pages and gives the order of the units. Section 7.2. | Meeting, review of Burak |
 | An uploaded PDF with more than 50 pages: the worker looks for the table of contents ("İçindekiler", "Contents"). | Short files do not need a table of contents. | Meeting |
 | Embedding model `qwen3-embedding-8b` on EVREN, 1024 dimensions. | bge-m3 on a CPU is too slow for the 2-minute job limit (section 10). EVREN has no bge-m3. 1024 dimensions keeps `vector(1024)`, so no migration. | Proposal, team decision (section 11) |
 | A citation in the answer text is a number in brackets, for example `[1]`. It is the `marker` of the contract. The frontend finds `[n]` in the text and makes it a link to the citation with this marker. | The contract already has `Citation.marker`. LLMs write numbered citations reliably. | Meeting, contract |
@@ -31,14 +32,14 @@ This design follows the API contract and the requirements without changes. Some 
 
 ```mermaid
 flowchart LR
-    U[Upload PDF] --> P[Parse pages]
-    P --> T{More than 50 pages?}
+    U[Upload PDF, DOCX or PPTX] --> P[Parse]
+    P --> T{PDF with more than 50 pages?}
     T -- yes --> C[Find table of contents]
     T -- no --> K
     C --> K[Split into passages]
     K --> E[Embed on EVREN]
     E --> DB[(passages + pgvector)]
-    Q[Question] --> M{Summary or specific part?}
+    Q[Question] --> M{Question about a specific part?}
     M -- yes --> TOC[Read table of contents, select pages]
     M -- no --> S[Vector search]
     TOC --> S
@@ -56,7 +57,11 @@ The worker does the upload part as a `source_processing` job (FR-16). The API do
 
 Owner: Metin.
 
-1. Check the file signature `%PDF-` at upload. A file without it gets `unsupported_format` (FR-15).
+At upload, the API checks the file signature. A file that does not match its format gets `unsupported_format` (FR-15). The limits of FR-13 (20 MB, 20 sources) are the same for all formats (FR-14).
+
+### 3.1 PDF
+
+1. The file starts with `%PDF-`.
 2. Open the file with pypdf.
    - A file that pypdf cannot open fails with a `failure_code`. The field is a free string in the contract, so new codes need no contract change (section 12).
    - An encrypted file that needs a password fails. A file with only an owner password (copy protection) is read normally.
@@ -69,16 +74,37 @@ Owner: Metin.
 5. If no page has readable text, the source fails with `no_readable_text` (FR-15, UC-04 E2). The minimum number of characters is an open point.
 6. The page number of a passage is the PDF page index, starting at 1. It is not the printed page number.
 
+### 3.2 DOCX (FR-14)
+
+1. The file is a ZIP file (`PK`) with a Word document inside (`word/document.xml`). An old `.doc` file or an encrypted DOCX does not match and gets `unsupported_format`.
+2. Open the file with python-docx. A file that python-docx cannot open fails with a `failure_code` (section 12).
+3. Read the paragraphs and the tables of the body in their order. Read a table row by row.
+4. A paragraph is a heading if its style is a built-in heading style (Heading 1 to Heading 9) or if it has an outline level. Turkish Word files show these styles as "Başlık 1" and so on. Section 12 keeps a test on Turkish files open.
+5. The `heading` of a passage is the text of the nearest heading above it (contract `Location.heading`). Text before the first heading gets the document title. If the document has no title, it gets the file name (section 12).
+6. Clean the text with the same steps as a PDF (section 3.1, step 4).
+7. If the file has no readable text, the source fails with `no_readable_text`.
+
+### 3.3 PPTX (FR-14)
+
+1. The file is a ZIP file (`PK`) with a presentation inside (`ppt/presentation.xml`). An old `.ppt` file or an encrypted PPTX does not match and gets `unsupported_format`.
+2. Open the file with python-pptx. A file that python-pptx cannot open fails with a `failure_code` (section 12).
+3. Read the text of each slide: the title first, then the other text shapes, tables and groups from top to bottom and from left to right.
+4. The `slide` of a passage is the slide number, starting at 1 (contract `Location.slide`).
+5. Speaker notes are not read. Section 12 keeps this open.
+6. Clean the text with the same steps as a PDF (section 3.1, step 4).
+7. If no slide has readable text, the source fails with `no_readable_text`. A presentation of only pictures is like a scanned PDF.
+
 ## 4. Table of contents
 
 Owner: Metin.
 
-The worker finds the table of contents only for a PDF with more than 50 pages.
+The worker finds the table of contents only for a PDF with more than 50 pages. A DOCX or a PPTX has no table of contents rows: `source_toc_entries.page` needs a PDF page, and the headings or slides already give the structure.
 
 1. Read the PDF outline (bookmarks) with pypdf. An outline gives the exact PDF page of each entry.
 2. If the PDF has no outline, search the first pages for "İçindekiler" or "Contents". Read the entries and their printed page numbers.
 3. A printed page number can differ from the PDF page index (cover, preface). The worker finds the offset: it looks for the title of an entry on the pages near its printed number.
-4. Store the entries with their PDF pages. A summary of the book and a question about a specific part use these pages (section 7.2).
+4. Store the entries with their PDF pages in `source_toc_entries`, in their order (`position`) and with their `level` (1 = unit, 2 = section). A question about a specific part and the summary PDF job use these pages (section 7.2).
+5. An entry stores only its first page. Its last page is the page before the next entry with the same or a higher level (the same or a smaller `level` number). The last entry of each level ends at the last page of the PDF. If the next entry starts on the same page, the range is that one page.
 
 If the worker finds no table of contents, the source is still ready. Questions use the normal vector search.
 
@@ -88,11 +114,11 @@ Owner: Metin.
 
 1. Split each page into paragraphs. pypdf gives lines, not paragraphs. A paragraph ends at an empty line, or at a line that ends with a sentence end and is shorter than the other lines. Section 12 keeps the final rule open.
 2. A paragraph longer than the maximum size is split at a sentence end.
-3. A passage never contains text from two pages.
+3. A passage never contains text from two pages. In a DOCX, a passage never contains text under two headings. In a PPTX, a passage never contains text from two slides.
 4. A passage that is shorter than the minimum size gets `is_short = true`. Footnotes, notes and reference lists are usually short.
 5. The worker embeds every passage, also the short ones.
 
-The maximum and minimum sizes are measured in tokens, not characters. Section 12 keeps the values open.
+The maximum and minimum sizes are measured in tokens, not characters. The tokens are counted with the tokenizer of the embedding model (`qwen3-embedding-8b`, section 6). The token numbers of section 10 come from the bge-m3 tokenizer, so WBS-4.3 measures them again. Section 12 keeps the values open.
 
 ## 6. Embedding
 
@@ -119,13 +145,25 @@ Changing the model later needs new embeddings for all passages. Changing the siz
 
 All students share one HNSW index. A filtered search can return fewer than k passages. WBS-4.3 checks the iterative index scan of pgvector 0.8 and the pgvector version of Cloud SQL (WBS-9.1).
 
-### 7.2 Summary of a book or a specific part
+### 7.2 Specific part and summary (table of contents)
 
-1. The API decides if the question asks for a summary of a book or for a specific part (for example "3. ünitenin özeti"). Section 12 keeps the method open.
-2. The API matches the words of the question with the table of contents entries and gets their pages.
+Two flows use the table of contents of a PDF (section 4). A source without table of contents rows (a short PDF, a DOCX or a PPTX) uses the normal steps of each flow.
+
+**Question about a specific part (`askQuestion`).** For example "3. ünitede neler anlatılıyor?" or "3. ünitenin özeti".
+
+1. The API decides if the question asks about a specific part. Section 12 keeps the method open.
+2. The API matches the words of the question with the table of contents entries. It gets the page range of each matching entry (section 4, step 5).
 3. The search uses only the passages on these pages.
-4. A summary does not use passages with `is_short = true`.
+4. The search does not use passages with `is_short = true`.
 5. If no entry matches, the API uses the normal search (section 7.1).
+6. The answer follows the normal rules: the "passage fits" check, markers and `has_answer` (sections 7.1 and 8).
+
+**Summary PDF job (`createSummary`, FR-21).** The request has only the selected sources (`SourceSelection`), so the job summarizes the whole selected sources.
+
+1. The job does not use passages with `is_short = true`.
+2. For a source with table of contents rows, the job groups the passages by the level 1 entries (units) and keeps their order. Each group is the page range of one entry (section 4, step 5).
+3. For a source without table of contents rows, the job keeps the order of the passages in the file.
+4. The prompts, the LaTeX template and the size of the summary belong to WBS-5.1.
 
 ### 7.3 Questions about sources, footnotes and notes
 
@@ -139,7 +177,7 @@ A normal question searches all passages, also the short ones. So a question like
 2. The prompt gives each passage with its number. The LLM writes `[n]` after each statement that uses passage n.
 3. The prompt also tells the LLM: if the passages do not contain the answer, write only `CEVAP_YOK`.
 4. The API does not change the numbers after the LLM writes them. The answer streams before `answer.citations`, so a new number would not match the text that the student already sees.
-5. The API keeps only the markers that are in the list of this question. A marker outside the list is removed from the text. This also stops markers that an uploaded file tries to inject.
+5. The API keeps only the markers that are in the list of this question. A marker outside the list is removed from the text. This also stops markers that an uploaded file tries to inject. A marker can come in two parts of the LLM stream (`[1` and `2]`). The API (WBS-4.4) keeps the text from a `[` until the marker is complete. Then it checks the marker and sends the text in `answer.delta`.
 6. The citation list has only the passages that the answer cites. So the markers in the list can have gaps, for example 1 and 3.
 7. The answer is in Turkish. Quoted passages keep their language (NFR-11).
 
@@ -247,11 +285,34 @@ Files:
 
 The 10 questions are a direction, not a measurement. WBS-10.2 measures the answer quality on about 50 questions.
 
+How to repeat the experiments:
+
+1. Download the two MEB books from tymm.meb.gov.tr and the paper arXiv 1603.02754 as PDF.
+2. Create the special files: a scanned PDF (pages of images only), a broken PDF (a real PDF cut in half), an encrypted PDF (a user password), a PDF with only an owner password, and a text file renamed to `.pdf`.
+3. Parsing: read every page of each file with pypdf, PyMuPDF and pdfplumber. Measure the time for the whole file. Count the characters of each page and look for broken Turkish letters. Read each special file and record the error.
+4. Clean-up: apply the steps of section 3.1, step 4. Count the soft hyphens and the words split at a line end.
+5. Passages for the embedding test: page-bounded passages, split at sentence ends, at most 1,500 characters. Pages under 200 characters are skipped. This is simpler than the paragraph rule of section 5.
+6. Embedding: `BAAI/bge-m3` with sentence-transformers, `max_seq_length = 512`, normalized vectors, batch size 16. Measure on a CPU with 16 and 4 threads and on a GPU (CUDA).
+7. Retrieval: search the passages of the three files together with cosine similarity. Questions with their expected pages:
+   - "Tenasüp sanatı nedir?" (TDE 9, page 31)
+   - "Bilinen bir gerçeği bilmiyormuş gibi davranmaya ne denir?" (TDE 9, page 31)
+   - "Teşbihin temel ögeleri nelerdir?" (TDE 9, page 29)
+   - "İlk ay takvimini kim hazırlamıştır?" (Tarih 9, page 28)
+   - "Herodot Mısır için ne söylemiştir?" (Tarih 9, page 88)
+   - "Batı Roma ne zaman yıkıldı?" (Tarih 9, page 91)
+   - "Medine Müdafaası'nda kim önemli bir şöhrete ulaşmıştır?" (Tarih 9, page 41 or 256)
+   - "XGBoost'ta shrinkage yöntemi ne işe yarar?" (paper, page 3)
+   - "XGBoost eksik değerleri nasıl ele alır?" (paper, page 5)
+   - "Ağırlıklı quantile sketch ne için kullanılır?" (paper, page 4 or 7)
+8. Off-topic questions (no answer in the files): "Fotosentez hangi organelde gerçekleşir?", "Bir üçgenin iç açıları toplamı kaçtır?", "Türkiye'nin en yüksek dağı hangisidir?", "Python'da liste nasıl sıralanır?", "Mitoz bölünmenin evreleri nelerdir?". Record the best score of each question.
+
+Limits: one run on one computer, 10 questions, and the bge-m3 model, not the proposed `qwen3-embedding-8b`. The reranker test (section 12) uses the same questions.
+
 ## 11. Changes needed in other documents
 
 | Document | Change | Reason | Owner |
 |---|---|---|---|
-| Database design | Add `passages.is_short` (boolean). Add a table for the table of contents entries of a source. | Sections 4 and 5 | Burak (WBS-1.2) |
+| Database design | Add `passages.is_short` (boolean). Add a table for the table of contents entries of a source. | Sections 4 and 5 | Burak (WBS-1.2), PR #113 (`source_toc_entries`) |
 | Charter, Project Plan | They name bge-m3. The proposal is `qwen3-embedding-8b` on EVREN. | Section 6. Risk R-07 allows another model. | Team decision |
 
 ## 12. Open points
@@ -259,14 +320,18 @@ The 10 questions are a direction, not a measurement. WBS-10.2 measures the answe
 | Question | Proposal | Who decides |
 |---|---|---|
 | The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. | Berkay |
-| "No AI request" in the contract (`askQuestion`) | It means no LLM request for an answer. The question embedding and the reranker still run. | Burak (WBS-1.1) confirms |
+| "No AI request" in the contract (`askQuestion`) | It means no LLM request for an answer. The question embedding and the reranker still run. Then these calls are not recorded for each student (FR-35, NFR-19). | Burak (WBS-1.1) decides |
 | The 2-minute limit of `source_processing` (contract `JobStatus`) | Measure the EVREN embedding time for a large book in WBS-4.3. If it is too slow, the team decides. | Metin, then the team |
 | `failure_code` values for a broken and an encrypted file | For example `unreadable_file` and `encrypted_file`. | Metin |
 | The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
 | Maximum and minimum passage size | Measure on the MEB books in WBS-4.3. | Metin |
 | Paragraph rule for pypdf lines | Section 5, step 1. Test on TDE 9 and Tarih 9. | Metin |
 | k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). | Berkay, Metin |
-| How the API finds a summary request | Keyword list first ("özet", "özetle", "ünite"). | Berkay, Metin |
+| How the API finds a question about a specific part (section 7.2) | Keyword list first ("özet", "özetle", "ünite"). | Berkay, Metin |
+| DOCX headings in Turkish Word files (section 3.2) | Test the heading style and the outline level on DOCX files made with Turkish Word. | Metin |
+| Text before the first heading of a DOCX (section 3.2) | The document title, then the file name. | Metin |
+| PPTX speaker notes and short slides (section 3.3) | Do not read the notes at first. Check if most slides get `is_short`. If they do, a summary of the presentation has almost no passages. | Metin |
+| `failure_code` values for a broken DOCX or PPTX | The same codes as a broken PDF. | Metin |
 | Minimum characters for `no_readable_text` | Measure on scanned and real files. | Metin |
 | The 20 MB limit (FR-13) | MEB books are larger. Keep 20 MB and tell students to upload units, or raise the limit. | Team, maybe the customer |
-| EVREN cost after 01.12.2026 | EVREN is free until 01.12.2026. Check the credit cost against NFR-19 ($20 per month). | Berkay (WBS-9.1) |
+| EVREN cost after 01.12.2026 | The free period of EVREN ended on 01.12.2026. This is now urgent. Check the credit cost against NFR-19 ($20 per month). | Berkay (WBS-9.1) |
