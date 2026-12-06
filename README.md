@@ -69,7 +69,23 @@ uv run fastapi dev app/main.py
 
 Open `http://localhost:8000/health`. The skeleton returns `{"status":"ok"}`.
 The backend currently has only a health endpoint. Login, portal data and AI services are not implemented on the main revision inspected on 12 November 2026 (`e7f2398`).
-There is no Docker Compose startup path yet.
+The background jobs (WBS-1.7) need PostgreSQL and Redis. Start them from the repository root:
+
+```sh
+docker compose -f infra/docker-compose.yml up -d --wait
+```
+
+Then set these variables, apply the migrations and start the worker in another terminal:
+
+```sh
+cd backend
+export DATABASE_URL=postgresql+asyncpg://chiron:chiron@localhost:5432/chiron
+export REDIS_URL=redis://localhost:6379/0
+uv run alembic upgrade head
+uv run python -m app.worker
+```
+
+The API process also needs both variables. With them set, `uv run pytest` also runs the database and job queue tests.
 
 ## Check a change
 

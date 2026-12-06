@@ -1,0 +1,21 @@
+"""Start the worker process: `python -m app.worker` (WBS-1.7).
+
+It needs DATABASE_URL and REDIS_URL. Import the module of each job handler here.
+"""
+
+import asyncio
+import logging
+
+from app.worker import queue, runner
+
+
+async def main() -> None:
+    # ponytail: no signal handler. A job stopped by a shutdown stays `running` until the
+    # sweeper fails it with `timeout`. Add a graceful stop in WBS-9.2 if Cloud Run needs it.
+    async with queue.connect() as redis:
+        await runner.work(redis, asyncio.Event())
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(main())
