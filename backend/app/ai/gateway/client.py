@@ -61,8 +61,21 @@ def _usage(response) -> Usage | None:
     return Usage(int(usage.prompt_tokens), int(usage.completion_tokens))
 
 
+def _options(model: ModelConfig) -> dict:
+    """The request options of the model from the configuration (section 3.3)."""
+    options: dict = {}
+    if model.reasoning_effort is not None:
+        options["reasoning_effort"] = model.reasoning_effort
+    if model.enable_thinking is not None:
+        options["extra_body"] = {"chat_template_kwargs": {"enable_thinking": model.enable_thinking}}
+    return options
+
+
 class RouterClient:
-    """The real client. It sends only the model, the messages and the time-out (section 6)."""
+    """The real client. It sends only the model, the messages, the time-out and the model options.
+
+    The model options come from the configuration and have no personal data (section 6).
+    """
 
     def __init__(self, settings: GatewaySettings, env: Mapping[str, str] | None = None) -> None:
         env = os.environ if env is None else env
@@ -83,7 +96,7 @@ class RouterClient:
         self, model: ModelConfig, messages: list[dict], timeout: float
     ) -> Completion:
         response = await self.router.acompletion(
-            model=model.name, messages=messages, timeout=timeout
+            model=model.name, messages=messages, timeout=timeout, **_options(model)
         )
         text = response.choices[0].message.content if response.choices else None
         return Completion(text=text or "", usage=_usage(response))
@@ -97,6 +110,7 @@ class RouterClient:
             timeout=timeout,
             stream=True,
             stream_options={"include_usage": True},
+            **_options(model),
         )
         async for chunk in response:
             text = chunk.choices[0].delta.content if chunk.choices else None

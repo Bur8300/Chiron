@@ -104,6 +104,10 @@ The chain is in the configuration, not in the code. A change of a model does not
 
 - The order of the chain and the model names are in a configuration file in `backend/`.
 - Each model has a `tier` value in the configuration: `free` or `paid`. The EVREN models are `free`. Section 5.1 uses this value for `cost_usd`.
+- A model can have a `reasoning_effort` value: `none`, `minimal`, `low`, `medium` or `high`. The gateway sends it with each request of that model. With no value, the gateway does not send it, and the provider uses its default.
+  - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (NFR-09: 8 seconds). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
+- A model can have an `enable_thinking` value: `true` or `false`. It is for a model that does not accept `reasoning_effort`. The gateway sends it as `chat_template_kwargs` of the model server. With no value, the gateway does not send it.
+  - The secondary (`gemma-4-31b`) has `false`.
 - The API keys are environment variables (for example `EVREN_API_KEY`). On GCP they come from Secret Manager. They are never in the repository.
 - A role with no API key is skipped. Then development works with only the EVREN key.
 - The tests use mocked providers (WBS-1.5). They send no real request and cost nothing.
@@ -342,7 +346,7 @@ The tests use mocked providers. They send no real request.
 | Reset time of the EVREN daily quota | 00:00 `Europe/Istanbul` (section 5.5) | WBS-8.3 |
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
-| Primary and secondary EVREN models | Rules in section 3.2 | WBS-8.3 |
+| Primary and secondary EVREN models | Primary `deepseek-v4.1-flash`, secondary `gemma-4-31b` (WBS-8.3 check, 06.12.2026, see below) | Burak, 06.12.2026 |
 | Final values of the monthly and the daily limit | Defaults: 3,000,000 tokens in a month and 400,000 tokens in a day (section 5.3) | Design Specification |
 | Price limit of a paid external fallback with the new monthly limit | $1.33 for 1 million tokens in section 3.4 is not safe. About $0.22 is safe (section 5.3). | Team, before a paid fallback |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
@@ -351,6 +355,25 @@ The tests use mocked providers. They send no real request.
 | Time-outs of 30 seconds (question) and 45 seconds (job request) | Section 4.2 | Review of this PR |
 | NFR-09 during a fallback | Two options in section 4.2 | Team decision; Test Specification |
 | Ratio of input tokens to output tokens for the blended price | 9:1 (section 3.4) | WBS-8.3 measures it |
+
+### 8.1 Check of the EVREN models (WBS-8.3, 06.12.2026)
+
+The check sent short Turkish questions to the EVREN chat models on a Sunday evening (no peak hours). It measured the time of the first part of a streamed answer. One check on one day only. The evaluation set (WBS-10.2) does not exist yet.
+
+| Model | Setting | First part | Result |
+|---|---|---|---|
+| `deepseek-v4.1-flash` | default | 32 s and 46 s | Too slow for NFR-09 |
+| `deepseek-v4.1-flash` | `reasoning_effort = "none"` | 1.3 s and 3.9 s | Primary |
+| `qwen3.8-flash-next` | all settings | 44 to 59 s | Too slow |
+| `glm-5.3` | `reasoning_effort = "none"` | 1.8 s, then no answer in 40 s four times | Not stable |
+| `gemma-4-31b` | `enable_thinking = false` | 2.8 s, 23.2 s, 7.6 s; full answer in 26 s or less | Secondary: safe for jobs, not for NFR-09 |
+
+Results:
+
+- No EVREN model other than the primary meets NFR-09 every time. The slow answers do not come from the thinking step.
+- So a question that falls back to the secondary probably does not meet NFR-09. This makes the open point "NFR-09 during a fallback" (section 4.2) a necessary team decision.
+- `glm-5.3` costs about 7 to 9 times more than the primary for each token. It was also not stable.
+- EVREN gives a price for each token of these models (`free_until` is empty). The `tier` of both models is still `free`, so `cost_usd` is 0. The team decides how the gateway records the EVREN cost (section 5.1).
 
 ## 9. Changes for other activities
 

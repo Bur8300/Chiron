@@ -27,6 +27,7 @@ tier = "free"
 api_base = "https://evren.mock/v1"
 api_key_env = "EVREN_API_KEY"
 data_terms = "TODO"
+{primary_extra}
 
 [[models]]
 role = "secondary"
@@ -51,9 +52,10 @@ data_terms = "TODO"
 KEYS = {"EVREN_API_KEY": "test"}
 
 
-def write(tmp_path: Path, primary_family: str = "deepseek") -> Path:
+def write(tmp_path: Path, primary_family: str = "deepseek", primary_extra: str = "") -> Path:
     path = tmp_path / "gateway.toml"
-    path.write_text(CHAIN.replace("{primary_family}", primary_family))
+    text = CHAIN.replace("{primary_family}", primary_family)
+    path.write_text(text.replace("{primary_extra}", primary_extra))
     return path
 
 
@@ -79,6 +81,34 @@ def test_a_role_with_no_api_key_is_skipped(tmp_path):
 def test_the_family_check_also_runs_with_no_api_keys(tmp_path):
     with pytest.raises(ConfigError):
         load_settings(write(tmp_path, primary_family="qwen"), env={})
+
+
+def test_the_reasoning_effort_of_a_model_comes_from_the_file(tmp_path):
+    settings = load_settings(write(tmp_path, primary_extra='reasoning_effort = "none"'), env=KEYS)
+
+    primary, secondary = settings.models
+    assert primary.reasoning_effort == "none"
+    # No value: the gateway sends no reasoning_effort, and the provider uses its default.
+    assert secondary.reasoning_effort is None
+
+
+def test_enable_thinking_of_a_model_comes_from_the_file(tmp_path):
+    settings = load_settings(write(tmp_path, primary_extra="enable_thinking = false"), env=KEYS)
+
+    primary, secondary = settings.models
+    assert primary.enable_thinking is False
+    # No value: the gateway sends no enable_thinking, and the provider uses its default.
+    assert secondary.enable_thinking is None
+
+
+def test_enable_thinking_that_is_not_true_or_false_the_configuration_check_fails(tmp_path):
+    with pytest.raises(ConfigError, match="enable_thinking"):
+        load_settings(write(tmp_path, primary_extra='enable_thinking = "no"'), env=KEYS)
+
+
+def test_an_unknown_reasoning_effort_the_configuration_check_fails(tmp_path):
+    with pytest.raises(ConfigError, match="reasoning_effort"):
+        load_settings(write(tmp_path, primary_extra='reasoning_effort = "off"'), env=KEYS)
 
 
 def test_limits_and_quota_come_from_the_file(tmp_path):
@@ -112,6 +142,10 @@ def test_the_repository_configuration_is_valid():
     assert primary.provider == secondary.provider == "evren"
     assert primary.family != secondary.family
     assert primary.tier == secondary.tier == "free"
+    # The thinking step of the primary makes the first part too late for NFR-09 (8 seconds).
+    assert primary.reasoning_effort == "none"
+    # gemma-4-31b does not accept reasoning_effort. Its thinking step is turned off like this.
+    assert secondary.enable_thinking is False
     # Each model has a link to its data terms, or a TODO for the reviewer (section 3.2).
     assert all(m.data_terms for m in settings.models)
 

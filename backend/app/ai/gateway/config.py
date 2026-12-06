@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 DEFAULT_CONFIG = Path(__file__).resolve().parents[3] / "gateway.toml"
 ROLES = ("primary", "secondary", "external")
 TIERS = ("free", "paid")
+# Values of the reasoning_effort parameter of LiteLLM. "none" turns off the thinking step.
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high")
 
 
 class ConfigError(ValueError):
@@ -31,6 +33,11 @@ class ModelConfig:
     api_key_env: str
     data_terms: str
     api_base: str | None = None
+    # Sent with each request of this model. None: not sent, the provider uses its default.
+    reasoning_effort: str | None = None
+    # For models that do not accept reasoning_effort. False turns off the thinking step.
+    # Sent as chat_template_kwargs of the model server. None: not sent.
+    enable_thinking: bool | None = None
 
     @property
     def name(self) -> str:
@@ -69,6 +76,8 @@ def _model(entry: dict) -> ModelConfig:
             api_key_env=entry["api_key_env"],
             data_terms=entry["data_terms"],
             api_base=entry.get("api_base"),
+            reasoning_effort=entry.get("reasoning_effort"),
+            enable_thinking=entry.get("enable_thinking"),
         )
     except KeyError as error:
         raise ConfigError(f"model entry has no {error.args[0]!r}") from error
@@ -76,6 +85,10 @@ def _model(entry: dict) -> ModelConfig:
         raise ConfigError(f"unknown role {model.role!r}")
     if model.tier not in TIERS:
         raise ConfigError(f"tier of {model.role} must be free or paid")
+    if model.reasoning_effort is not None and model.reasoning_effort not in REASONING_EFFORTS:
+        raise ConfigError(f"reasoning_effort of {model.role} must be one of {REASONING_EFFORTS}")
+    if model.enable_thinking is not None and not isinstance(model.enable_thinking, bool):
+        raise ConfigError(f"enable_thinking of {model.role} must be true or false")
     return model
 
 
