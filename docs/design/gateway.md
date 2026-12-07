@@ -68,11 +68,23 @@ Burak gave these facts on 29.11.2026:
 - The models are `glm-5.3`, `deepseek-v4.1-flash`, `gemma-4-31b` and `qwen3.8-flash-next`.
 - The API is compatible with the OpenAI API (`https://evren-llmapi.ssyz.org.tr/v1`). LiteLLM calls it as an OpenAI-compatible provider.
 
-These points are not confirmed by a written source yet (section 8):
+Burak found two written sources on 07.12.2026:
 
-- **Where the models run.** The team expects that EVREN runs the models in Turkey, because SSB runs the platform. If this is true, the AI requests do not leave Turkey (KVKK). Metin said in the review that EVREN can send the requests to the original providers. A written source must decide this.
-- **Data terms.** EVREN does not use the API data for training.
-- **Cost.** The daily quota has no cost for Chiron.
+- The page "Milli Veri Egemenliği" on the EVREN web site.
+- The EVREN user agreement and KVKK information text ("Kullanıcı Sözleşmesi ve KVKK Aydınlatma Metni"). Each user accepts it at registration.
+
+The sources give these facts:
+
+- **Where the models run.** EVREN processes the prompts, the answers and the usage logs in Turkey. EVREN does not send data out of Turkey (web page; agreement, item 3.6). This answers the point of Metin in the review: the requests do not go to the original providers.
+- **Data terms.** Not met. Item 4.9 of the agreement says that EVREN can use the data on the platform, the feedback and the user contributions for model training. No item excludes the API requests. EVREN also keeps logs of the requests (web page; agreement, items 2 and 3.8). EVREN can share data with authorized institutions (agreement, item 3.6).
+- **Cost.** The credits of EVREN have no monetary value (agreement, item 5.7). The quota has no cost in money for Chiron.
+- **Account.** The agreement is between EVREN and one person who logs in with e-Devlet. Chiron uses the account of Burak.
+
+Consequence: the rule "no training on API data" (section 3.2) is not met for EVREN. This is acceptable now, because Chiron uses only the mock portal data. Before real student data, the team chooses one option (section 8):
+
+- A. Ask EVREN (SSB) in writing if the API requests are excluded from item 4.9.
+- B. Keep EVREN and send no personal data in the requests.
+- C. Use another provider that does not use API data for training.
 
 ### 3.2 Roles
 
@@ -92,8 +104,8 @@ WBS-8.3 chooses the primary and the secondary from the EVREN models. Each model 
 
 - **Another model family.** The secondary is from another model family than the primary. Then a problem of one model does not stop both.
 - **No training on API data** (access and privacy design, section 7.2). The questions and the uploaded sources go to the provider, and they can contain personal data.
-  - Write the link to the data terms next to each model in the configuration file.
-  - The reviewer of the WBS-8.3 PR checks each link before the merge.
+  - Write the data terms next to each model in the configuration file (`data_terms`).
+  - For EVREN, this rule is not met (section 3.1). The team decides before real student data (section 8).
 - **LiteLLM support** with streaming and token usage in the response.
 - **Turkish.** The model answers in good Turkish (NFR-11). Check this with some questions from the evaluation set (WBS-10.2) before the choice.
 - **Context.** The model accepts the prompt of the largest summary job.
@@ -340,9 +352,10 @@ The tests use mocked providers. They send no real request.
 
 | Point | Proposal in this draft | Decides in |
 |---|---|---|
-| Where EVREN runs the models (in Turkey or not) | The team expects Turkey (section 3.1). A written source is necessary. | Burak; team, before real student data |
-| Data terms of EVREN (no training on API data) | Not confirmed (section 3.1) | Burak, with a written source |
-| Cost of the EVREN quota | No cost (section 3.1) | Burak, with a written source |
+| Where EVREN runs the models (in Turkey or not) | In Turkey (section 3.1: web page and user agreement, item 3.6) | Burak, 07.12.2026 |
+| Data terms of EVREN (no training on API data) | Not met: user agreement, item 4.9 (section 3.1). Options A, B and C in section 3.1. | Team, before real student data |
+| Cost of the EVREN quota | No cost in money: user agreement, item 5.7 (section 3.1) | Burak, 07.12.2026 |
+| Chiron uses the personal EVREN account of Burak | The agreement is with one person (section 3.1). Check this with the data controller question of KVKK. | Team, before real student data |
 | Reset time of the EVREN daily quota | 00:00 `Europe/Istanbul` (section 5.5) | WBS-8.3 |
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
