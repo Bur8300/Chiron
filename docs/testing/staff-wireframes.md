@@ -1,8 +1,8 @@
 # Staff wireframe validation
 
 **Owner:** Abdullah Faruk Özbek. **Reviewer:** Hasan Yalçın Arıkanoğlu.
-**Activity:** WBS-11.3, issue #32. **Date:** Updated 2 December 2026.
-**Status:** Faruk approved commit, push and PR publication on 2 December. Hasan's review is pending. No release is claimed.
+**Activity:** WBS-11.3, issue #32. **Date:** Updated 7 December 2026.
+**Status:** Faruk approved publication on 2 December and the review fix on 7 December. Hasan requested changes on 6 December. Re-review is pending. No release is claimed.
 
 ## Scope and inputs
 
@@ -37,3 +37,10 @@ The account view follows `GET /api/v1/me` and the logout behavior in `access-pri
 All 12 prototype links loaded their desktop and phone exports in the browser. The account phone view was visually inspected.
 The keyboard skip link focused `main-content` and kept the selected `#account` route. Switching to phone and back to desktop then loaded the correct account images and accessible descriptions.
 The preview tab became stale during the final check. A fresh tab loaded the local server and passed the keyboard and size-switch checks.
+
+## Review fix on 7 December
+
+Hasan requested the contract's job status labels for portal imports in PR #110. The import note now uses `Bekliyor, çalışıyor, tamamlandı, yeni hesap yok ve başarısız`. These labels distinguish portal jobs from source processing.
+The generator was run twice. Both runs produced identical SVG and manifest bytes. All 24 SVGs parsed as XML. Only `assignments-desktop.svg` and `assignments-phone.svg` changed. Both exports contain the requested labels and no longer contain `İşleniyor`.
+This correction changes text only. The earlier browser checks are recorded above; no new browser check is claimed for this correction.
+Faruk's personal AI-reading checklist remains for Faruk to complete. The agent did not check it on his behalf.

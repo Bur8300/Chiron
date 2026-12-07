@@ -106,7 +106,7 @@ def generate_staff(out, rect, text, lines, control, field):
                 note('Öğrenciler otomatik taşınmaz', 'Öğretmenin öğrencileri mevcut yöneticide kalır. Öğrenciyi taşımak için öğrenci atamasını ayrıca değiştir.')
                 buttons(['Öğretmeni taşı'])
                 heading('Portaldan yeni hesapları al')
-                note('Mevcut atamalar korunur', 'Yalnızca yeni hesaplar ve ilk atamaları eklenir. İşleniyor, tamamlandı, yeni hesap yok ve işlem başarısız durumlarını göster.')
+                note('Mevcut atamalar korunur', 'Yalnızca yeni hesaplar ve ilk atamaları eklenir. Bekliyor, çalışıyor, tamamlandı, yeni hesap yok ve başarısız durumlarını göster.')
                 buttons(['Yeni hesapları içe aktar'])
                 heading('Hesabı sil')
                 fields([('Silinecek öğrenci / öğretmen', 'Öğrenci S1 ▾')])
