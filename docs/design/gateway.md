@@ -27,6 +27,7 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | Retry and time-out rules in section 4. | 4 | Burak, 26.11.2026, open for team review |
 | The gateway checks the limit before the request and records the real tokens after the request. The last request of a student can go a little over the limit. | 5.2 | Burak, 26.11.2026 |
 | The monthly limit is a configuration value. Section 5.3 gives the formula and a default. The Design Specification gives the final value. | 5.3 | Burak, 26.11.2026 |
+| Two student limits: monthly (FR-37) and daily. | 5.2, 5.3 | Burak, 29.11.2026 |
 
 ## 2. Place in the system
 
@@ -67,11 +68,23 @@ Burak gave these facts on 29.11.2026:
 - The models are `glm-5.3`, `deepseek-v4.1-flash`, `gemma-4-31b` and `qwen3.8-flash-next`.
 - The API is compatible with the OpenAI API (`https://evren-llmapi.ssyz.org.tr/v1`). LiteLLM calls it as an OpenAI-compatible provider.
 
-These points are not confirmed by a written source yet (section 8):
+Burak found two written sources on 07.12.2026:
 
-- **Where the models run.** The team expects that EVREN runs the models in Turkey, because SSB runs the platform. If this is true, the AI requests do not leave Turkey (KVKK). Metin said in the review that EVREN can send the requests to the original providers. A written source must decide this.
-- **Data terms.** EVREN does not use the API data for training.
-- **Cost.** The daily quota has no cost for Chiron.
+- The page "Milli Veri Egemenliği" on the EVREN web site.
+- The EVREN user agreement and KVKK information text ("Kullanıcı Sözleşmesi ve KVKK Aydınlatma Metni"). Each user accepts it at registration.
+
+The sources give these facts:
+
+- **Where the models run.** EVREN processes the prompts, the answers and the usage logs in Turkey. EVREN does not send data out of Turkey (web page; agreement, item 3.6). This answers the point of Metin in the review: the requests do not go to the original providers.
+- **Data terms.** Not met. Item 4.9 of the agreement says that EVREN can use the data on the platform, the feedback and the user contributions for model training. No item excludes the API requests. EVREN also keeps logs of the requests (web page; agreement, items 2 and 3.8). EVREN can share data with authorized institutions (agreement, item 3.6).
+- **Cost.** The credits of EVREN have no monetary value (agreement, item 5.7). The quota has no cost in money for Chiron.
+- **Account.** The agreement is between EVREN and one person who logs in with e-Devlet. Chiron uses the account of Burak.
+
+Consequence: the rule "no training on API data" (section 3.2) is not met for EVREN. This is acceptable now, because Chiron uses only the mock portal data. Before real student data, the team chooses one option (section 8):
+
+- A. Ask EVREN (SSB) in writing if the API requests are excluded from item 4.9.
+- B. Keep EVREN and send no personal data in the requests.
+- C. Use another provider that does not use API data for training.
 
 ### 3.2 Roles
 
@@ -91,8 +104,8 @@ WBS-8.3 chooses the primary and the secondary from the EVREN models. Each model 
 
 - **Another model family.** The secondary is from another model family than the primary. Then a problem of one model does not stop both.
 - **No training on API data** (access and privacy design, section 7.2). The questions and the uploaded sources go to the provider, and they can contain personal data.
-  - Write the link to the data terms next to each model in the configuration file.
-  - The reviewer of the WBS-8.3 PR checks each link before the merge.
+  - Write the data terms next to each model in the configuration file (`data_terms`).
+  - For EVREN, this rule is not met (section 3.1). The team decides before real student data (section 8).
 - **LiteLLM support** with streaming and token usage in the response.
 - **Turkish.** The model answers in good Turkish (NFR-11). Check this with some questions from the evaluation set (WBS-10.2) before the choice.
 - **Context.** The model accepts the prompt of the largest summary job.
@@ -103,6 +116,10 @@ The chain is in the configuration, not in the code. A change of a model does not
 
 - The order of the chain and the model names are in a configuration file in `backend/`.
 - Each model has a `tier` value in the configuration: `free` or `paid`. The EVREN models are `free`. Section 5.1 uses this value for `cost_usd`.
+- A model can have a `reasoning_effort` value: `none`, `minimal`, `low`, `medium` or `high`. The gateway sends it with each request of that model. With no value, the gateway does not send it, and the provider uses its default.
+  - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (NFR-09: 8 seconds). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
+- A model can have an `enable_thinking` value: `true` or `false`. It is for a model that does not accept `reasoning_effort`. The gateway sends it as `chat_template_kwargs` of the model server. With no value, the gateway does not send it.
+  - The secondary (`gemma-4-31b`) has `false`.
 - The API keys are environment variables (for example `EVREN_API_KEY`). On GCP they come from Secret Manager. They are never in the repository.
 - A role with no API key is skipped. Then development works with only the EVREN key.
 - The tests use mocked providers (WBS-1.5). They send no real request and cost nothing.
@@ -203,9 +220,17 @@ Rules:
 
 ### 5.2 Limit check (FR-37)
 
-1. Before each request, the gateway adds `prompt_tokens + completion_tokens` of the student in the current month.
-2. If the sum is equal to or more than the limit, the gateway stops. It sends no request (FR-37).
-3. If the sum is less than the limit, the gateway sends the request. It records the real tokens after the request.
+Each student has two limits: a monthly limit (FR-37) and a daily limit (section 5.3).
+
+1. Before each request, the gateway adds `prompt_tokens + completion_tokens` of the student in the current month and in the current day.
+2. If one of the sums is equal to or more than its limit, the gateway stops. It sends no request (FR-37).
+3. If both sums are less than their limits, the gateway sends the request. It records the real tokens after the request.
+
+The result of a stop is `token_limit_reached` with `resets_at`:
+
+- Monthly limit: `resets_at` is the first day of the next month at 00:00.
+- Daily limit: `resets_at` is the next day at 00:00.
+- If the student is at both limits, `resets_at` is the later time.
 
 The last request of a student can go over the limit by the size of one request.
 Two requests of one student at the same time can also both pass the check.
@@ -217,12 +242,12 @@ The API checks the limit also before it accepts a request (contract: `askQuestio
 Then the student gets `429 token_limit_reached` with `resets_at` at once (FR-37).
 `GET /me/token-usage` shows `used_tokens`, `limit_tokens` and `resets_at`.
 
-**Proposal:** a month is a calendar month in the `Europe/Istanbul` time zone.
-The limit resets on the first day of the month at 00:00. `resets_at` is this time.
+**Proposal:** a month is a calendar month in the `Europe/Istanbul` time zone. A day is a calendar day in the same time zone.
+The monthly limit resets on the first day of the month at 00:00. The daily limit resets each day at 00:00.
 
-### 5.3 Value of the limit
+### 5.3 Value of the limits
 
-The limit is a configuration value (for example `CHIRON_MONTHLY_TOKEN_LIMIT`). The Design Specification gives the final value (architecture note, section 6).
+The limits are configuration values: `CHIRON_MONTHLY_TOKEN_LIMIT` and `CHIRON_DAILY_TOKEN_LIMIT`. The Design Specification gives the final values (architecture note, section 6).
 
 The limit must keep two rules:
 
@@ -233,14 +258,23 @@ The limit must keep two rules:
 limit for each student = paid budget / (number of students × price of the paid fallback for 1 token)
 ```
 
-**Proposal for the default:** 500,000 tokens for each student in a month.
+**Defaults** (Burak, 29.11.2026):
 
+- **Monthly limit:** 3,000,000 tokens for each student in a calendar month.
+- **Daily limit:** 400,000 tokens for each student in a day.
+
+Reasons:
+
+- The first proposal (500,000 tokens in a month) was too low. One question with its passages uses about 5,000 tokens. So 500,000 tokens are about 100 questions in a month. A summary uses much more.
 - Number of students: 30 in the mock portal data ([portal data design](portal-data.md)).
-- 30 × 500,000 = 15 million tokens in a month. This is equal to the EVREN quota of one day. So all students together cannot use up the quota, also when they use their full limit on the same day. Development and the evaluation runs (WBS-10.2) also use the quota if they use the same account.
-- Paid budget: $20 in a month for the whole team (NFR-19). $20 / 15 million tokens = $1.33 for 1 million tokens. So the default is also safe with a paid external fallback that costs at most $1.33 for 1 million tokens (section 3.4).
+- 30 × 400,000 = 12 million tokens in a day. This is 80% of the EVREN quota of one day (15 million tokens). The other 3 million tokens stay free for development, the evaluation runs (WBS-10.2) and the weekly planning run.
+- The daily limit keeps rule 1. The monthly limit alone does not keep rule 1, because a student can use the full monthly limit in one day.
+- Rule 2 (paid budget) applies only with a paid external fallback (section 3.4). There is no paid fallback now.
+  - With the new monthly limit, all students can use 30 × 3,000,000 = 90 million tokens in a month. $20 / 90 million tokens = about $0.22 for 1 million tokens.
+  - The first default gave $1.33 for 1 million tokens (section 3.4). This price limit is not safe with the new monthly limit.
+  - **Open point:** before the team adds a paid fallback, the team changes the price limit of section 3.4 or the limits of this section (section 8).
 
-Rough size: one question with its passages uses about 5,000 tokens. Then 500,000 tokens are about 100 questions in a month.
-WBS-8.3 measures the real sizes. The Design Specification uses them for the final value.
+WBS-8.3 measures the real sizes. The Design Specification uses them for the final values.
 
 ### 5.4 Team budget for a paid external fallback (NFR-19)
 
@@ -301,6 +335,10 @@ The tests use mocked providers. They send no real request.
 | Student at the limit: no request is sent, the result is `token_limit_reached` with `resets_at`. | FR-37 |
 | Student one token under the limit: the request is sent. | FR-37 |
 | Usage of the last month does not count in the new month. | FR-37 |
+| Student at the daily limit: no request is sent, the result is `token_limit_reached` with `resets_at` of the next day. | Section 5.2 |
+| Student one token under the daily limit: the request is sent. | Section 5.2 |
+| Usage of yesterday does not count today. | Section 5.2 |
+| Monthly limit reached while the daily limit is free: the result is `token_limit_reached` with `resets_at` of the next month. | FR-37, section 5.2 |
 | EVREN daily quota used up, no external fallback: no EVREN request is sent, the result is `ai_unavailable`. | Sections 4.1, 5.5 |
 | EVREN daily quota used up, with an external fallback: the external fallback answers. | Sections 4.1, 5.5 |
 | EVREN usage reaches 80% of the daily quota: a warning log is written. | Section 5.5 |
@@ -314,20 +352,41 @@ The tests use mocked providers. They send no real request.
 
 | Point | Proposal in this draft | Decides in |
 |---|---|---|
-| Where EVREN runs the models (in Turkey or not) | The team expects Turkey (section 3.1). A written source is necessary. | Burak; team, before real student data |
-| Data terms of EVREN (no training on API data) | Not confirmed (section 3.1) | Burak, with a written source |
-| Cost of the EVREN quota | No cost (section 3.1) | Burak, with a written source |
+| Where EVREN runs the models (in Turkey or not) | In Turkey (section 3.1: web page and user agreement, item 3.6) | Burak, 07.12.2026 |
+| Data terms of EVREN (no training on API data) | Not met: user agreement, item 4.9 (section 3.1). Options A, B and C in section 3.1. | Team, before real student data |
+| Cost of the EVREN quota | No cost in money: user agreement, item 5.7 (section 3.1) | Burak, 07.12.2026 |
+| Chiron uses the personal EVREN account of Burak | The agreement is with one person (section 3.1). Check this with the data controller question of KVKK. | Team, before real student data |
 | Reset time of the EVREN daily quota | 00:00 `Europe/Istanbul` (section 5.5) | WBS-8.3 |
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
-| Primary and secondary EVREN models | Rules in section 3.2 | WBS-8.3 |
-| Final value of the monthly limit | Default 500,000 tokens (section 5.3) | Design Specification |
+| Primary and secondary EVREN models | Primary `deepseek-v4.1-flash`, secondary `gemma-4-31b` (WBS-8.3 check, 06.12.2026, see below) | Burak, 06.12.2026 |
+| Final values of the monthly and the daily limit | Defaults: 3,000,000 tokens in a month and 400,000 tokens in a day (section 5.3) | Design Specification |
+| Price limit of a paid external fallback with the new monthly limit | $1.33 for 1 million tokens in section 3.4 is not safe. About $0.22 is safe (section 5.3). | Team, before a paid fallback |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
 | Planning run for a student over the limit | Rule-based steps (section 5.6) | WBS-6.1 (Hasan) |
 | Team budget check for a paid external fallback | Section 5.4 | Review of this PR |
 | Time-outs of 30 seconds (question) and 45 seconds (job request) | Section 4.2 | Review of this PR |
 | NFR-09 during a fallback | Two options in section 4.2 | Team decision; Test Specification |
 | Ratio of input tokens to output tokens for the blended price | 9:1 (section 3.4) | WBS-8.3 measures it |
+
+### 8.1 Check of the EVREN models (WBS-8.3, 06.12.2026)
+
+The check sent short Turkish questions to the EVREN chat models on a Sunday evening (no peak hours). It measured the time of the first part of a streamed answer. One check on one day only. The evaluation set (WBS-10.2) does not exist yet.
+
+| Model | Setting | First part | Result |
+|---|---|---|---|
+| `deepseek-v4.1-flash` | default | 32 s and 46 s | Too slow for NFR-09 |
+| `deepseek-v4.1-flash` | `reasoning_effort = "none"` | 1.3 s and 3.9 s | Primary |
+| `qwen3.8-flash-next` | all settings | 44 to 59 s | Too slow |
+| `glm-5.3` | `reasoning_effort = "none"` | 1.8 s, then no answer in 40 s four times | Not stable |
+| `gemma-4-31b` | `enable_thinking = false` | 2.8 s, 23.2 s, 7.6 s; full answer in 26 s or less | Secondary: safe for jobs, not for NFR-09 |
+
+Results:
+
+- No EVREN model other than the primary meets NFR-09 every time. The slow answers do not come from the thinking step.
+- So a question that falls back to the secondary probably does not meet NFR-09. This makes the open point "NFR-09 during a fallback" (section 4.2) a necessary team decision.
+- `glm-5.3` costs about 7 to 9 times more than the primary for each token. It was also not stable.
+- EVREN gives a price for each token of these models (`free_until` is empty). The `tier` of both models is still `free`, so `cost_usd` is 0. The team decides how the gateway records the EVREN cost (section 5.1).
 
 ## 9. Changes for other activities
 
