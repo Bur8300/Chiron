@@ -98,3 +98,11 @@ Burak reopened #18 on 26 November. No issue completion or grade is claimed.
 See the [design and usage note](../design/api-client.md) for implementation decisions and requirement traceability.
 Codex wrote the code, tests and notes. Faruk received the draft summary and documentation links, then explicitly authorized commit, push and PR publication on 2 December.
 Hasan's review is pending. This record does not claim that a teammate has verified each AI-drafted line.
+
+## Main integration on 7 December
+
+Hasan approved revision `5f6cec5` on 6 December. Faruk completed his personal reading checklist and requested the PR merge on 7 December.
+Main `46170b8` introduced a script conflict in `frontend/package.json`. The resolution keeps both the API generation scripts and main's `test:coverage` command. The lockfile merged without a conflict.
+The client types were regenerated from the updated contract. The generated diff reflects the 32 MB upload limit and the no-answer embedding/reranking description. No client runtime code changed.
+`npm ci`, `generate:api`, `api:check`, `test:coverage`, `typecheck:tests`, `lint` and `build` passed. All 29 tests passed. Coverage reported 88.23% statements and 94.56% lines. npm reported zero vulnerabilities.
+This update does not claim a new review from Hasan. GitHub CI and merge eligibility must be checked on the updated commit before merge.

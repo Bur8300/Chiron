@@ -5,7 +5,7 @@
 | Activity | WBS-1.6, T-01, D-03; issue #18 |
 | Owner / reviewer | Abdullah Faruk Özbek / Hasan Yalçın Arıkanoğlu |
 | Date / status | Updated 2 December 2026. Implementation draft. Teammate review pending. |
-| Contract | `contracts/openapi.yaml` from main at `0a87a05`, including merged PR #49 |
+| Contract | `contracts/openapi.yaml` from main at `46170b8`, including merged PR #49 and the 6 December RAG decisions |
 | Dependency | Authentication implementation (#55) and page integration (#56 and #43) remain separate work. |
 
 ## Scope and decisions

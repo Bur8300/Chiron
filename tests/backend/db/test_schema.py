@@ -33,6 +33,7 @@ EXPECTED_TABLES = {
     "jobs",
     "sources",
     "passages",
+    "source_toc_entries",
     "questions",
     "question_sources",
     "question_citations",
@@ -91,6 +92,19 @@ ASSESSMENT = (
     f"VALUES ('{QUIZ}', 'KIM10-10A-KS1', '{COURSE}', '{CLASS}', 'Quiz', 'quiz', '2026-11-01')"
 )
 
+READY_SOURCE = (
+    "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
+    f"storage_key, status, job_id) VALUES ('{SOURCE}', '{STUDENT}', '{COURSE}', 'a.pdf', "
+    f"'pdf', 100, 'key', 'ready', '{JOB}')"
+)
+
+
+def toc_entry(position: int = 1, level: int = 1, page: int = 1) -> str:
+    return (
+        "INSERT INTO source_toc_entries (source_id, position, level, title, page) "
+        f"VALUES ('{SOURCE}', {position}, {level}, '1. Ünite', {page})"
+    )
+
 
 def upgrade(alembic_config) -> None:
     command.upgrade(alembic_config, "head")
@@ -126,6 +140,18 @@ def test_downgrade_removes_all_tables(alembic_config, sql) -> None:
     upgrade(alembic_config)
     command.downgrade(alembic_config, "base")
     assert tables(sql) == set()
+
+
+def test_downgrade_to_0001_removes_the_rag_changes(alembic_config, sql) -> None:
+    """Migration 0002 (WBS-4.1): the downgrade removes is_short and the TOC table."""
+    upgrade(alembic_config)
+    command.downgrade(alembic_config, "0001")
+    assert "source_toc_entries" not in tables(sql)
+    rows = sql(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'passages' AND column_name = 'is_short'"
+    )
+    assert rows == []
 
 
 def test_models_match_migrations(alembic_config, database_url) -> None:
@@ -228,15 +254,24 @@ def test_grade_points_are_not_negative(alembic_config, sql) -> None:
     )
 
 
-def test_source_size_is_at_most_20_mb(alembic_config, sql) -> None:
-    upgrade(alembic_config)
-    assert_rejected(
-        sql,
-        "ck_sources_size_limit",
-        f"INSERT INTO sources (student_id, course_id, file_name, format, size_bytes, "
+def source_of_size(size_bytes: int) -> str:
+    return (
+        "INSERT INTO sources (student_id, course_id, file_name, format, size_bytes, "
         f"storage_key, status, job_id) VALUES ('{STUDENT}', '{COURSE}', 'a.pdf', 'pdf', "
-        f"20971521, 'key', 'processing', '{JOB}')",
+        f"{size_bytes}, 'key', 'processing', '{JOB}')"
     )
+
+
+def test_source_size_is_at_most_32_000_000_bytes(alembic_config, sql) -> None:
+    """Team decision, 06.12.2026: 32 MB in decimal bytes (rag.md, sections 1 and 11)."""
+    upgrade(alembic_config)
+    assert_rejected(sql, "ck_sources_size_limit", source_of_size(32_000_001))
+
+
+def test_source_of_32_000_000_bytes_is_accepted(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    sql(SEED, source_of_size(32_000_000))
+    assert sql("SELECT size_bytes FROM sources")[0]["size_bytes"] == 32_000_000
 
 
 def test_source_format_is_checked(alembic_config, sql) -> None:
@@ -247,6 +282,38 @@ def test_source_format_is_checked(alembic_config, sql) -> None:
         f"INSERT INTO sources (student_id, course_id, file_name, format, size_bytes, "
         f"storage_key, status, job_id) VALUES ('{STUDENT}', '{COURSE}', 'a.doc', 'doc', "
         f"100, 'key', 'processing', '{JOB}')",
+    )
+
+
+def test_short_passage_flag_defaults_to_false(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    sql(
+        SEED,
+        READY_SOURCE,
+        f"INSERT INTO passages (source_id, position, text, page) VALUES ('{SOURCE}', 1, 'x', 1)",
+    )
+    assert sql("SELECT is_short FROM passages")[0]["is_short"] is False
+
+
+def test_toc_entry_page_starts_at_1(alembic_config, sql) -> None:
+    """The page is the PDF page index from 1, not the printed page number."""
+    upgrade(alembic_config)
+    assert_rejected(sql, "ck_source_toc_entries_page_positive", READY_SOURCE, toc_entry(page=0))
+
+
+def test_toc_entry_level_starts_at_1(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    assert_rejected(sql, "ck_source_toc_entries_level_positive", READY_SOURCE, toc_entry(level=0))
+
+
+def test_toc_entry_position_is_unique(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    assert_rejected(
+        sql,
+        "uq_source_toc_entries_source_id_position",
+        READY_SOURCE,
+        toc_entry(position=1),
+        toc_entry(position=1, page=2),
     )
 
 
@@ -296,10 +363,9 @@ def test_deleting_a_user_deletes_the_personal_data(alembic_config, sql) -> None:
     upgrade(alembic_config)
     sql(
         SEED,
-        f"INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
-        f"storage_key, status, job_id) VALUES ('{SOURCE}', '{STUDENT}', '{COURSE}', 'a.pdf', "
-        f"'pdf', 100, 'key', 'ready', '{JOB}')",
+        READY_SOURCE,
         f"INSERT INTO passages (source_id, position, text, page) VALUES ('{SOURCE}', 1, 'x', 1)",
+        toc_entry(),
         f"INSERT INTO refresh_tokens (user_id, token_hash, expires_at) "
         f"VALUES ('{STUDENT}', 'h', now() + interval '1 day')",
         f"INSERT INTO token_usage (student_id, purpose, provider, model, prompt_tokens, "
@@ -326,6 +392,7 @@ def test_deleting_a_user_deletes_the_personal_data(alembic_config, sql) -> None:
     for table in [
         "sources",
         "passages",
+        "source_toc_entries",
         "refresh_tokens",
         "token_usage",
         "student_teachers",
@@ -338,6 +405,13 @@ def test_deleting_a_user_deletes_the_personal_data(alembic_config, sql) -> None:
         "jobs",
     ]:
         assert sql(f"SELECT count(*) AS n FROM {table}")[0]["n"] == 0, table
+
+
+def test_deleting_a_source_deletes_its_toc_entries(alembic_config, sql) -> None:
+    """FR-17: no table of contents entry of a deleted source stays."""
+    upgrade(alembic_config)
+    sql(SEED, READY_SOURCE, toc_entry(), f"DELETE FROM sources WHERE id = '{SOURCE}'")
+    assert sql("SELECT count(*) AS n FROM source_toc_entries")[0]["n"] == 0
 
 
 def test_deleting_a_teacher_keeps_the_students(alembic_config, sql) -> None:

@@ -13,7 +13,8 @@
     "test:browser": "playwright test",
     "generate:api": "node tools/api-generator/generate.mjs",
     "api:generate": "node tools/api-generator/generate.mjs",
-    "api:check": "node tools/api-generator/generate.mjs --check"
+    "api:check": "node tools/api-generator/generate.mjs --check",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "openapi-fetch": "0.17.0",
@@ -31,6 +32,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "@vitest/coverage-v8": "^5.1.0",
     "jsdom": "^29.1.1",
     "oxlint": "^1.90.0",
     "tailwindcss": "^4.3.5",

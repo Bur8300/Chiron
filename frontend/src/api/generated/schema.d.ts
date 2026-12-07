@@ -229,7 +229,8 @@ export interface paths {
         /**
          * Upload a source
          * @description Accepted formats: PDF (FR-13). DOCX and PPTX only if FR-14 is built.
-         *     Limits: 20 MB for each file and 20 sources for each course (FR-13).
+         *     Limits: 32 MB (32,000,000 bytes) for each file and 20 sources for each course (FR-13).
+         *     A student splits a larger file into parts (team decision, 06.12.2026).
          *     The API stores the file and starts a processing job (FR-16).
          *     A file without readable text fails during processing, not here (UC-04 E2).
          */
@@ -334,7 +335,9 @@ export interface paths {
          *     - `error` (instead of the events above, at any point): a `Problem`.
          *
          *     If no passage fits the question, the stream has one `answer.done` event
-         *     with `has_answer: false` and no AI request is sent (FR-19).
+         *     with `has_answer: false` and no LLM request is sent (FR-19).
+         *     The API still embeds the question and reranks the passages to find this.
+         *     These calls do not count for the monthly limit of the student (team decision, 06.12.2026).
          *
          *     The API checks the token limit before the stream starts (FR-37).
          */
@@ -1534,7 +1537,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The file is larger than 20 MB (`file_too_large`, FR-15). */
+            /** @description The file is larger than 32,000,000 bytes (`file_too_large`, FR-15). The message tells the student to split the file. */
             413: {
                 headers: {
                     [name: string]: unknown;
