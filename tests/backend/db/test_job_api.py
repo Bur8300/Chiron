@@ -5,14 +5,17 @@ replace it with a fixed user. These tests need PostgreSQL and Redis (see test_jo
 """
 
 import asyncio
+import json
 import uuid
 from types import SimpleNamespace
 
 import pytest
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 
 from app.api.deps import get_current_user
+from app.api.problems import validation_problem
 from app.main import app
 from app.worker import queue
 
@@ -106,7 +109,48 @@ def assert_problem(response, status: int, code: str) -> None:
 
 
 def test_without_login_the_api_answers_401(db, client) -> None:
-    assert_problem(client.get(f"/api/v1/jobs/{uuid.uuid4()}"), 401, "unauthorized")
+    response = client.get(f"/api/v1/jobs/{uuid.uuid4()}")
+
+    assert_problem(response, 401, "unauthorized")
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+# ---------------------------------------------------------------- errors of the framework
+# Contract: all errors use the Problem schema, also the errors that FastAPI makes.
+
+
+def test_a_job_id_that_is_not_a_uuid_is_not_found(db, client) -> None:
+    # getJob and retryJob have no 422 in the contract. A bad id is a job that does not exist.
+    login(STUDENT)
+
+    assert_problem(client.get("/api/v1/jobs/not-a-uuid"), 404, "not_found")
+    assert_problem(client.post("/api/v1/jobs/not-a-uuid/retry"), 404, "not_found")
+
+
+def test_an_unknown_path_is_not_found(client) -> None:
+    assert_problem(client.get("/api/v1/nothing-here"), 404, "not_found")
+
+
+def test_a_wrong_method_is_a_problem(client) -> None:
+    response = client.delete(f"/api/v1/jobs/{uuid.uuid4()}")
+
+    assert_problem(response, 405, "method_not_allowed")
+    assert response.headers["allow"] == "GET"
+
+
+def test_a_bad_body_or_query_is_a_validation_error() -> None:
+    # No endpoint has a body or a query yet, so call the handler directly.
+    error = RequestValidationError(
+        [{"loc": ("query", "limit"), "msg": "Input should be a valid integer", "type": "int"}]
+    )
+
+    response = asyncio.run(validation_problem(None, error))
+
+    assert response.status_code == 422
+    assert response.media_type == "application/problem+json"
+    body = json.loads(response.body)
+    assert body["code"] == "validation_error"
+    assert body["errors"] == [{"field": "limit", "message": "Input should be a valid integer"}]
 
 
 def test_get_own_job(db, client) -> None:

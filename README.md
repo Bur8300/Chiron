@@ -86,6 +86,8 @@ uv run python -m app.worker
 ```
 
 The API process also needs both variables. With them set, `uv run pytest` also runs the database and job queue tests.
+Without them, these tests are skipped and the coverage check (80%) fails locally. CI always runs them.
+`WORKER_CONCURRENCY` (default 5) sets the number of parallel jobs in one worker. `LOST_WORKER_MINUTES` (default 30) sets when the worker fails a `portal_import` or `weekly_planning` job of a stopped worker.
 
 ## Check a change
 

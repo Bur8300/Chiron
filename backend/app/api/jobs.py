@@ -80,6 +80,8 @@ async def retry_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> J
     job.error_code = job.error_message = job.started_at = job.finished_at = None
     await session.commit()
     await session.refresh(job)
+    # ponytail: a new Redis pool for each retry. Retries are rare. Move to one client in the
+    # app `lifespan` when #118 (gateway) adds it.
     async with queue.connect() as redis:
         await queue.enqueue(redis, job.id)
     return job

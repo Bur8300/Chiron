@@ -10,4 +10,6 @@ async def get_current_user() -> User:
     ponytail: a stub until authentication exists (WBS-2.3, #55). It always answers 401.
     WBS-2.3 replaces the body and keeps the name, so the endpoints need no change.
     """
-    raise ProblemError(401, "unauthorized", "Lütfen giriş yap.")
+    raise ProblemError(
+        401, "unauthorized", "Lütfen giriş yap.", headers={"WWW-Authenticate": "Bearer"}
+    )

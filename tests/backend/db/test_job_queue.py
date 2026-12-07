@@ -177,15 +177,14 @@ def test_handler_gets_the_deadline(db, monkeypatch) -> None:
     async def handler(job: Job, deadline: datetime | None) -> None:
         deadlines[job.type] = (job.started_at, deadline)
 
-    handle(monkeypatch, "summary", handler)
-    handle(monkeypatch, "portal_import", handler)
-
-    run(add_job(db, "summary"), limit=timedelta(minutes=2))
-    run(add_job(db, "portal_import"), limit=timedelta(minutes=2))
+    for job_type in ("summary", "portal_import", "weekly_planning"):
+        handle(monkeypatch, job_type, handler)
+        run(add_job(db, job_type), limit=timedelta(minutes=2))
 
     started, deadline = deadlines["summary"]
     assert deadline == started + timedelta(minutes=2)
     assert deadlines["portal_import"][1] is None
+    assert deadlines["weekly_planning"][1] is None
 
 
 def test_job_that_is_not_waiting_does_not_run(db, monkeypatch) -> None:
@@ -286,17 +285,52 @@ def test_failed_processing_job_fails_its_source(db, monkeypatch) -> None:
     assert source_row(db, ready) == ("ready", None, None)
 
 
-def test_portal_import_has_no_time_limit(db, monkeypatch) -> None:
-    # Contract, JobStatus: the 2-minute limit does not apply to portal_import.
+@pytest.mark.parametrize("job_type", ["portal_import", "weekly_planning"])
+def test_only_processing_summary_and_quiz_have_the_time_limit(db, monkeypatch, job_type) -> None:
+    # Contract, JobStatus: the 2-minute limit is for source_processing, summary and quiz.
     async def handler(job: Job, deadline: datetime | None) -> None:
         await asyncio.sleep(LIMIT.total_seconds() * 2)
 
-    handle(monkeypatch, "portal_import", handler)
-    job_id = add_job(db, "portal_import")
+    handle(monkeypatch, job_type, handler)
+    job_id = add_job(db, job_type)
 
     run(job_id)
 
     assert job_row(db, job_id)["status"] == "done"
+
+
+@pytest.mark.parametrize("job_type", ["summary", "portal_import"])
+def test_a_time_out_inside_the_handler_is_an_internal_error(db, monkeypatch, job_type) -> None:
+    # Only the time limit of the job gives `timeout`. A socket time-out is another error.
+    async def handler(job: Job, deadline: datetime | None) -> None:
+        raise TimeoutError("socket")
+
+    handle(monkeypatch, job_type, handler)
+    job_id = add_job(db, job_type)
+
+    run(job_id)
+
+    assert job_row(db, job_id)["error_code"] == "internal_error"
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["done", "failed"])
+def test_an_old_attempt_does_not_overwrite_a_new_attempt(db, monkeypatch, fails) -> None:
+    # Worker A is slow. The sweeper fails the job, the student retries it and worker B starts
+    # attempt 2. The end of attempt 1 must not change the job or its source.
+    async def handler(job: Job, deadline: datetime | None) -> None:
+        await asyncio.to_thread(db, f"UPDATE jobs SET attempts = 2 WHERE id = '{job.id}'")
+        if fails:
+            raise JobError("parse_failed", "Dosya okunamadı.")
+
+    handle(monkeypatch, "source_processing", handler)
+    job_id = add_job(db, "source_processing")
+    source = add_source(db, job_id)
+
+    run(job_id)
+
+    row = job_row(db, job_id)
+    assert (row["status"], row["attempts"], row["finished_at"]) == ("running", 2, None)
+    assert source_row(db, source)[0] == "processing"
 
 
 def test_job_type_without_a_handler_fails(db, monkeypatch) -> None:
@@ -320,16 +354,23 @@ def sweep() -> None:
 
 
 def test_sweep_fails_a_running_job_of_a_stopped_worker(db) -> None:
-    # A worker that crashed never sets the status. The sweeper ends the job.
+    # A worker that crashed never sets the status. The sweeper ends the job. The result of the
+    # job is not known, so the code is `internal_error`, not `timeout`.
+    lost = runner.LOST_WORKER_LIMIT
     old = add_job(db, status="running", ago=LIMIT + runner.SWEEP_GRACE + timedelta(seconds=5))
     recent = add_job(db, status="running", ago=timedelta(0))
-    old_import = add_job(db, "portal_import", status="running", ago=timedelta(hours=1))
+    old_import = add_job(db, "portal_import", "running", ago=lost + timedelta(minutes=1))
+    old_planning = add_job(db, "weekly_planning", "running", ago=lost + timedelta(minutes=1))
+    long_import = add_job(db, "portal_import", "running", ago=lost - timedelta(minutes=1))
 
     sweep()
 
-    assert (job_row(db, old)["status"], job_row(db, old)["error_code"]) == ("failed", "timeout")
+    for job_id in (old, old_import, old_planning):
+        row = job_row(db, job_id)
+        assert (row["status"], row["error_code"]) == ("failed", "internal_error")
+        assert row["error_message"] == runner.MESSAGES["internal_error"]
     assert job_row(db, recent)["status"] == "running"
-    assert job_row(db, old_import)["status"] == "running"
+    assert job_row(db, long_import)["status"] == "running"
 
 
 def test_sweep_fails_the_source_of_a_stopped_processing_job(db) -> None:
@@ -342,7 +383,11 @@ def test_sweep_fails_the_source_of_a_stopped_processing_job(db) -> None:
 
     sweep()
 
-    assert source_row(db, source) == ("failed", "timeout", runner.MESSAGES["timeout"])
+    assert source_row(db, source) == (
+        "failed",
+        "internal_error",
+        runner.MESSAGES["internal_error"],
+    )
     assert source_row(db, recent_source)[0] == "processing"
 
 
@@ -395,3 +440,43 @@ def test_worker_takes_jobs_from_the_queue(db, monkeypatch, bad_item) -> None:
     in_loop(go())
 
     assert {job_row(db, job_id)["status"] for job_id in jobs} == {"done"}
+
+
+def test_sweeper_runs_when_all_slots_are_busy(db, monkeypatch, redis_url) -> None:
+    # One long job fills the only slot. The sweeper must still find a lost job.
+    monkeypatch.setattr(runner, "CONCURRENCY", 1)
+    monkeypatch.setattr(runner, "SWEEP_EVERY_SECONDS", 0.05)
+    started = asyncio.Event()
+
+    async def long_handler(job: Job, deadline: datetime | None) -> None:
+        started.set()
+        await asyncio.sleep(1)
+
+    async def handler(job: Job, deadline: datetime | None) -> None:
+        pass
+
+    handle(monkeypatch, "portal_import", long_handler)
+    handle(monkeypatch, "summary", handler)
+    long_job = add_job(db, "portal_import")
+
+    async def go() -> tuple[uuid.UUID, list[str]]:
+        stop = asyncio.Event()
+        async with queue.connect() as redis:
+            await queue.enqueue(redis, long_job)
+            worker = asyncio.create_task(runner.work(redis, stop, time_limit=LIMIT))
+            await asyncio.wait_for(started.wait(), timeout=5)
+            lost = await asyncio.to_thread(
+                add_job, db, ago=runner.REQUEUE_AFTER + timedelta(seconds=5)
+            )
+            for _ in range(40):
+                if str(lost) in await redis.lrange(queue.QUEUE_KEY, 0, -1):
+                    break
+                await asyncio.sleep(0.05)
+            seen = await redis.lrange(queue.QUEUE_KEY, 0, -1)
+            stop.set()
+            await asyncio.wait_for(worker, timeout=10)
+            return lost, seen
+
+    lost, seen = in_loop(go())
+
+    assert str(lost) in seen

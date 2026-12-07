@@ -11,7 +11,7 @@ from app.worker import queue, runner
 
 async def main() -> None:
     # ponytail: no signal handler. A job stopped by a shutdown stays `running` until the
-    # sweeper fails it with `timeout`. Add a graceful stop in WBS-9.2 if Cloud Run needs it.
+    # sweeper fails it with `internal_error`. Add a graceful stop in WBS-9.2 if Cloud Run needs it.
     async with queue.connect() as redis:
         await runner.work(redis, asyncio.Event())
 

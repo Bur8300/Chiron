@@ -24,17 +24,21 @@ from datetime import datetime, timedelta
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 
 from app.db.models import Job, Source
 from app.db.session import session_factory
 from app.worker.queue import QUEUE_KEY, enqueue
 
-# NFR-18 and contract `JobStatus`. The limit starts when the worker starts the job.
+# NFR-18 and contract `JobStatus`: only these types have the 2-minute limit. The limit starts
+# when the worker starts the job.
 TIME_LIMIT = timedelta(minutes=2)
-NO_TIME_LIMIT = ("portal_import",)
+TIME_LIMITED = ("source_processing", "summary", "quiz")
 # A running job older than the limit plus this grace belongs to a stopped worker.
 SWEEP_GRACE = timedelta(seconds=30)
+# The same for the types without a time limit (portal_import, weekly_planning). Open point:
+# no document gives this value. The limit of weekly_planning is decided in WBS-6.1.
+LOST_WORKER_LIMIT = timedelta(minutes=int(os.environ.get("LOST_WORKER_MINUTES", "30")))
 # A waiting job unchanged for this long is maybe not in the queue. The sweeper adds it again.
 REQUEUE_AFTER = timedelta(minutes=1)
 SWEEP_EVERY_SECONDS = 30
@@ -101,20 +105,27 @@ def _fail_sources(job_ids, error: JobError):
     )
 
 
-async def _finish(job_id: uuid.UUID, error: JobError | None) -> None:
+async def _finish(job: Job, error: JobError | None) -> None:
+    """Save the result, only if this attempt still owns the job.
+
+    The sweeper can fail a slow attempt, and the student can start a new attempt. The old
+    attempt must not overwrite the new one.
+    """
     async with session_factory()() as session:
-        if error:
-            await session.execute(_fail_sources([job_id], error))
-        await session.execute(
+        finished = await session.scalars(
             update(Job)
-            .where(Job.id == job_id, Job.status == "running")
+            .where(Job.id == job.id, Job.status == "running", Job.attempts == job.attempts)
             .values(
                 status="failed" if error else "done",
                 error_code=error.code if error else None,
                 error_message=error.message if error else None,
                 finished_at=func.now(),
             )
+            .returning(Job.id)
         )
+        finished = list(finished)
+        if error and finished:
+            await session.execute(_fail_sources(finished, error))
         await session.commit()
 
 
@@ -122,61 +133,79 @@ async def run_job(job_id: uuid.UUID, *, time_limit: timedelta = TIME_LIMIT) -> N
     job = await _claim(job_id)
     if job is None:
         return  # Not waiting: already taken, done, failed or deleted.
-    limited = job.type not in NO_TIME_LIMIT
+    limited = job.type in TIME_LIMITED
     deadline = job.started_at + time_limit if limited else None
+    limit = asyncio.timeout(time_limit.total_seconds() if limited else None)
     error = None
     try:
-        work = HANDLERS[job.type](job, deadline)
-        if limited:
-            await asyncio.wait_for(work, time_limit.total_seconds())
-        else:
-            await work
+        async with limit:
+            await HANDLERS[job.type](job, deadline)
     except JobError as job_error:
         error = job_error
-    except TimeoutError:
-        error = JobError("timeout", MESSAGES["timeout"])
     except Exception:
-        log.exception("Job %s (%s) failed.", job.id, job.type)
-        error = JobError("internal_error", MESSAGES["internal_error"])
-    await _finish(job.id, error)
+        if limit.expired():  # Only the limit of the job, not a time-out inside the handler.
+            error = JobError("timeout", MESSAGES["timeout"])
+        else:
+            log.exception("Job %s (%s) failed.", job.id, job.type)
+            error = JobError("internal_error", MESSAGES["internal_error"])
+    await _finish(job, error)
 
 
 async def sweep(redis: Redis, *, time_limit: timedelta = TIME_LIMIT) -> None:
-    timeout = JobError("timeout", MESSAGES["timeout"])
+    # The worker of the job stopped, or it could not save the result. The result is not known,
+    # so the code is `internal_error`, not `timeout`.
+    lost = JobError("internal_error", MESSAGES["internal_error"])
     async with session_factory()() as session:
         stopped = await session.scalars(
             update(Job)
             .where(
                 Job.status == "running",
-                Job.type.not_in(NO_TIME_LIMIT),
-                Job.started_at < func.now() - (time_limit + SWEEP_GRACE),
+                or_(
+                    and_(
+                        Job.type.in_(TIME_LIMITED),
+                        Job.started_at < func.now() - (time_limit + SWEEP_GRACE),
+                    ),
+                    and_(
+                        Job.type.not_in(TIME_LIMITED),
+                        Job.started_at < func.now() - LOST_WORKER_LIMIT,
+                    ),
+                ),
             )
             .values(
                 status="failed",
-                error_code=timeout.code,
-                error_message=timeout.message,
+                error_code=lost.code,
+                error_message=lost.message,
                 finished_at=func.now(),
             )
             .returning(Job.id)
         )
-        await session.execute(_fail_sources(list(stopped), timeout))
-        lost = await session.scalars(
+        await session.execute(_fail_sources(list(stopped), lost))
+        waiting = await session.scalars(
             select(Job.id).where(
                 Job.status == "waiting", Job.updated_at < func.now() - REQUEUE_AFTER
             )
         )
-        lost = list(lost)
+        waiting = list(waiting)
         await session.commit()
-    for job_id in lost:
+    for job_id in waiting:
         await enqueue(redis, job_id)
+
+
+async def _sweep_forever(redis: Redis, time_limit: timedelta) -> None:
+    """Its own task, so it also runs when all slots of the worker are busy."""
+    while True:
+        try:
+            await sweep(redis, time_limit=time_limit)
+        except Exception:
+            log.exception("Sweep failed.")
+        await asyncio.sleep(SWEEP_EVERY_SECONDS)
 
 
 async def work(redis: Redis, stop: asyncio.Event, *, time_limit: timedelta = TIME_LIMIT) -> None:
     """Run jobs from the queue until `stop` is set. Then wait for the running jobs."""
-    loop = asyncio.get_running_loop()
     slots = asyncio.Semaphore(CONCURRENCY)
     running: set[asyncio.Task] = set()
-    last_sweep = float("-inf")
+    sweeper = asyncio.create_task(_sweep_forever(redis, time_limit))
 
     def done(task: asyncio.Task) -> None:
         running.discard(task)
@@ -185,12 +214,6 @@ async def work(redis: Redis, stop: asyncio.Event, *, time_limit: timedelta = TIM
             log.error("Worker task failed.", exc_info=task.exception())
 
     while not stop.is_set():
-        if loop.time() - last_sweep >= SWEEP_EVERY_SECONDS:
-            last_sweep = loop.time()
-            try:
-                await sweep(redis, time_limit=time_limit)
-            except Exception:
-                log.exception("Sweep failed.")
         await slots.acquire()
         try:
             item = await redis.brpop([QUEUE_KEY], timeout=1)
@@ -207,4 +230,5 @@ async def work(redis: Redis, stop: asyncio.Event, *, time_limit: timedelta = TIM
         task = asyncio.create_task(run_job(job_id, time_limit=time_limit))
         running.add(task)
         task.add_done_callback(done)
-    await asyncio.gather(*running, return_exceptions=True)
+    sweeper.cancel()
+    await asyncio.gather(sweeper, *running, return_exceptions=True)
