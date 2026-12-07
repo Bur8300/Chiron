@@ -17,9 +17,8 @@ daily_quota_tokens = 15_000_000
 # Time when EVREN resets the quota, in the time zone above. Not confirmed (gateway.md, section 8).
 quota_reset = "00:00"
 
-# Provisional choice (WBS-8.3). Before the merge, the team checks the Turkish answers with
-# questions of the evaluation set (WBS-10.2) and the context size against the largest summary
-# prompt (gateway.md, section 3.2).
+# Provisional choice (WBS-8.3). The AI evaluation (WBS-10.2) checks the Turkish answers.
+# The summary task checks the context size against its largest prompt (gateway.md, section 3.2).
 
 [[models]]
 role = "primary"
