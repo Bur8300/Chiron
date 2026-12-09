@@ -231,3 +231,19 @@ test('activation uses the web contract and 429 keeps Retry-After without retry',
   expect(result.response.headers.get('Retry-After')).toBe('60')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+test('refresh service failures stay retryable instead of looking like an anonymous session', async () => {
+  const { api } = setup(() => Response.json({ type: 'about:blank', status: 503, code: 'unavailable', title: 'Unavailable' }, { status: 503 }))
+  await expect(api.refresh()).rejects.toMatchObject({ status: 503, problem: { code: 'unavailable' } })
+})
+
+test('terminal protected 401 notifies the session owner, but login failure does not', async () => {
+  const onSessionExpired = vi.fn()
+  const api = createWebApi({ baseUrl: origin, fetch: async () => problem(), onSessionExpired })
+  await api.login({ portal_id: 'test', password: 'test-password' })
+  expect(onSessionExpired).not.toHaveBeenCalled()
+  // Use a separate active client because a failed login deliberately marks its session logged out.
+  const active = createWebApi({ baseUrl: origin, fetch: async () => problem(), onSessionExpired })
+  await active.client.GET('/api/v1/me')
+  expect(onSessionExpired).toHaveBeenCalledTimes(1)
+})

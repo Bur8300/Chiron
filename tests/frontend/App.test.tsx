@@ -1,132 +1,337 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, test } from "vitest";
-
+import { MemoryRouter, useNavigate } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
 import App from "../../frontend/src/App";
 
-afterEach(cleanup);
-
-function open(path = "/") {
-  return render(
+const token = () =>
+  Response.json({
+    access_token: "test-access",
+    token_type: "bearer",
+    expires_in: 900,
+  });
+const problem = (status = 401, code = "login_failed", headers = {}) =>
+  Response.json(
+    { type: "about:blank", title: "Failure", status, code },
+    { status, headers },
+  );
+const account = (role = "student") =>
+  Response.json({
+    id: "mock-user",
+    portal_id: "OGR-1001",
+    full_name: "Örnek Kullanıcı",
+    role,
+    ...(role === "teacher"
+      ? { subject: { id: "chemistry", name: "Kimya" } }
+      : {}),
+  });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+function History() {
+  const go = useNavigate();
+  return <button onClick={() => go(-1)}>Test back</button>;
+}
+function open(
+  path = "/giris",
+  handler: (r: Request) => Response | Promise<Response> = () => problem(),
+  strict = false,
+) {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const fetch = vi.fn(async (r: Request) => handler(r));
+  const app = (
     <MemoryRouter initialEntries={[path]}>
-      <App />
-    </MemoryRouter>,
+      <App fetch={fetch} />
+      <History />
+    </MemoryRouter>
+  );
+  render(strict ? <StrictMode>{app}</StrictMode> : app);
+  return fetch;
+}
+async function credentials(activation = false) {
+  await userEvent.type(
+    await screen.findByLabelText("Portal kimliği"),
+    "OGR-1001",
+  );
+  await userEvent.type(
+    screen.getByLabelText(activation ? "Yeni şifre" : "Şifre", { exact: true }),
+    "test-password",
+  );
+  if (activation)
+    await userEvent.type(
+      screen.getByLabelText("Şifreyi tekrar yaz"),
+      "test-password",
+    );
+  await userEvent.click(
+    screen.getByRole("button", {
+      name: activation ? "Hesabını etkinleştir" : "Giriş yap",
+    }),
   );
 }
 
-describe("public foundation preview", () => {
-  test("offers preview access without claiming to authenticate a user", async () => {
-    open();
-    expect(
-      screen.getByRole("heading", { name: "Öğrenmeye yer aç." }),
-    ).toBeDefined();
-    expect(screen.getByLabelText("Portal kimliği")).toBeDefined();
-    expect(screen.getByLabelText("Şifre")).toBeDefined();
-    expect(
-      (screen.getByRole("button", { name: "Giriş yap" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    await userEvent.click(
-      screen.getByRole("link", { name: "Öğrenci görünümünü incele" }),
+test("public login has enabled fields and no role-preview shortcuts", async () => {
+  open();
+  expect(await screen.findByLabelText("Portal kimliği")).toBeDefined();
+  expect(
+    (screen.getByRole("button", { name: "Giriş yap" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
+  expect(screen.queryByText("Öğrenci görünümünü incele")).toBeNull();
+});
+test("empty submit focuses an error summary with field links without a login request", async () => {
+  const fetch = open();
+  await screen.findByLabelText("Portal kimliği");
+  await userEvent.click(screen.getByRole("button", { name: "Giriş yap" }));
+  expect(document.activeElement?.getAttribute("role")).toBe("alert");
+  expect(
+    screen
+      .getByRole("link", { name: "Portal kimliğini yaz." })
+      .getAttribute("href"),
+  ).toBe("#portal-id");
+  expect(fetch.mock.calls.some(([r]) => r.url.endsWith("/login"))).toBe(false);
+});
+test.each(["student", "teacher", "administrator"])(
+  "login resolves %s from /me and shows read-only account data",
+  async (role) => {
+    const fetch = open("/giris", (r) =>
+      r.url.endsWith("/refresh")
+        ? problem()
+        : r.url.endsWith("/login")
+          ? token()
+          : account(role),
     );
-    expect(
-      await screen.findByRole("heading", { name: "Derslerin, tek bir yerde." }),
-    ).toBeDefined();
-    expect(screen.getByText("Önizleme")).toBeDefined();
-  });
-
-  test("offers activation only for an existing portal account", async () => {
-    open("/giris");
-    await userEvent.click(
-      screen.getByRole("link", { name: "Hesabını etkinleştir" }),
-    );
-    expect(
-      await screen.findByRole("heading", { name: "İlk adım, hesabın." }),
-    ).toBeDefined();
-    expect(
-      screen.getByText(/Yalnızca okul portalında kayıtlı hesaplar/),
-    ).toBeDefined();
-    expect(screen.queryByText("Kayıt ol")).toBeNull();
-  });
-
-  test.each([
-    [
-      "/onizleme/ogrenci/dersler",
-      "Çalışma alanı",
-      "Kaynaklarım",
-      "Öğrenciler",
-      "Hesap yönetimi",
-    ],
-    [
-      "/onizleme/ogretmen/ogrenciler",
-      "Öğretmen alanı",
-      "Öğrenciler",
-      "Kaynaklarım",
-      "Hesap yönetimi",
-    ],
-    [
-      "/onizleme/yonetici/ogrenciler",
-      "Yönetici alanı",
-      "Hesap yönetimi",
-      "Kaynaklarım",
-      "Çalışma planım",
-    ],
-  ])(
-    "limits navigation in %s to the intended role",
-    (path, label, present, absent, alsoAbsent) => {
-      open(path);
-      const nav = within(screen.getByRole("navigation", { name: label }));
-      expect(nav.getByRole("link", { name: present })).toBeDefined();
-      expect(nav.queryByRole("link", { name: absent })).toBeNull();
-      expect(nav.queryByRole("link", { name: alsoAbsent })).toBeNull();
-    },
-  );
-
-  test("supports direct links and focuses the heading after navigation", async () => {
-    open("/onizleme/ogrenci/kaynaklar");
-    expect(
-      screen.getByRole("heading", { name: "Kaynaklarınla başla." }),
-    ).toBeDefined();
-    await userEvent.click(screen.getByRole("link", { name: "Soru sor" }));
-    const heading = await screen.findByRole("heading", {
-      name: "Merak ettiğini sor.",
+    await credentials();
+    await screen.findByRole("link", { name: "Hesabım" });
+    await userEvent.click(screen.getByRole("link", { name: "Hesabım" }));
+    expect(await screen.findByText("Örnek Kullanıcı")).toBeDefined();
+    if (role === "teacher") expect(screen.getByText("Kimya")).toBeDefined();
+    const login = fetch.mock.calls.find(([r]) => r.url.endsWith("/login"))![0];
+    expect(await login.clone().json()).toEqual({
+      portal_id: "OGR-1001",
+      password: "test-password",
+      client: "web",
     });
-    expect(document.activeElement).toBe(heading);
-    expect(document.title).toBe("Soru sor · Chiron");
     expect(
-      screen
-        .getByRole("link", { name: "Soru sor" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
+      fetch.mock.calls
+        .find(([r]) => r.url.endsWith("/me"))![0]
+        .headers.get("Authorization"),
+    ).toBe("Bearer test-access");
+  },
+);
+test("activation validates confirmation and uses the imported-account endpoint", async () => {
+  const fetch = open("/hesap-etkinlestir", (r) =>
+    r.url.endsWith("/refresh")
+      ? problem()
+      : r.url.endsWith("/activate")
+        ? token()
+        : account(),
+  );
+  await credentials(true);
+  await screen.findByRole("link", { name: "Hesabım" });
+  expect(
+    fetch.mock.calls.filter(([r]) => r.url.endsWith("/activate")),
+  ).toHaveLength(1);
+  expect(screen.queryByText("Kayıt ol")).toBeNull();
+});
+test("activation refuses mismatched passwords locally", async () => {
+  const fetch = open("/hesap-etkinlestir");
+  await screen.findByLabelText("Portal kimliği");
+  await userEvent.type(screen.getByLabelText("Portal kimliği"), "OGR-1001");
+  await userEvent.type(screen.getByLabelText("Yeni şifre"), "test-password");
+  await userEvent.type(
+    screen.getByLabelText("Şifreyi tekrar yaz"),
+    "different",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Hesabını etkinleştir" }),
+  );
+  expect(screen.getAllByText("Şifreler aynı olmalı.").length).toBeGreaterThan(
+    0,
+  );
+  expect(fetch.mock.calls.some(([r]) => r.url.endsWith("/activate"))).toBe(
+    false,
+  );
+});
+test("failed login is generic and preserves portal ID", async () => {
+  open();
+  await credentials();
+  expect(
+    await screen.findByText("Portal kimliği veya şifre hatalı."),
+  ).toBeDefined();
+  expect(
+    (screen.getByLabelText("Portal kimliği") as HTMLInputElement).value,
+  ).toBe("OGR-1001");
+});
+test("rate limit shows Retry-After and blocks repeated submission", async () => {
+  const fetch = open("/giris", (r) =>
+    r.url.endsWith("/login")
+      ? problem(429, "too_many_attempts", { "Retry-After": "60" })
+      : problem(),
+  );
+  await credentials();
+  expect(await screen.findByText(/60 saniye sonra/)).toBeDefined();
+  await userEvent.click(screen.getByRole("button", { name: "Giriş yap" }));
+  expect(
+    fetch.mock.calls.filter(([r]) => r.url.endsWith("/login")),
+  ).toHaveLength(1);
+});
+test.each([
+  "/ogrenci/dersler",
+  "/ogretmen/ogrenciler",
+  "/yonetici/hesaplar",
+  "/hesabim",
+  "/onizleme/ogrenci/dersler",
+])("anonymous direct route %s does not expose a workspace", async (path) => {
+  open(path);
+  await screen.findByRole("button", { name: "Giriş yap" });
+  expect(screen.queryByRole("navigation")).toBeNull();
+});
+test("wrong-role direct URL is refused, with safe navigation to the own home", async () => {
+  open("/yonetici/hesaplar", (r) =>
+    r.url.endsWith("/refresh") ? token() : account(),
+  );
+  await screen.findByRole("heading", { name: "Bu sayfaya erişimin yok." });
+  expect(
+    screen.queryByRole("heading", { name: "Hesap ve atama yönetimi" }),
+  ).toBeNull();
+});
+test("StrictMode session restoration shares refresh and does not write tokens to storage", async () => {
+  const local = vi.spyOn(Storage.prototype, "setItem");
+  const fetch = open(
+    "/hesabim",
+    (r) => (r.url.endsWith("/refresh") ? token() : account()),
+    true,
+  );
+  await screen.findByText("Örnek Kullanıcı");
+  expect(
+    fetch.mock.calls.filter(([r]) => r.url.endsWith("/refresh")),
+  ).toHaveLength(1);
+  expect(local).not.toHaveBeenCalled();
+});
+test("network failure during restoration is retryable and does not show cached user data", async () => {
+  let offline = true;
+  open("/hesabim", (r) => {
+    if (offline) throw new TypeError("offline");
+    return r.url.endsWith("/refresh") ? token() : account();
   });
-
-  test("handles an unknown path with a recovery link", () => {
-    open("/does-not-exist");
+  await screen.findByRole("button", { name: "Tekrar dene" });
+  expect(screen.queryByText("Örnek Kullanıcı")).toBeNull();
+  offline = false;
+  await userEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
+  expect(await screen.findByText("Örnek Kullanıcı")).toBeDefined();
+});
+test("logout failure clears the user, blocks history and allows revocation retry", async () => {
+  let logoutFails = true;
+  open("/ogrenci/dersler", (r) =>
+    r.url.endsWith("/refresh")
+      ? token()
+      : r.url.endsWith("/logout")
+        ? logoutFails
+          ? problem(500, "failure")
+          : new Response(null, { status: 204 })
+        : account(),
+  );
+  await userEvent.click(await screen.findByRole("link", { name: "Hesabım" }));
+  await screen.findByText("Örnek Kullanıcı");
+  await userEvent.click(screen.getByRole("button", { name: "Çıkış yap" }));
+  await screen.findByRole("button", { name: "Çıkışı tekrar dene" });
+  expect(screen.queryByText("Örnek Kullanıcı")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Test back" }));
+  expect(screen.queryByRole("navigation")).toBeNull();
+  logoutFails = false;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Çıkışı tekrar dene" }),
+  );
+  await waitFor(() =>
     expect(
-      screen.getByRole("heading", { name: "Bu sayfayı bulamadık." }),
-    ).toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "Başlangıca dön" }).getAttribute("href"),
-    ).toBe("/giris");
+      screen.queryByRole("button", { name: "Çıkışı tekrar dene" }),
+    ).toBeNull(),
+  );
+});
+test("navigation updates title, focus and mobile menu state", async () => {
+  open("/ogrenci/dersler", (r) =>
+    r.url.endsWith("/refresh") ? token() : account(),
+  );
+  const menu = await screen.findByRole("button", { name: "Menüyü aç" });
+  await userEvent.click(menu);
+  await userEvent.click(
+    within(screen.getByRole("navigation")).getByRole("link", {
+      name: "Soru sor",
+    }),
+  );
+  const heading = await screen.findByRole("heading", {
+    name: "Merak ettiğini sor.",
   });
+  expect(document.activeElement).toBe(heading);
+  expect(document.title).toBe("Soru sor · Chiron");
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+});
 
-  test("keeps the shell mounted while closing the menu after navigation", async () => {
-    const user = userEvent.setup();
-    open("/onizleme/ogrenci/dersler");
-    const menuButton = screen.getByRole("button", { name: "Menüyü aç" });
-    const navigation = screen.getByRole("navigation");
-    await user.click(menuButton);
-    expect(menuButton.getAttribute("aria-expanded")).toBe("true");
-    await user.click(within(navigation).getByRole("link", { name: "Soru sor" }));
-    expect(screen.getByRole("button", { name: "Menüyü aç" })).toBe(menuButton);
-    expect(screen.getByRole("navigation")).toBe(navigation);
-    expect(menuButton.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
-
-    // Selecting the current route must also close the mobile disclosure.
-    await user.click(menuButton);
-    await user.click(within(navigation).getByRole("link", { name: "Soru sor" }));
-    expect(menuButton.getAttribute("aria-expanded")).toBe("false");
+test("a refresh 503 offers recovery instead of showing the login form", async () => {
+  open("/hesabim", () => problem(503, "unavailable"));
+  await screen.findByRole("button", { name: "Tekrar dene" });
+  expect(screen.queryByLabelText("Şifre")).toBeNull();
+});
+test("an unknown server role never grants access", async () => {
+  open("/hesabim", (r) =>
+    r.url.endsWith("/refresh") ? token() : account("unknown"),
+  );
+  await screen.findByRole("button", { name: "Tekrar dene" });
+  expect(screen.queryByText("Örnek Kullanıcı")).toBeNull();
+});
+test("expired profile after refresh clears the user and asks for login", async () => {
+  open("/hesabim", (r) => (r.url.endsWith("/refresh") ? token() : problem()));
+  await screen.findByText("Oturumun sona erdi. Tekrar giriş yap.");
+  expect(screen.queryByRole("navigation")).toBeNull();
+});
+test("password managers can paste credentials and toggle visibility", async () => {
+  open();
+  const user = userEvent.setup();
+  const field = await screen.findByLabelText("Şifre", { exact: true });
+  await user.click(field);
+  await user.paste("pasted-password");
+  expect((field as HTMLInputElement).value).toBe("pasted-password");
+  await user.click(screen.getByRole("button", { name: "Şifreyi göster" }));
+  expect(field.getAttribute("type")).toBe("text");
+  await user.click(screen.getByRole("button", { name: "Şifreyi gizle" }));
+  expect(field.getAttribute("type")).toBe("password");
+});
+test("activation surfaces server weak-password feedback without disclosing account existence", async () => {
+  open("/hesap-etkinlestir", (r) =>
+    r.url.endsWith("/activate") ? problem(422, "weak_password") : problem(),
+  );
+  await credentials(true);
+  expect(
+    (
+      await screen.findAllByText(
+        "Daha güçlü bir şifre seç. Sık kullanılan şifreleri kullanma.",
+      )
+    ).length,
+  ).toBeGreaterThan(0);
+});
+test("pending login prevents duplicate submissions", async () => {
+  let complete!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    complete = resolve;
   });
+  const fetch = open("/giris", (r) =>
+    r.url.endsWith("/login") ? pending : problem(),
+  );
+  await credentials();
+  const button = screen.getByRole("button", { name: "Devam ediliyor…" });
+  await userEvent.click(button);
+  expect(
+    fetch.mock.calls.filter(([r]) => r.url.endsWith("/login")),
+  ).toHaveLength(1);
+  complete(problem());
+  await screen.findByText("Portal kimliği veya şifre hatalı.");
 });

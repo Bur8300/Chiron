@@ -1,18 +1,62 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+type Role = "student" | "teacher" | "administrator";
+async function mockSession(page: Page, initial: Role | null = "student") {
+  const state = { role: initial };
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/logout")) {
+      state.role = null;
+      await route.fulfill({ status: 204 });
+      return;
+    }
+    if (path.endsWith("/login") || path.endsWith("/activate"))
+      state.role = "student";
+    if (!state.role) {
+      await route.fulfill({
+        status: 401,
+        json: { status: 401, code: "login_failed", title: "Unauthorized" },
+      });
+      return;
+    }
+    if (path.endsWith("/me"))
+      await route.fulfill({
+        json: {
+          id: "mock-user",
+          portal_id: "OGR-1001",
+          full_name: "Örnek Kullanıcı",
+          role: state.role,
+          ...(state.role === "teacher"
+            ? { subject: { id: "chemistry", name: "Kimya" } }
+            : {}),
+        },
+      });
+    else
+      await route.fulfill({
+        json: {
+          access_token: "test-access",
+          token_type: "bearer",
+          expires_in: 900,
+        },
+      });
+  });
+  return state;
+}
 
 const pages = [
   "/giris",
   "/hesap-etkinlestir",
-  "/onizleme/ogrenci/dersler",
-  "/onizleme/ogrenci/kaynaklar",
-  "/onizleme/ogrenci/soru-cevap",
-  "/onizleme/ogrenci/ozetler",
-  "/onizleme/ogrenci/sinavlar",
-  "/onizleme/ogrenci/calisma-plani",
-  "/onizleme/ogretmen/ogrenciler",
-  "/onizleme/yonetici/ogrenciler",
-  "/onizleme/yonetici/hesaplar",
+  "/ogrenci/dersler",
+  "/ogrenci/kaynaklar",
+  "/ogrenci/soru-cevap",
+  "/ogrenci/ozetler",
+  "/ogrenci/sinavlar",
+  "/ogrenci/calisma-plani",
+  "/ogretmen/ogrenciler",
+  "/yonetici/ogrenciler",
+  "/yonetici/hesaplar",
+  "/hesabim",
   "/not-found",
 ];
 
@@ -21,9 +65,29 @@ for (const width of [360, 768, 1440]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
+    const state = await mockSession(page);
     for (const path of pages) {
+      state.role =
+        path === "/giris" || path === "/hesap-etkinlestir"
+          ? null
+          : path.startsWith("/ogretmen")
+            ? "teacher"
+            : path.startsWith("/yonetici")
+              ? "administrator"
+              : "student";
+
       await page.goto(path);
       await expect(page.locator("h1")).toBeVisible();
+      if (path === "/giris" || path === "/hesap-etkinlestir") {
+        const submit = page.getByRole("button", {
+          name: path === "/giris" ? "Giriş yap" : "Hesabını etkinleştir",
+          exact: true,
+        });
+        await expect(submit).toBeEnabled();
+        await submit.click();
+        await expect(page.getByRole("alert").first()).toBeVisible();
+      }
+
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -40,8 +104,9 @@ for (const width of [360, 768, 1440]) {
 test("phone menu supports keyboard, Escape and route changes", async ({
   page,
 }) => {
+  await mockSession(page);
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto("/onizleme/ogrenci/dersler");
+  await page.goto("/ogrenci/dersler");
   const menu = page.getByRole("button", { name: "Menüyü aç" });
   await menu.focus();
   await page.keyboard.press("Enter");
@@ -58,7 +123,10 @@ test("phone menu supports keyboard, Escape and route changes", async ({
   await expect(page.getByRole("navigation")).toBeHidden();
   await expect(page).toHaveURL(/soru-cevap$/);
   await menu.click();
-  await page.getByRole("navigation").getByRole("link", { name: "Soru sor" }).click();
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "Soru sor" })
+    .click();
   await expect(page.getByRole("navigation")).toBeHidden();
   await expect(page.locator("h1")).toBeFocused();
   await menu.click();
@@ -79,9 +147,10 @@ test("phone menu supports keyboard, Escape and route changes", async ({
 test("skip link targets content and enlarged text remains usable", async ({
   page,
 }) => {
+  await mockSession(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/onizleme/ogrenci/dersler");
+  await page.goto("/ogrenci/dersler");
   await page.getByRole("link", { name: "İçeriğe geç" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("main")).toBeFocused();
@@ -98,18 +167,66 @@ test("skip link targets content and enlarged text remains usable", async ({
 test("capture the reviewed desktop and phone layouts", async ({
   page,
 }, testInfo) => {
+  const state = await mockSession(page);
   for (const [name, width, height, route] of [
     ["login-desktop", 1440, 1000, "/giris"],
     ["login-phone", 360, 800, "/giris"],
-    ["student-desktop", 1440, 1100, "/onizleme/ogrenci/dersler"],
-    ["student-phone", 360, 800, "/onizleme/ogrenci/dersler"],
+    ["student-desktop", 1440, 1100, "/ogrenci/dersler"],
+    ["student-phone", 360, 800, "/ogrenci/dersler"],
+    ["activation-phone", 360, 1000, "/hesap-etkinlestir"],
+    ["account-desktop", 1440, 1000, "/hesabim"],
+    ["account-phone", 360, 800, "/hesabim"],
   ] as const) {
+    state.role =
+      route === "/giris" || route === "/hesap-etkinlestir" ? null : "student";
     await page.setViewportSize({ width, height });
     await page.goto(route);
     await expect(page.locator("h1")).toBeVisible();
+    if (route === '/giris' || route === '/hesap-etkinlestir') {
+      await expect(page.getByRole('button', { name: route === '/giris' ? 'Giriş yap' : 'Hesabını etkinleştir', exact: true })).toBeEnabled()
+    }
     await page.screenshot({
       path: testInfo.outputPath(`${name}.png`),
       fullPage: true,
     });
   }
+});
+
+test("login, account, logout and browser history never reopen a revoked session", async ({
+  page,
+}) => {
+  await mockSession(page, null);
+  await page.goto("/hesabim");
+  await expect(page).toHaveURL(/giris$/);
+  await page.getByLabel("Portal kimliği").fill("OGR-1001");
+  await page.getByLabel("Şifre", { exact: true }).fill("test-password");
+  await page.getByRole("button", { name: "Giriş yap", exact: true }).click();
+  await expect(page).toHaveURL(/ogrenci\/dersler$/);
+  await page.getByRole("link", { name: "Hesabım" }).click();
+  await expect(page.getByText("Örnek Kullanıcı")).toBeVisible();
+  await page.getByRole("button", { name: "Çıkış yap", exact: true }).click();
+  await expect(page).toHaveURL(/giris$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/giris$/);
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Giriş yap", exact: true }),
+  ).toBeEnabled();
+  await expect(page.getByText("Örnek Kullanıcı")).toHaveCount(0);
+  await page.goto("/onizleme/yonetici/hesaplar");
+  await expect(page).toHaveURL(/giris$/);
+});
+
+test("validation links move keyboard focus to the invalid field", async ({
+  page,
+}) => {
+  await mockSession(page, null);
+  await page.goto("/giris");
+  await page.getByRole("button", { name: "Giriş yap", exact: true }).click();
+  await expect(page.locator(".error-summary")).toBeFocused();
+  await page
+    .getByRole("link", { name: "Portal kimliğini yaz." })
+    .press("Enter");
+  await expect(page.getByLabel("Portal kimliği")).toBeFocused();
 });

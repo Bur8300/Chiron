@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
-import { pageRoutes, type Role } from "./routes";
+import { pageRoutes, roleHome, type Role } from "./routes";
 
 export function AppShell({ role }: { role: Role }) {
   const location = useLocation();
@@ -42,7 +42,7 @@ export function AppShell({ role }: { role: Role }) {
       </a>
       <aside className="sidebar">
         <div className="sidebar-top">
-          <Link className="brand-link" to="/giris">
+          <Link className="brand-link" to={roleHome[role]}>
             <Brand />
           </Link>
           <button
@@ -76,16 +76,21 @@ export function AppShell({ role }: { role: Role }) {
                   <span>{tr.pages[route.page].label}</span>
                 </NavLink>
               ))}
+            <NavLink
+              to="/hesabim"
+              className={({ isActive }) =>
+                `nav-link flex items-center gap-3 ${isActive ? "is-active" : ""}`
+              }
+            >
+              <Icon name="users" />
+              <span>{tr.account.title}</span>
+            </NavLink>
           </nav>
           <div className="sidebar-note">
             <Icon name="book" />
             <p>{role === "student" ? tr.tagline : tr.staff.tagline}</p>
             <span>{tr.roles[role]}</span>
           </div>
-          <Link className="return-link" to="/giris">
-            {tr.back}
-            <Icon name="arrow" />
-          </Link>
         </div>
       </aside>
       <div className="workspace-body min-w-0">
@@ -93,10 +98,6 @@ export function AppShell({ role }: { role: Role }) {
           <span>{role === "student" ? tr.workspace : tr.navigation[role]}</span>
           <span className="role-label">{tr.roles[role]}</span>
         </header>
-        <div className="preview-banner">
-          <span className="preview-badge">{tr.preview}</span>
-          <p>{role === "student" ? tr.previewNote : tr.staff.previewNote}</p>
-        </div>
         <main id="main-content" tabIndex={-1}>
           <Outlet />
         </main>
