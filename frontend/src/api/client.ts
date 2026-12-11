@@ -2,11 +2,11 @@ import createClient from 'openapi-fetch'
 import type { components, paths } from './generated/schema'
 import { publicOperations } from './generated/public-operations'
 import { readAnswerEvents } from './answer-stream'
-import { responseError } from './problem'
+import { ApiError, isProblem, responseError } from './problem'
 
 type Credentials = Omit<components['schemas']['LoginRequest'], 'client'>
 type RequestFetch = (request: Request) => Promise<Response>
-type Options = { baseUrl?: string; fetch?: RequestFetch }
+type Options = { baseUrl?: string; fetch?: RequestFetch; onSessionExpired?: () => void }
 
 function abortError() { return new DOMException('Session changed or request cancelled', 'AbortError') }
 
@@ -44,6 +44,7 @@ export function createWebApi(options: Options = {}) {
       try {
         const result = await auth.POST('/api/v1/auth/refresh')
         if (epoch !== started || loggedOut) return false
+        if (!result.response.ok && result.response.status !== 401) throw new ApiError(result.response.status, isProblem(result.error) ? result.error : undefined)
         accessToken = result.data?.access_token
         return typeof accessToken === 'string' && accessToken.length > 0
       } catch (error) {
@@ -79,12 +80,12 @@ export function createWebApi(options: Options = {}) {
       ? true : await waitFor(refresh(), original.signal)
     if (epoch !== started) { await response.body?.cancel(); throw abortError() }
     original.signal.throwIfAborted()
-    if (!refreshed) return response
+    if (!refreshed) { options.onSessionExpired?.(); return response }
     await response.body?.cancel()
     const retryToken = accessToken
     const retried = await send(original, retryToken)
     if (epoch !== started) { await retried.body?.cancel(); throw abortError() }
-    if (retried.status === 401 && accessToken === retryToken) accessToken = undefined
+    if (retried.status === 401 && accessToken === retryToken) { accessToken = undefined; options.onSessionExpired?.() }
     return retried
   }
   const client = createClient<paths>({ baseUrl: base.origin, credentials: 'include', fetch: transport })
