@@ -132,3 +132,53 @@ def test_contract_and_database_use_the_same_source_limit(contract: dict) -> None
     """The contract and the CHECK constraint of sources give the same limit (FR-13)."""
     size = contract["components"]["schemas"]["Source"]["properties"]["size_bytes"]
     assert size["maximum"] == MAX_SOURCE_BYTES
+
+
+# ---------------------------------------------------------------- summary and quiz design (WBS-5.1)
+
+
+def test_summary_and_quiz_job_contracts_match_design(contract: dict) -> None:
+    for operation_id in ("createSummary", "createQuiz"):
+        op = operation(contract, operation_id)
+        assert op["x-roles"] == ["student"], operation_id
+        assert op["x-access"] == "own", operation_id
+        for status in ("202", "409", "429"):
+            assert status in op["responses"], (operation_id, status)
+
+    retry = operation(contract, "retryJob")
+    assert retry["x-roles"] == ["student"]
+    assert retry["x-access"] == "own"
+    for status in ("202", "409", "429"):
+        assert status in retry["responses"], status
+
+    pdf = operation(contract, "downloadSummaryPdf")
+    assert "application/pdf" in pdf["responses"]["200"]["content"]
+    assert "409" in pdf["responses"]
+
+    schemas = contract["components"]["schemas"]
+    assert schemas["JobStatus"]["enum"] == ["waiting", "running", "done", "failed"]
+
+
+def test_quiz_contract_hides_answers_before_submit_and_scores_after(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+
+    option_props = schemas["QuizOption"]["properties"]
+    assert "is_correct" not in option_props
+    assert schemas["QuizOption"]["required"] == ["id", "text"]
+
+    question = schemas["QuizQuestion"]
+    assert set(question["required"]) == {"id", "text", "topic", "options"}
+
+    quiz_ext = schemas["Quiz"]["allOf"][1]["properties"]
+    assert quiz_ext["questions"]["maxItems"] == 10
+
+    submit = operation(contract, "submitQuiz")
+    assert submit["x-roles"] == ["student"]
+    assert submit["x-access"] == "own"
+    assert "200" in submit["responses"]
+    assert "409" in submit["responses"]
+
+    result = schemas["QuizResult"]
+    assert set(result["required"]) == {"score", "questions", "topic_scores"}
+    q_result_req = set(result["properties"]["questions"]["items"]["required"])
+    assert {"correct_option_id", "is_correct", "citation"} <= q_result_req
