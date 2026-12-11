@@ -8,6 +8,7 @@ dependencies = [
     "fastapi[standard]>=0.162.2",
     "litellm==1.112.2",
     "pgvector>=0.5.1",
+    "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.1.8",
     "tzdata>=2026.6",
 ]
@@ -37,6 +38,9 @@ select = ["E", "F", "I", "B", "UP"]
 # Measure only the application code, not the tests.
 source = ["app"]
 branch = true
+# SQLAlchemy runs async database calls in greenlets. Without this, coverage misses the code
+# after them.
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
 fail_under = 80
