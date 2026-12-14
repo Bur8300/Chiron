@@ -51,6 +51,14 @@ def _seconds_left(deadline: datetime | None) -> float | None:
     return (deadline - datetime.now(UTC)).total_seconds()
 
 
+def _retry_after(response: httpx.Response) -> float:
+    """Seconds of `Retry-After`. HTTP also allows a date: then wait the normal pause."""
+    try:
+        return max(0.0, float(response.headers.get("retry-after", RETRY_PAUSE_SECONDS)))
+    except ValueError:
+        return RETRY_PAUSE_SECONDS
+
+
 def _vectors(response: httpx.Response, count: int) -> list[list[float]]:
     try:
         items = sorted(response.json()["data"], key=lambda item: item["index"])
@@ -84,7 +92,7 @@ async def _request(
     except httpx.HTTPError as error:
         raise _Retry(f"request failed: {error!r}") from error
     if response.status_code == 429:
-        raise _Retry("429", float(response.headers.get("retry-after", RETRY_PAUSE_SECONDS)))
+        raise _Retry("429", _retry_after(response))
     if response.status_code in NO_RETRY:
         log.error("EVREN refused the embeddings: %d %s", response.status_code, response.text)
         raise SourceError(AI_UNAVAILABLE)

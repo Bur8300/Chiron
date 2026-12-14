@@ -8,7 +8,14 @@ import pytest
 
 from app.ai.rag.embedding import DIMENSIONS, MODEL, embed_texts
 from app.ai.rag.errors import DeadlinePassed, SourceError
-from fake_llm import Failure, bad_request, invalid_api_key, rate_limited, server_error
+from fake_llm import (
+    Failure,
+    bad_request,
+    fake_embedding,
+    invalid_api_key,
+    rate_limited,
+    server_error,
+)
 
 
 @pytest.fixture
@@ -36,9 +43,13 @@ def embed(texts: list[str], deadline: datetime | None = None) -> list[list[float
 
 
 def test_batches_of_32(evren):
-    vectors = embed([f"metin {i}" for i in range(70)])
+    texts = [f"metin {i}" for i in range(70)]
+    vectors = embed(texts)
     requests = evren.embedding_requests()
-    assert [len(r.body["input"]) for r in requests] == [32, 32, 6]
+    # The batches run at the same time, so they can arrive in any order.
+    assert sorted(len(r.body["input"]) for r in requests) == [6, 32, 32]
+    # The result keeps the order of the texts.
+    assert vectors == [fake_embedding(text) for text in texts]
     assert all(r.body["model"] == MODEL and r.body["dimensions"] == 1024 for r in requests)
     headers = {name.lower(): value for name, value in requests[0].headers.items()}
     assert headers["authorization"] == "Bearer test-key"
@@ -47,7 +58,7 @@ def test_batches_of_32(evren):
 
 def test_vectors_follow_the_index_order(evren):
     evren.reply(MODEL, Failure(200, body=body([unit(1), unit(0)], indexes=[1, 0])))
-    assert embed(["sıfır", "bir"]) == [unit(0), unit(1)]
+    assert embed(["sÄ±fÄ±r", "bir"]) == [unit(0), unit(1)]
 
 
 def test_at_most_4_requests_at_the_same_time(evren):
@@ -79,6 +90,15 @@ def test_429_waits_retry_after_then_succeeds(evren):
     start = time.monotonic()
     assert len(embed(["metin"])) == 1
     assert time.monotonic() - start >= 1
+    assert len(evren.embedding_requests()) == 2
+
+
+def test_retry_after_as_a_date_is_still_a_new_attempt(evren):
+    # HTTP also allows a date in Retry-After. It must not break the job.
+    evren.reply(
+        MODEL, Failure(429, "Rate limit reached.", retry_after="Wed, 21 Oct 2026 07:28:00 GMT")
+    )
+    assert len(embed(["metin"])) == 1
     assert len(evren.embedding_requests()) == 2
 
 
