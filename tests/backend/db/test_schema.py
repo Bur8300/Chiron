@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "grades",
     "refresh_tokens",
     "jobs",
+    "storage_deletions",
     "sources",
     "passages",
     "source_toc_entries",
@@ -217,6 +218,17 @@ def test_only_teachers_have_a_subject(alembic_config, sql) -> None:
         sql,
         "ck_users_subject_only_for_teacher",
         f"UPDATE users SET subject_id = '{SUBJECT}' WHERE id = '{STUDENT}'",
+    )
+
+
+def test_each_teacher_has_a_subject(alembic_config, sql) -> None:
+    """The assignments page and the dashboards need the subject (FR-07, FR-08)."""
+    upgrade(alembic_config)
+    assert_rejected(
+        sql,
+        "ck_users_teacher_has_subject",
+        "INSERT INTO users (portal_id, role, first_name, last_name) "
+        "VALUES ('OGT-2009', 'teacher', 'Ali', 'Can')",
     )
 
 
