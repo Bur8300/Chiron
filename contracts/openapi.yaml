@@ -154,7 +154,8 @@ paths:
         The mobile applications use this to keep the user logged in (FR-40).
         The mobile applications send the refresh token in the body. The web application sends no body,
         and the browser sends the `chiron_refresh` cookie (see `TokenPair`).
-        If a revoked refresh token is used again, the API revokes all refresh tokens of the user (reuse detection).
+        If a revoked refresh token of an active session is used again after 10 seconds, the API revokes all
+        refresh tokens of the user (reuse detection, docs/design/sessions.md section 3.2).
       operationId: refreshTokens
       security: []
       parameters:

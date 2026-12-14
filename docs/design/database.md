@@ -13,6 +13,7 @@ The models are in `backend/app/db/models.py`. The migrations are in `backend/ale
 - `0001_initial_schema.py` creates the first schema (WBS-1.2).
 - `0002_rag_passages_and_toc.py` adds `passages.is_short` and the table `source_toc_entries` for the [processing and retrieval design](rag.md) (WBS-4.1).
 - `0003_source_limit_32_mb.py` changes the size limit of a source to 32,000,000 bytes (team decision, 06.12.2026).
+- `0004_refresh_token_family.py` adds `refresh_tokens.family_id` for the [sessions](sessions.md) (WBS-2.3).
 
 Sources: Requirements Specification v1.0, Project Plan v1.1 (WBS-1.2), the [architecture note](architecture.md), the [API contract](../../contracts/openapi.yaml), the [portal data design](portal-data.md) and the [processing and retrieval design](rag.md) (sections 4, 5, 7.2 and 11).
 
@@ -88,7 +89,7 @@ erDiagram
 
 | Table | Content | Key rules |
 |---|---|---|
-| `refresh_tokens` | Hash of each refresh token, its expiry and its revocation time | Unique hash. Logout sets `revoked_at`. |
+| `refresh_tokens` | Hash of each refresh token, its family, its expiry and its revocation time | Unique hash. All tokens of one login have the same `family_id`. Logout sets `revoked_at` for the family. |
 | `jobs` | Background jobs and their status | Status: `waiting`, `running`, `done`, `failed`. `user_id` is null for the weekly planning run. |
 
 ### 2.3 Sources and answers (FR-13 to FR-20)

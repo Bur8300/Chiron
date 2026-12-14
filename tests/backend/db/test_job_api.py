@@ -1,7 +1,8 @@
 """Tests of the job endpoints: getJob and retryJob (WBS-1.7, FR-01, FR-25).
 
-Authentication is WBS-2.3. Until it exists, `get_current_user` answers 401, and these tests
-replace it with a fixed user. These tests need PostgreSQL and Redis (see test_job_queue.py).
+These tests replace `get_current_user` with a fixed user. The tests of WBS-2.3 check the
+authentication (test_auth_api.py, test_me_api.py). These tests need PostgreSQL and Redis
+(see test_job_queue.py).
 """
 
 import asyncio
