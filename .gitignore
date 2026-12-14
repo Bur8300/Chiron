@@ -18,3 +18,6 @@ dist/
 .claude/settings.local.json
 tests/frontend/browser-results/
 frontend/playwright-report/
+
+# Real MEB books for local measurements (WBS-4.3). Copyrighted, never commit.
+example_books/
