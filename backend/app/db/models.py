@@ -514,6 +514,8 @@ class StudyPlan(Base):
     status: Mapped[str] = mapped_column(
         choice("ready", "no_weak_topics", "no_grades", name="study_plan_status")
     )
+    # A copy of `users.grades_read_at` at the planning run. A later login changes the original.
+    grades_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at()
 
 

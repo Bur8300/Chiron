@@ -132,3 +132,12 @@ def test_contract_and_database_use_the_same_source_limit(contract: dict) -> None
     """The contract and the CHECK constraint of sources give the same limit (FR-13)."""
     size = contract["components"]["schemas"]["Source"]["properties"]["size_bytes"]
     assert size["maximum"] == MAX_SOURCE_BYTES
+
+
+def test_study_plan_has_the_date_of_the_grades(contract: dict) -> None:
+    """UC-12 A1: the plan notes the date of its grades, also when the portal did not answer."""
+    plan = contract["components"]["schemas"]["StudyPlan"]
+    assert "grades_read_at" in plan["required"]
+    date = plan["properties"]["grades_read_at"]
+    assert date["type"] == ["string", "null"]
+    assert date["format"] == "date-time"

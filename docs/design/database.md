@@ -15,6 +15,7 @@ The models are in `backend/app/db/models.py`. The migrations are in `backend/ale
 - `0003_source_limit_32_mb.py` changes the size limit of a source to 32,000,000 bytes (team decision, 06.12.2026).
 - `0004_refresh_token_family.py` adds `refresh_tokens.family_id` for the [sessions](sessions.md) (WBS-2.3).
 - `0005_storage_deletions.py` adds the table `storage_deletions` for the [account deletion](assignments.md) (WBS-2.3).
+- `0006_study_plan_grades_date.py` adds `study_plans.grades_read_at` (WBS-6.1).
 
 Sources: Requirements Specification v1.0, Project Plan v1.1 (WBS-1.2), the [architecture note](architecture.md), the [API contract](../../contracts/openapi.yaml), the [portal data design](portal-data.md) and the [processing and retrieval design](rag.md) (sections 4, 5, 7.2 and 11).
 
@@ -122,11 +123,12 @@ The score of each topic (FR-24) comes from `quiz_answers` with a query. Chiron d
 
 | Table | Content | Key rules |
 |---|---|---|
-| `study_plans` | The plan of a student for a week | One plan for each student and week. Status: `ready`, `no_weak_topics`, `no_grades`. |
+| `study_plans` | The plan of a student for a week | One plan for each student and week. Status: `ready`, `no_weak_topics`, `no_grades`. `grades_read_at` is the date of the grades. |
 | `study_plan_items` | A weak topic with the reason, the success rate, the class average and the hours | Hours from 1 to 4. Reason: `below_threshold` or `below_class_average`. |
 | `study_plan_steps` | The steps of a topic | Kind: `review_topic` or `practice_questions` |
 
 The plan keeps the success rate and the class average of the planning run. Later grade changes do not change the plan of the week (FR-30 note).
+The planning run copies `users.grades_read_at` to the plan (UC-12 A1). A later login reads the grades again and changes the date of the user, but not the date of the plan.
 
 ### 2.6 AI usage (FR-34, FR-35, FR-37)
 
