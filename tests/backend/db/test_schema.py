@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "grades",
     "refresh_tokens",
     "jobs",
+    "storage_deletions",
     "sources",
     "passages",
     "source_toc_entries",

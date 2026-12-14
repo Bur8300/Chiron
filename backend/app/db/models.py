@@ -281,6 +281,15 @@ class Job(Base):
     )
 
 
+class StorageDeletion(Base):
+    """A file to delete from Cloud Storage (FR-09, FR-17). See docs/design/assignments.md."""
+
+    __tablename__ = "storage_deletions"
+
+    storage_key: Mapped[str] = mapped_column(String(512), primary_key=True)
+    created_at: Mapped[datetime] = created_at()
+
+
 # ---------------------------------------------------------------- sources and answers
 
 

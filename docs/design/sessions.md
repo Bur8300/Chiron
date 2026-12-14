@@ -110,7 +110,7 @@ CORS exposes the `Retry-After` header. Without this, the mobile applications can
 
 Migration `0004` adds `refresh_tokens.family_id` (UUID, not null, with an index).
 An existing token becomes its own family.
-The job type `storage_cleanup` comes with part 2.
+Part 2 adds the table `storage_deletions` ([assignments note](assignments.md), section 3).
 
 ## 6. Common passwords
 
