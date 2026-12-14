@@ -84,7 +84,9 @@ def make_pdf(
     parents: dict[int, object] = {}
     for title, level, page_number in outline or []:
         parent = parents.get(level - 1)
-        parents[level] = writer.add_outline_item(title, page_number - 1, parent=parent)
+        parents[level] = writer.add_outline_item(
+            title=title, page_number=page_number - 1, parent=parent
+        )
     if user_password is not None or owner_password is not None:
         writer.encrypt(
             user_password=user_password or "",
