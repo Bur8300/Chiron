@@ -24,14 +24,14 @@ from datetime import time
 from zoneinfo import ZoneInfo
 
 import pytest
-from app.ai.rag.answer import RetrievedPassage
-from app.api.questions import get_retriever
 from fastapi.testclient import TestClient
 
 from app.ai.gateway import AiUnavailable, Gateway, GatewaySettings, get_gateway
 from app.ai.gateway.client import RouterClient
 from app.ai.gateway.config import ModelConfig
 from app.ai.gateway.usage import SqlUsageStore
+from app.ai.rag.answer import RetrievedPassage
+from app.api.questions import get_retriever
 from app.db.models import User
 from app.db.session import session_factory
 from app.main import app
