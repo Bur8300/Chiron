@@ -1,6 +1,6 @@
 """Tests of the answer and citation rules (WBS-4.2, RAG design docs/design/rag.md, 8 and 9).
 
-These tests come before the code (test-first). WBS-4.4 builds `app.ai.rag.answer`:
+WBS-4.4 builds `app.ai.rag.answer`:
 
 - `RetrievedPassage`: a passage that fits the question, with its source and location.
 - `build_messages(question, passages)`: the prompt. Passage n has the marker n (8.1).
@@ -9,21 +9,11 @@ These tests come before the code (test-first). WBS-4.4 builds `app.ai.rag.answer
 - `citations(cited, passages)`: the `Citation` list of the contract (8.1, step 6).
 - `NO_ANSWER`: the word `CEVAP_YOK` (8.1, step 3).
 
-The module does not exist yet, so every test fails. The strict `xfail` keeps CI green.
-When WBS-4.4 adds the module, the tests pass and strict `xfail` fails the run:
-then remove `pytestmark` and the `try` block.
 """
 
 import uuid
 
-import pytest
-
-try:
-    from app.ai.rag import answer
-except ImportError:
-    answer = None
-
-pytestmark = pytest.mark.xfail(strict=True, reason="WBS-4.4 builds app.ai.rag.answer")
+from app.ai.rag import answer
 
 SOURCE = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 FILE_NAME = "turk-dili-ve-edebiyati-9.pdf"
@@ -246,6 +236,15 @@ def test_no_answer_word_in_two_parts():
 
     assert "".join(sent) == ""
     assert marker_filter.has_answer is False
+
+
+def test_no_answer_word_before_a_valid_marker_gives_no_answer():
+    """The LLM refuses and then cites. The refusal wins (8.2)."""
+    sent, marker_filter = run_filter({1}, ["CEVAP_YOK. ", "Ama tenasüp bir sanattır [1]."])
+
+    assert "".join(sent) == ""
+    assert marker_filter.has_answer is False
+    assert marker_filter.cited == []
 
 
 def test_bracket_text_that_is_not_a_marker_is_kept():
