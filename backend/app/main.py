@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
 from app.ai.gateway import load_settings
-from app.api import auth, jobs, me
+from app.api import auth, jobs, me, passages, questions
 from app.api.problems import ProblemError, http_problem, problem_response, validation_problem
 from app.services.auth.passwords import dummy_hash
 from app.services.auth.rate_limit import TooManyAttempts
@@ -48,6 +48,8 @@ app.add_exception_handler(TooManyAttempts, auth.too_many_attempts)
 app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(jobs.router)
+app.include_router(questions.router)
+app.include_router(passages.router)
 
 
 @app.get("/health")
