@@ -28,9 +28,17 @@ Delete each "To write" block when the section is ready. Delete this comment befo
 
 ## 1. Introduction
 
-> **To write** — Burak, 150 words.
-> - The purpose of the document. The relation to the Requirements Analysis. All IDs stay the same.
-> - The status words: **Built** (the code is in `main`), **Designed** (a design note exists) and **Planned** (no design note yet).
+Chiron is an AI study assistant for EBA-like Turkish school portals. Students get cited answers, summary PDFs, quizzes and weekly study plans from their own sources. Teachers and administrators follow the results and the AI usage of their students.
+
+This document tells how we build the requirements of the Requirements Analysis. Section 2 gives the architecture and the components. Section 3 gives the classes, the sequence of each use case and the data flows. All requirement, use case, task and deliverable IDs stay the same. The component IDs (`CMP-##`) are new.
+
+The design notes in `docs/design/` have more detail. This document names the note for each topic.
+
+We use three status words:
+
+- **Built:** the code and its tests are in `main`.
+- **Designed:** a design note exists in `main` or in a PR, but the code is not complete in `main`.
+- **Planned:** there is no design note yet.
 
 ---
 
@@ -39,113 +47,142 @@ Delete each "To write" block when the section is ready. Delete this comment befo
 ### 2.1 System Architecture Diagram
 
 ```mermaid
-flowchart LR
-    Stu["Student"]
-    Tea["Teacher"]
-    Adm["Administrator"]
+flowchart TB
+    USR["Student, teacher, administrator"]
     subgraph System["Chiron"]
-        APP["Client application: web, Android and iOS"]
-        API["API process: FastAPI"]
-        WRK["Worker process"]
-        DB[("PostgreSQL with pgvector")]
+        APP["Client application<br/>web, Android, iOS"]
+        API["API process<br/>FastAPI"]
         RED[("Redis")]
+        WRK["Worker process"]
+        DB[("PostgreSQL<br/>with pgvector")]
         FIL[("Cloud Storage")]
     end
-    POR["School portal: mock EBA data"]
-    AI["AI provider: EVREN"]
-    Stu & Tea & Adm -->|"use"| APP
+    POR["School portal<br/>mock EBA data"]
+    AI["AI provider<br/>EVREN"]
+    USR -->|"uses"| APP
     APP <-->|"REST, answer stream"| API
-    API <-->|"SQL"| DB
     API -->|"job IDs, login attempts"| RED
-    API <-->|"files"| FIL
     RED -->|"job IDs"| WRK
+    API <-->|"SQL"| DB
     WRK <-->|"SQL"| DB
+    API <-->|"files"| FIL
     WRK <-->|"files"| FIL
-    API & WRK <-->|"prompts, texts, answers, vectors"| AI
-    POR -->|"accounts, curriculum, grades"| API & WRK
+    POR -->|"grades at login"| API
+    POR -->|"accounts, curriculum, grades"| WRK
+    API <-->|"questions, answers"| AI
+    WRK <-->|"prompts, texts, vectors"| AI
 ```
 
 #### Internal Components
 
-> **To write** — Burak, 150 words. Table: part, technology, responsibility. Source: `design/architecture.md` section 1.
+| Part | Technology | Responsibility |
+|---|---|---|
+| Client application | React, TypeScript, Vite; Capacitor for Android and iOS | Turkish pages for the three roles. One code base for web and mobile. |
+| API process | Python, FastAPI | All endpoints. Checks the token, the role and the data access on every call. Streams the answers. |
+| Worker process | Same code base as the API | Long tasks: source processing, summaries, quizzes, imports and weekly plans. |
+| PostgreSQL | PostgreSQL 17 with pgvector | All data, also the passage vectors. It is the only source of truth. |
+| Redis | Redis 8 | IDs of waiting jobs and counters of login attempts. A loss of this data does not lose user data. |
+| Cloud Storage | Google Cloud Storage | Uploaded files and summary PDFs. |
 
 #### External Components
 
-> **To write** — Burak, 80 words. School portal (UT-04) and EVREN (UT-05). Data that goes in and out. Limits: daily quota, data terms (`design/gateway.md` section 3.1).
+| Part | Data to Chiron | Data from Chiron | Limits |
+|---|---|---|---|
+| School portal (UT-04) | Accounts, assignments, curriculum, grades | None. Chiron only reads. | We use a mock adapter with made-up data (NFR-05). A real adapter can replace it. |
+| EVREN (UT-05) | Answers, vectors, token counts | Prompts with passages, questions, texts to embed. Chiron adds no name, portal ID or user ID. | 15 million tokens for each day. The user agreement allows model training with the data, so we send no real student data. |
 
 **System architecture notes:**
 
-> **To write** — Burak, 150 words. Explain each connection and its direction.
-> **Missing:** the deployment design (WBS-9.1, issue #74). Berkay decides the region, one origin for the web application and the API, the Redis hosting and the number of trusted proxies.
+The client talks only to the API. It uses REST with JSON, and a server-sent event stream for answers. The API writes each long task to PostgreSQL as a job and puts the job ID in Redis. The worker takes the ID, reads the job from PostgreSQL and saves the result there. The client asks the API for the job status. So a slow AI request does not block the API (FR-01).
+
+Both processes read and write PostgreSQL and Cloud Storage directly. The API reads the grades of a student at login. The worker reads the portal for imports and weekly plans. Both send requests to EVREN: the API for questions, the worker for all other tasks.
+
+> **To write** — Burak, 80 words: where each part runs.
+> **Waits for:** the deployment design (WBS-9.1, issue #74) from Berkay: region, one origin for the web application and the API, Redis hosting and the number of trusted proxies.
 
 **Architectural decisions and constraints:**
 
-> **To write** — Burak, 400 words. Table: decision, alternatives, reason, requirements.
-> - one backend code base with two processes, not microservices
-> - contract-first REST API (NFR-26)
-> - PostgreSQL with pgvector, not a separate vector database
-> - Redis queue, with PostgreSQL as the source of truth
-> - own sessions with rotation, not an identity service
-> - AI requests only through the gateway (NFR-17, NFR-19). This section also gives the final monthly and daily token limit.
-> - Capacitor, not native applications (NFR-16)
->
-> Known limits: activation with only the portal ID (FR-02), the data terms of EVREN before real student data, and NFR-09 when a question uses the second model.
+The architecture is client-server with layers. The client has the pages. The API layer (`app/api`) has the endpoints. The service layer (`app/services`, `app/ai`) has the rules. The data layer (`app/db`) has the tables. A layer uses only the layers below it.
+
+| Decision | Alternative | Reason | Requirements |
+|---|---|---|---|
+| One backend code base with two processes | Microservices | A team of five can build and test one code base. The worker can still grow alone. | FR-01, NFR-18 |
+| REST API with a written contract first (OpenAPI) | Endpoints first, contract later | The web and the mobile application use one contract. Tests compare the code with it. | NFR-26 |
+| PostgreSQL with pgvector | A separate vector database | One transaction deletes a source and its vectors. There is one system less to run. | FR-17, NFR-06 |
+| Redis has only job IDs, PostgreSQL has the jobs | Jobs only in Redis | A Redis failure does not lose a job. The worker finds waiting jobs again. | FR-01, NFR-18 |
+| Own sessions: JWT for 15 minutes and a rotated refresh token | External identity service | Users activate an account with a portal ID, not with an e-mail. User data stays in Chiron. | FR-02 to FR-04, NFR-01 |
+| All prompts go through one gateway | Each service calls the provider | Fallback, token records and limits are in one place. | FR-35 to FR-37, NFR-17 |
+| Capacitor for the mobile applications | Native applications | The mobile applications use the pages of the web application. | FR-38, NFR-16 |
+
+**Token limits.** Each student can use 3,000,000 tokens in a calendar month and 400,000 tokens in a day. With 30 students, the daily limit gives at most 12 million tokens. This is 80% of the daily quota of EVREN. The rest is for development and the weekly plans.
+
+> **To confirm** — team. Burak set both values in `design/gateway.md` section 5.3. Delete this block after the team agrees.
+
+**Known limits:**
+
+- A person who knows a portal ID can activate that account first (FR-02). This is acceptable with mock data. A one-time code is necessary before real use.
+- An access token works until it expires, also after a logout. This is at most 15 minutes.
+- Both models run on EVREN. If EVREN stops, no AI function works, but the rest of Chiron works.
+- The second model is slow. A question that uses it can start after the 10 seconds of NFR-09.
 
 ### 2.2 Component (Package) Diagram
 
 ```mermaid
 flowchart TB
-    APP["CMP-11: Client Application"]
-    subgraph Backend["Backend"]
-        ENTRY["API entry point: app/api"]
-        AUTH["CMP-01: Auth and Access Service"]
-        ASG["CMP-02: Assignment and Account Service"]
-        POR["CMP-03: Portal Service"]
-        SRC["CMP-04: Source Service"]
-        QST["CMP-05: Question Service"]
-        SUM["CMP-06: Summary and Quiz Service"]
-        PLN["CMP-07: Study Planner Service"]
-        DSH["CMP-08: Dashboard Service"]
-        GTW["CMP-09: LLM Gateway"]
-        JOB["CMP-10: Job Queue and Worker"]
+    APP["CMP-11<br/>Client Application"]
+    ENT["API entry point<br/>app/api"]
+    subgraph People["Accounts and school data"]
+        AUTH["CMP-01<br/>Auth and Access"]
+        ASG["CMP-02<br/>Assignment and Account"]
+        POR["CMP-03<br/>Portal"]
+        DSH["CMP-08<br/>Dashboard"]
     end
-    DB[("PostgreSQL")]
-    RED[("Redis")]
-    FIL[("Cloud Storage")]
+    subgraph Study["Study functions"]
+        SRC["CMP-04<br/>Source"]
+        QST["CMP-05<br/>Question"]
+        SUM["CMP-06<br/>Summary and Quiz"]
+        PLN["CMP-07<br/>Study Planner"]
+    end
+    JOB["CMP-10<br/>Job Queue and Worker"]
+    GTW["CMP-09<br/>LLM Gateway"]
     EBA["School portal"]
-    AI["AI provider"]
-    APP -->|"REST"| ENTRY
-    ENTRY --> AUTH & ASG & POR & SRC & QST & SUM & PLN & DSH & JOB
-    JOB -->|"runs"| POR & SRC & SUM & PLN
+    AI["EVREN"]
+    APP -->|"REST"| ENT
+    ENT -->|"calls"| People
+    ENT -->|"calls"| Study
+    JOB -->|"runs jobs of"| Study
+    JOB -->|"runs imports"| POR
+    AUTH -->|"grades at login"| POR
     PLN -->|"grades"| POR
     QST & SUM & PLN -->|"prompts"| GTW
-    GTW -->|"LiteLLM"| AI
-    SRC & QST -->|"embeddings, reranker"| AI
+    GTW --> AI
+    SRC & QST -->|"embeddings"| AI
     POR --> EBA
-    AUTH & JOB --> RED
-    SRC & SUM --> FIL
-    AUTH & ASG & POR & SRC & QST & SUM & PLN & DSH & GTW & JOB --> DB
 ```
 
 **Component diagram notes:**
 
-> **To write** — Burak, 120 words. Why the coupling is low: the services do not call the API layer, only the gateway sends prompts, and only the Portal Service reads the portal.
+The API entry point checks each request and calls one service. CMP-01 gives the user, the role check and the course check to all endpoints. The worker (CMP-10) runs the same services as the API, without the API layer. Services that need a long task add a job with the queue of CMP-10.
+
+The coupling is low for three reasons. No service calls the API layer. Only the gateway (CMP-09) sends prompts to a language model. Only the Portal Service (CMP-03) knows the portal, so a change to a real portal changes one component.
+
+The diagram does not show the data stores. All backend components use PostgreSQL. CMP-01 and CMP-10 use Redis. CMP-04 and CMP-06 use Cloud Storage.
 
 #### Component and Service Responsibilities
 
-| Component ID | Component | Responsibility | Input | Output | Requirements | Status |
-|---|---|---|---|---|---|---|
-| CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built |
-| CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | PR #124 |
-| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed |
-| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Designed |
-| CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed |
-| CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25 | PR #121 |
-| CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | PR #119 |
-| CMP-08 | Dashboard Service | Success rates and token usage of assigned students | Filters, period | Tables for teachers and administrators | FR-32 to FR-34 | Planned |
-| CMP-09 | LLM Gateway | Model fallback, token records, limits | Prompt, student, purpose | Answer, token record | FR-35 to FR-37 | Built |
-| CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built |
-| CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | In progress |
+| Component ID | Component | Responsibility | Input | Output | Requirements | Status | Source |
+|---|---|---|---|---|---|---|---|
+| CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built | `design/sessions.md` |
+| CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Designed | `design/assignments.md`, code in PR #124 |
+| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md` |
+| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Designed | `design/rag.md` |
+| CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
+| CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | Note in PR #121 |
+| CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Designed | Note in PR #119 |
+| CMP-08 | Dashboard Service | Success rates and token usage of assigned students | Filters, period | Tables for teachers and administrators | FR-32 to FR-34 | Planned | Contract only |
+| CMP-09 | LLM Gateway | Model fallback, token records, limits | Prompt, student, purpose | Answer, token record | FR-35 to FR-37 | Built | `design/gateway.md` |
+| CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker` |
+| CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Designed | `design/frontend-foundation.md`, code in PR #122 |
 
 ---
 
@@ -153,19 +190,136 @@ flowchart TB
 
 ### 3.1 Class Diagrams
 
-> **Notation** — Burak writes 60 words. The backend uses Python modules with functions, not only classes. The diagrams show such a module as a class with the stereotype `<<module>>`. Show names, types, visibility (`+`, `-`) and multiplicities. Each diagram needs 60 words of text.
+The backend uses Python modules with functions, and classes only for data and for parts that we replace in tests. A diagram shows such a module as a class with the stereotype `<<module>>`. `+` is public and `-` is private. `T?` is a value that can be empty. The diagrams show the important attributes only. `design/database.md` has all tables.
 
 #### 3.1.1 CMP-01 — Auth and Access Service
 
-> **To write** — Burak. Class diagram and text.
-> Classes: `passwords`, `sessions`, `rate_limit` and `deps` as modules; `LoginRequest`, `ActivateRequest`, `TokenPair`, `User`, `RefreshToken`.
-> Source: Code in `main`.
+```mermaid
+classDiagram
+    class AuthApi {
+        <<module>>
+        +activate(body: ActivateRequest) TokenPair
+        +login(body: LoginRequest) TokenPair
+        +refresh(body: RefreshRequest?, cookie: str?) TokenPair
+        +logout(body: RefreshRequest?, cookie: str?) None
+    }
+    class Deps {
+        <<module>>
+        +get_current_user(credentials) User
+        +require_role(roles: str) User
+        +get_own_course(course_id: UUID, user: User) Course
+    }
+    class Passwords {
+        <<module>>
+        +is_weak(password: str, portal_id: str) bool
+        +hash_password(password: str) str
+        +verify_password(password: str, hash: str?) bool
+    }
+    class RateLimit {
+        <<module>>
+        +check_ip(ip: str) None
+        +count_attempt(portal_id: str) None
+        +reset(portal_id: str) None
+    }
+    class Sessions {
+        <<module>>
+        +create_access_token(user: User) str
+        +read_access_token(token: str) UUID?
+        +start(session, user: User) str
+        +rotate(session, token: str) UserAndToken?
+        +revoke_family(session, token: str) None
+    }
+    class User {
+        +id: UUID
+        +portal_id: str
+        +role: str
+        +class_id: UUID?
+        +subject_id: UUID?
+        +password_hash: str?
+        +activated_at: datetime?
+    }
+    class RefreshToken {
+        +id: UUID
+        +family_id: UUID
+        +token_hash: str
+        +expires_at: datetime
+        +revoked_at: datetime?
+    }
+    AuthApi ..> RateLimit
+    AuthApi ..> Passwords
+    AuthApi ..> Sessions
+    Deps ..> Sessions
+    Deps ..> User
+    Sessions ..> RefreshToken
+    User "1" --> "0..*" RefreshToken
+```
+
+`AuthApi` has the four public endpoints. `Passwords` makes Argon2id hashes and refuses common passwords. `RateLimit` counts attempts in Redis and raises `TooManyAttempts`. `Sessions` signs the access token and keeps only the SHA-256 hash of a refresh token. All tokens of one login have the same `family_id`, so a logout ends one device.
+
+`Deps` is the access check of all other endpoints. It reads the role from the database on every call, not from the token (NFR-03). Status: Built. Note: `design/sessions.md`.
 
 #### 3.1.2 CMP-02 — Assignment and Account Service
 
-> **To write** — Burak. Class diagram and text.
-> Classes: `assignments` and `deletion` as modules; `StudentTeacher`, `TeacherAdministrator`, `StudentAdministrator`, `StorageDeletion`.
-> Source: PR #124.
+```mermaid
+classDiagram
+    class AdminApi {
+        <<module>>
+        +get_assignments(admin: User) AssignmentTree
+        +set_student_teacher(student_id: UUID, body: TeacherBody) None
+        +set_teacher_administrator(teacher_id: UUID, body: AdministratorBody) None
+        +set_student_administrator(student_id: UUID, body: AdministratorBody) None
+        +delete_user(user_id: UUID) None
+    }
+    class Assignments {
+        <<module>>
+        +has_student(admin: User, student_id: UUID) bool
+        +has_teacher(admin: User, teacher_id: UUID) bool
+        +get_tree(admin: User) dict
+        +set_teacher(student_id: UUID, teacher_id: UUID) bool
+        +move_teacher(admin: User, teacher_id: UUID, target_id: UUID) bool
+        +move_student(admin: User, student_id: UUID, target_id: UUID) bool
+    }
+    class Deletion {
+        <<module>>
+        +record_files(storage_keys: str[]) None
+        +delete_user(user_id: UUID) None
+    }
+    class User {
+        +id: UUID
+        +role: str
+    }
+    class StudentTeacher {
+        +student_id: UUID
+        +course_id: UUID
+        +teacher_id: UUID
+    }
+    class StudentAdministrator {
+        +student_id: UUID
+        +administrator_id: UUID
+    }
+    class TeacherAdministrator {
+        +teacher_id: UUID
+        +administrator_id: UUID
+    }
+    class StorageDeletion {
+        +storage_key: str
+        +created_at: datetime
+    }
+    AdminApi ..> Assignments
+    AdminApi ..> Deletion
+    Assignments ..> StudentTeacher
+    Assignments ..> StudentAdministrator
+    Assignments ..> TeacherAdministrator
+    Deletion ..> StorageDeletion
+    Deletion ..> User
+    User "1" --> "0..*" StudentTeacher : student
+    User "1" --> "0..1" StudentAdministrator : student
+    User "1" --> "0..1" TeacherAdministrator : teacher
+```
+
+The three assignment tables are independent. So a teacher can move to another administrator, and the students stay (UC-02 A3). `has_student` and `has_teacher` check the group and lock the row until the end of the change.
+
+`Deletion` deletes a user in one transaction. The database deletes all rows of the user. The keys of the files go to `StorageDeletion`, because the database cannot delete files in Cloud Storage. A job of CMP-04 deletes them later. Status: Designed, the code is in review (PR #124). Note: `design/assignments.md`.
 
 #### 3.1.3 CMP-03 — Portal Service
 
@@ -205,9 +359,74 @@ flowchart TB
 
 #### 3.1.9 CMP-09 — LLM Gateway
 
-> **To write** — Burak. Class diagram and text.
-> Classes: `Gateway`, `ProviderClient` (interface), `RouterClient`, `UsageStore` (interface), `SqlUsageStore`, `GatewaySettings`, `ModelConfig`, the error classes.
-> Source: Code in `main`.
+```mermaid
+classDiagram
+    class Gateway {
+        +settings: GatewaySettings
+        -client: ProviderClient
+        -store: UsageStore
+        +stream(student_id: UUID, purpose: str, messages: dict[], deadline: datetime) AsyncIterator
+        +complete(student_id: UUID, purpose: str, messages: dict[], deadline: datetime, job_id: UUID?) Answer
+        -check_limits(student_id: UUID) None
+        -run_chain(purpose: str, budget, attempt) ModelAndResult
+        -record(student_id: UUID, purpose: str, model: ModelConfig) None
+    }
+    class ProviderClient {
+        <<interface>>
+        +complete(model: ModelConfig, messages: dict[], timeout: float) Completion
+        +stream(model: ModelConfig, messages: dict[], timeout: float) AsyncIterator
+    }
+    class RouterClient {
+        +complete(model: ModelConfig, messages: dict[], timeout: float) Completion
+        +stream(model: ModelConfig, messages: dict[], timeout: float) AsyncIterator
+    }
+    class UsageStore {
+        <<interface>>
+        +student_tokens_since(student_id: UUID, since: datetime) int
+        +provider_tokens_since(provider: str, since: datetime) int
+        +record(row: UsageRecord) None
+    }
+    class SqlUsageStore {
+        +student_tokens_since(student_id: UUID, since: datetime) int
+        +provider_tokens_since(provider: str, since: datetime) int
+        +record(row: UsageRecord) None
+    }
+    class GatewaySettings {
+        +models: ModelConfig[]
+        +monthly_token_limit: int
+        +daily_token_limit: int
+        +evren_daily_quota: int
+    }
+    class ModelConfig {
+        +role: str
+        +provider: str
+        +model: str
+        +family: str
+        +tier: str
+    }
+    class GatewayError {
+        +code: str
+    }
+    class AiUnavailable
+    class TokenLimitReached {
+        +resets_at: datetime
+    }
+    class ProviderBadRequest
+    Gateway --> ProviderClient
+    Gateway --> UsageStore
+    Gateway --> GatewaySettings
+    GatewaySettings "1" *-- "1..*" ModelConfig
+    ProviderClient <|.. RouterClient
+    UsageStore <|.. SqlUsageStore
+    GatewayError <|-- AiUnavailable
+    GatewayError <|-- TokenLimitReached
+    GatewayError <|-- ProviderBadRequest
+    Gateway ..> GatewayError : raises
+```
+
+`stream` answers a question in parts. `complete` gives the full text for a job. Both use the same steps: check the limits, try the models in order, record the tokens. `ModelConfig` comes from `gateway.toml`, so a change of a model needs no code change.
+
+`ProviderClient` and `UsageStore` are interfaces. `RouterClient` uses LiteLLM, and `SqlUsageStore` uses PostgreSQL. The tests give the gateway other classes, so they send no real request. Status: Built. Note: `design/gateway.md`.
 
 #### 3.1.10 CMP-10 — Job Queue and Worker
 
@@ -243,6 +462,8 @@ flowchart TB
 | UC-12 | Create the weekly study plans | FR-11, FR-27 to FR-30 | CMP-03, CMP-07, CMP-09, CMP-10 | Section 3.2.13 |
 | UC-13 | Use Chiron on the phone | FR-38 to FR-41 | CMP-01, CMP-04, CMP-06, CMP-11 | Section 3.2.14 |
 
+FR-26 (flashcards) is a "Could" requirement and an optional flow of UC-07. It is not in v1.0, because the "Must" functions are not finished. The API contract does not have it. If the team builds it later, it belongs to CMP-06.
+
 #### 3.2.2 UC-01 — Activate account and log in
 
 | Field | Description |
@@ -258,15 +479,96 @@ flowchart TB
 
 **Sequence diagram:**
 
-> **To write** — Burak. Activation, login, refresh and logout. Branches: wrong ID or password, weak password, too many attempts, portal not available (UC-01 E3). Sources: `design/sessions.md`, `backend/app/api/auth.py`.
+Activation and login:
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant C as Client (CMP-11)
+    participant A as AuthApi
+    participant R as RateLimit
+    participant P as Passwords
+    participant S as Sessions
+    participant D as PostgreSQL
+    U->>C: Portal ID and password
+    C->>A: POST /auth/activate or /auth/login
+    A->>R: check_ip, count_attempt
+    alt Too many attempts
+        R-->>A: TooManyAttempts
+        A-->>C: 429 with Retry-After
+    else First use (activate)
+        A->>P: is_weak, hash_password
+        A->>D: Set the password if the account has none
+        alt Unknown ID or active account
+            A-->>C: 400 activation_failed
+        else Account is now active
+            A->>S: start(user)
+            S->>D: Save the token hash
+            A-->>C: Access token and refresh token
+        end
+    else Returning user (login)
+        A->>D: Find the user
+        A->>P: verify_password
+        alt Wrong ID or wrong password
+            A-->>C: 401 login_failed
+        else Correct
+            A->>S: start(user)
+            S->>D: Save the token hash
+            A-->>C: Access token and refresh token
+        end
+    end
+    C->>A: GET /me
+    A-->>C: User with role
+    C-->>U: Start page of the role
+```
+
+Refresh and logout:
+
+```mermaid
+sequenceDiagram
+    participant C as Client (CMP-11)
+    participant A as AuthApi
+    participant S as Sessions
+    participant D as PostgreSQL
+    C->>A: POST /auth/refresh
+    A->>S: rotate(token)
+    S->>D: Lock the user, read the token
+    alt Token is valid
+        S->>D: Revoke it, add a new token to the family
+        A-->>C: New access token and refresh token
+    else Used less than 10 seconds ago, session active
+        S->>D: Add a new token to the family
+        A-->>C: New access token and refresh token
+    else Used before that, session active
+        S->>D: Revoke all tokens of the user
+        A-->>C: 401 unauthorized
+    else Unknown, expired or ended session
+        A-->>C: 401 unauthorized
+    end
+    C->>A: POST /auth/logout
+    A->>S: revoke_family(token)
+    S->>D: Revoke all tokens of this device
+    A-->>C: 204
+```
 
 **Main success flow:**
 
-> **To write** — Burak.
+1. The client sends the portal ID and the password. A new user uses the activation page, and a returning user uses the login page.
+2. `RateLimit` counts the attempt before the password check.
+3. For an activation, one SQL statement sets the password only if the account has none. For a login, `Passwords` checks the Argon2id hash.
+4. `Sessions` starts a token family. The web application gets the refresh token in an `HttpOnly` cookie. The mobile applications get it in the body.
+5. The client reads `/me` and opens the start page of the role.
+
+After a student logs in, the Portal Service (CMP-03) reads the latest grades. This step is designed, not built.
 
 **Alternative / exception flows:**
 
-> **To write** — Burak.
+- **A1, returning user:** the login branch of the diagram.
+- **A2, logout:** the API revokes the token family of this device. Other devices stay logged in.
+- **E1 and E2, unknown ID or wrong password:** the same `401` answer and about the same time (FR-05).
+- **E3, portal not available:** the login continues with the stored grades.
+- **Too many attempts:** after 5 failed attempts, the portal ID is locked for 15 minutes. An IP address has 20 attempts in a minute. If Redis does not answer, the login continues without a limit.
+- **Reuse of a refresh token:** someone can have a copy, so the API ends all sessions of the user. The 10 seconds are for two browser tabs that refresh at the same time.
 
 #### 3.2.3 UC-02 — Manage assignments and accounts
 
@@ -283,15 +585,59 @@ flowchart TB
 
 **Sequence diagram:**
 
-> **To write** — Burak. Read the tree, move a student, delete an account, start an import. Branches: teacher outside the group (`409`), person outside the group (`404`). Source: `design/assignments.md` (PR #124).
+```mermaid
+sequenceDiagram
+    actor U as Administrator
+    participant C as Client (CMP-11)
+    participant A as AdminApi
+    participant G as Assignments
+    participant X as Deletion
+    participant D as PostgreSQL
+    U->>C: Open the assignments page
+    C->>A: GET /admin/assignments
+    A->>G: get_tree(admin)
+    G->>D: Read the group of the administrator
+    A-->>C: Teachers, students, students without a teacher
+    U->>C: Move a student to another teacher
+    C->>A: PUT /admin/students/{id}/teacher
+    A->>G: has_student, has_teacher
+    alt Student is not in the group
+        A-->>C: 404 not_found
+    else Teacher is not in the group
+        A-->>C: 409 teacher_not_in_group
+    else Both are in the group
+        A->>G: set_teacher
+        G->>D: Change all courses of the subject
+        A-->>C: 204
+    end
+    U->>C: Delete an account and confirm
+    C->>A: DELETE /admin/users/{id}
+    alt Administrator account
+        A-->>C: 403 forbidden
+    else Person is not in the group
+        A-->>C: 404 not_found
+    else Student or teacher of the group
+        A->>X: delete_user
+        X->>D: Lock the jobs, the user and the files
+        X->>D: Save the file keys, delete the user
+        A-->>C: 204
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Burak.
+1. The client asks for the assignments. `get_tree` returns only the group of the administrator. It also returns the students who have no teacher of the group in a subject.
+2. The administrator moves a student. The API checks that the student and the teacher are in the group. The check locks both assignments until the end of the change.
+3. `set_teacher` gives the new teacher all courses of the subject. The old teacher does not see the student any more.
+4. The client reads the assignments again and shows the change.
 
 **Alternative / exception flows:**
 
-> **To write** — Burak.
+- **A1, delete an account:** one transaction saves the keys of the files and deletes the user. The database deletes all rows of the user, also the sessions. If the user is a teacher, the students stay and have no teacher in that subject.
+- **A2, import new accounts:** `POST /admin/imports` adds a job for the Portal Service (CMP-03). Existing assignments do not change. This flow is designed, not built.
+- **A3, move a teacher or a student to another administrator:** one statement checks the group and changes one row. The other assignments stay.
+- **E1, teacher outside the group:** `409 teacher_not_in_group`. Nothing changes.
+- **Person outside the group:** `404`, the same answer as for an unknown ID. So the API does not tell which IDs exist.
 
 #### 3.2.4 UC-03 — Browse courses and topics
 
@@ -508,15 +854,59 @@ flowchart TB
 
 **Sequence diagram:**
 
-> **To write** — Burak. Limit check, primary model, secondary model, token record. Branches: limit reached, all models fail. Source: `design/gateway.md` sections 4 and 5.
+```mermaid
+sequenceDiagram
+    participant V as Service (CMP-05, 06 or 07)
+    participant G as Gateway
+    participant T as UsageStore
+    participant P as ProviderClient
+    participant E as EVREN
+    V->>G: stream or complete (student, purpose, messages, deadline)
+    G->>T: student_tokens_since (month, day)
+    alt Limit reached
+        G-->>V: TokenLimitReached (resets_at)
+    else Under both limits
+        G->>T: provider_tokens_since (day)
+        loop Primary model, then secondary model
+            G->>P: Request with a time limit
+            P->>E: Prompt
+            alt Answer
+                E-->>P: Text and token counts
+                P-->>G: Answer
+                Note over G: Stop the loop
+            else 429, 5xx or connection error
+                P-->>G: Error
+                Note over G: Wait 1 second, try one more time, then next model
+            else Time limit or wrong key
+                P-->>G: Error
+                Note over G: Next model at once
+            end
+        end
+        alt One model answered
+            G->>T: record (student, purpose, model, tokens)
+            G-->>V: Answer
+        else No model answered
+            G-->>V: AiUnavailable
+        end
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Burak.
+1. A service calls the gateway with the student, the purpose, the messages and a deadline.
+2. The gateway adds the tokens of the student in this month and on this day. Both sums must be under their limit.
+3. The gateway sends the request to the primary model through `ProviderClient`.
+4. The model answers. The gateway records the real token counts for the student (FR-35).
+5. The service gets the answer. For a question, the service gets it in parts, and the gateway records the tokens at the end of the stream.
 
 **Alternative / exception flows:**
 
-> **To write** — Burak.
+- **A1, a model fails:** the secondary model gets the request. A model has 8 seconds to start the answer to a question. If no model starts in 30 seconds, the gateway stops. A job request has 45 seconds, or the time until the deadline if this is shorter.
+- **E1, limit reached:** the gateway sends no request. The client shows when the limit resets (FR-37).
+- **E2, all models fail:** the service gets `AiUnavailable`. A question shows an error. A summary or quiz job becomes `failed`, and the student can try again (FR-25). The planner uses default steps.
+- **Bad request (`400`):** the gateway does not try the other model, because the prompt itself is the problem.
+- **The stream stops in the middle:** the gateway does not change the model, because the student already sees the first answer. It records the tokens up to this point.
+- **Daily quota of EVREN used up:** the gateway sends no more requests to EVREN until the quota resets.
 
 #### 3.2.13 UC-12 — Create the weekly study plans
 
@@ -595,24 +985,64 @@ flowchart LR
 
 **Diagram notes:**
 
-> **To write** — Burak, 100 words.
+Chiron is one process. The three users send their work and get their results. The school portal sends accounts, assignments, curriculum and grades. Chiron sends no data to the portal.
+
+The AI provider gets prompts and texts to embed. It sends back text, vectors and token counts. This is the only place where the content of a student leaves Chiron. Chiron adds no name, portal ID or user ID to these requests. But an uploaded file can have personal data in it. The texts to embed and the vectors are new in this version.
+
+The worker, the databases and the files are inside the system boundary.
 
 #### 3.3.2 Level 1 — Main System Processes
+
+The Level 1 diagram has two parts, so that it is easy to read. The processes and the data stores have the same numbers in both parts. An arrow with two heads has the flows of both directions. The table gives the input and the output of each process.
+
+Part A — accounts, school data, sources and reports:
+
+```mermaid
+flowchart TB
+    Adm[Administrator]
+    Tea[Teacher]
+    Stu[Student]
+    Portal[School portal]
+    AI[AI provider]
+    P1("1 Manage accounts and access")
+    P2("2 Import portal data")
+    P3("3 Manage courses and sources")
+    P7("7 Report results and usage")
+    D1[("D1 Users and assignments")]
+    D2[("D2 Curriculum and grades")]
+    D3[("D3 Sources and passages")]
+    D7[("D7 Token usage")]
+    D8[("D8 Files")]
+    Stu & Tea & Adm <-- "login, session" --> P1
+    Adm -- "assignment changes, deletions" --> P1
+    P1 <-- "accounts, assignments" --> D1
+    P1 -- "files to delete" --> D8
+    P1 -- "student login" --> P2
+    Adm <-- "import request, import status" --> P2
+    Portal -- "accounts, assignments, curriculum, grades" --> P2
+    P2 -- "accounts, assignments" --> D1
+    P2 -- "curriculum, grades" --> D2
+    Stu <-- "files, courses, source status" --> P3
+    D2 -- curriculum --> P3
+    P3 <-- "sources, passages" --> D3
+    P3 <-- "source files" --> D8
+    P3 <-- "texts to embed, vectors" --> AI
+    D1 -- assignments --> P7
+    D2 -- grades --> P7
+    D7 -- usage --> P7
+    Tea & Adm <-- "period, filters, success rates, usage" --> P7
+```
+
+Part B — functions that use the AI provider:
 
 ```mermaid
 flowchart TB
     Stu[Student]
-    Tea[Teacher]
-    Adm[Administrator]
     Portal[School portal]
-    AI[AI providers]
-    P1("1 Manage accounts and access")
-    P2("2 Import portal data")
-    P3("3 Manage courses and sources")
+    AI[AI provider]
     P4("4 Answer questions")
     P5("5 Generate summaries and quizzes")
     P6("6 Plan study weeks")
-    P7("7 Report results and usage")
     D1[("D1 Users and assignments")]
     D2[("D2 Curriculum and grades")]
     D3[("D3 Sources and passages")]
@@ -621,45 +1051,20 @@ flowchart TB
     D6[("D6 Study plans")]
     D7[("D7 Token usage")]
     D8[("D8 Files")]
-    Stu & Tea & Adm <-- "login, session" --> P1
-    Adm -- "assignment changes, deletions" --> P1
-    P1 <-- "accounts, assignments" --> D1
-    P1 -- "student login" --> P2
-    Adm -- "import request" --> P2
-    P2 -- "import status" --> Adm
-    Portal -- "accounts, assignments, curriculum, grades" --> P2
-    P2 -- "accounts, assignments" --> D1
-    P2 -- "curriculum, grades" --> D2
-    Stu -- files --> P3
-    P3 -- "courses, source status" --> Stu
-    D2 -- curriculum --> P3
-    P3 <-- "sources, passages" --> D3
-    Stu -- questions --> P4
-    P4 -- answers --> Stu
+    Stu <-- "questions, answers" --> P4
+    Stu <-- "requests, quiz answers, PDFs, quiz results" --> P5
+    P6 -- plan --> Stu
+    Portal -- grades --> P6
     D3 -- passages --> P4 & P5
     P4 <-- "questions, answers" --> D4
-    Stu -- "requests, quiz answers" --> P5
-    P5 -- "PDFs, quiz results" --> Stu
     P5 <-- "summaries, quizzes" --> D5
-    Portal -- grades --> P6
-    P6 <-- grades --> D2
-    P6 <-- plans --> D6
-    P6 -- plan --> Stu
-    P4 & P5 & P6 -- prompts --> AI
-    AI -- "text, token counts" --> P4 & P5 & P6
-    P3 & P4 -- "texts to embed" --> AI
-    AI -- vectors --> P3 & P4
-    P3 <-- "source files" --> D8
     P5 <-- "summary PDFs" --> D8
-    P1 -- "files to delete" --> D8
+    P6 <-- grades --> D2
     D1 -- classes --> P6
+    P6 <-- plans --> D6
+    P4 & P5 & P6 <-- "prompts, text, token counts" --> AI
+    P4 <-- "texts to embed, vectors" --> AI
     P4 & P5 & P6 <-- tokens --> D7
-    Tea -- period --> P7
-    Adm -- filters --> P7
-    D1 -- assignments --> P7
-    D2 -- grades --> P7
-    D7 -- usage --> P7
-    P7 -- "success rates, usage" --> Tea & Adm
 ```
 
 | Process ID | Process name | Input data flows | Output data flows | Related data store(s) | Related FR / UC ID(s) |
@@ -674,7 +1079,13 @@ flowchart TB
 
 **Diagram notes:**
 
-> **To write** — Burak, 150 words. Show that the flows balance with Level 0.
+Processes 1 to 3 keep the data that the other processes need. Process 1 has the accounts and the assignments. Process 2 reads the portal. Process 3 changes a file into passages with vectors.
+
+Processes 4 to 6 use the AI provider. Each one reads the token usage in D7 before a request and adds the new tokens after it. Process 4 also embeds the question, so that it can find the passages. Process 7 only reads data.
+
+D8 is Cloud Storage. Process 1 writes to it only the order to delete the files of a deleted account. The components do this with the table `storage_deletions`.
+
+The flows balance with Level 0. The portal sends data to processes 2 and 6. The AI provider exchanges data with processes 3 to 6. Each user flow of Level 0 goes to one process of Level 1.
 
 #### 3.3.3 Level 2 — Plan Study Weeks
 
@@ -737,5 +1148,6 @@ flowchart TB
 | Diagram / process affected | Change from Requirements Analysis | Reason for change | Related requirement or design component |
 |---|---|---|---|
 | Level 0; Level 1, processes 3 and 4 | Added: texts to embed go to the AI provider, and vectors come back | The embedding model runs on EVREN, not in Chiron | FR-16, FR-18 / CMP-04, CMP-05 |
+| Level 1 | The diagram has two parts. The numbers stay the same. | One diagram was too large to read | All components |
 | Level 1, data store D8 | Added: files, with flows to processes 1, 3 and 5 | Files are in Cloud Storage, not in the database. An account deletion also deletes the files. | FR-09, FR-13, FR-17, FR-21 / CMP-02, CMP-04, CMP-06 |
 | Level 1, process 6; Level 2, subprocess 6.2 | Added: classes from D1 | The class average needs the class of each student | FR-27, FR-28 / CMP-07 |
