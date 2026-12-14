@@ -15,6 +15,7 @@ The models are in `backend/app/db/models.py`. The migrations are in `backend/ale
 - `0003_source_limit_32_mb.py` changes the size limit of a source to 32,000,000 bytes (team decision, 06.12.2026).
 - `0004_refresh_token_family.py` adds `refresh_tokens.family_id` for the [sessions](sessions.md) (WBS-2.3).
 - `0005_storage_deletions.py` adds the table `storage_deletions` for the [account deletion](assignments.md) (WBS-2.3).
+- `0006_teacher_has_subject.py` adds the rule that each teacher has a subject (WBS-2.3).
 
 Sources: Requirements Specification v1.0, Project Plan v1.1 (WBS-1.2), the [architecture note](architecture.md), the [API contract](../../contracts/openapi.yaml), the [portal data design](portal-data.md) and the [processing and retrieval design](rag.md) (sections 4, 5, 7.2 and 11).
 
@@ -77,7 +78,7 @@ erDiagram
 |---|---|---|
 | `subjects` | Subjects, for example Kimya | Unique name |
 | `classes` | Classes, for example 10-A | Unique `portal_class_id` |
-| `users` | All accounts of all roles | Unique `portal_id`. `password_hash` is set only with `activated_at`. Only teachers have `subject_id`. Only students have `class_id`. |
+| `users` | All accounts of all roles | Unique `portal_id`. `password_hash` is set only with `activated_at`. Each teacher has a `subject_id`, and only teachers have it. Only students have `class_id`. |
 | `courses`, `units`, `topics` | Curriculum | Unique portal IDs. Unique `position` in the parent. |
 | `teaching_assignments` | The teacher of a course in a class. A student takes the courses of the class. | Key: course and class |
 | `student_teachers` | The teacher of a student in a course. Administrators change it (FR-08). | Key: student and course. One teacher for each course. |

@@ -47,13 +47,17 @@ The database deletes the rows of the user, but not the files in Cloud Storage.
 
 Steps of `deleteUser`:
 
-1. Lock the assignment of the user, then the user row and the jobs of the user. A new upload of this user then waits, and fails after the deletion.
+1. Lock the assignment of the user, the jobs of the user in the order of their IDs, and then the user row. A new upload of this user then waits, and fails after the deletion.
 2. Write the keys of the sources and of the summary PDFs to `storage_deletions`.
 3. Delete the user. The database deletes all other rows (database design, section 3).
 
 Migration `0005` adds the table. It has only the key and the time.
 
 ### 3.1 Rules for other activities
+
+**Order of the locks.** Each transaction that locks more than one of these rows uses this order: jobs (by ID), user, sources, summaries. Otherwise two transactions can wait for each other, and PostgreSQL stops one of them.
+
+**Portal import (WBS-3.3).** Each teacher needs a subject (migration `0006`). `users.json` does not have it. The import takes it from the courses in `teaching`.
 
 **Cleanup job (WBS-4.3).** The job deletes each file of the table from Cloud Storage and then deletes the row.
 

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.db.models import User
 from app.main import app
 from app.services.auth.sessions import create_access_token
+from app.worker import queue, runner
 
 
 def uid(number: int) -> str:
@@ -388,6 +389,58 @@ def test_deletion_and_a_failing_job_do_not_block_each_other(client, db, app_data
         f"UPDATE sources SET status = 'failed' WHERE student_id = '{ELIF}'",
     ):
         assert delete_user(client, ELIF).status_code == 204
+
+
+def test_deletion_and_the_token_record_of_a_job_do_not_block_each_other(
+    client, db, app_database
+) -> None:
+    """The insert locks the job first and then the user (the order of its foreign keys)."""
+    add_files(db)
+    with open_transaction(
+        app_database,
+        f"SELECT 1 FROM jobs WHERE id = '{JOB}' FOR KEY SHARE",
+        "INSERT INTO token_usage (student_id, job_id, purpose, provider, model, prompt_tokens, "
+        f"completion_tokens) VALUES ('{ELIF}', '{JOB}', 'summary', 'p', 'm', 1, 1)",
+    ):
+        assert delete_user(client, ELIF).status_code == 204
+
+
+def test_deletion_locks_the_jobs_in_the_order_of_the_ids(client, db, app_database) -> None:
+    """The sweeper uses the same order, so the two cannot wait for each other."""
+    low, high = uid(60), uid(61)
+    # The high ID is first in the table. Without ORDER BY, the deletion locks it first.
+    for job in (high, low):
+        db(
+            "INSERT INTO jobs (id, user_id, type, status) "
+            f"VALUES ('{job}', '{ELIF}', 'quiz', 'running')"
+        )
+    with open_transaction(
+        app_database,
+        f"SELECT 1 FROM jobs WHERE id = '{low}' FOR UPDATE",
+        f"SELECT 1 FROM jobs WHERE id = '{high}' FOR UPDATE",
+    ):
+        assert delete_user(client, ELIF).status_code == 204
+
+
+def test_the_sweeper_locks_the_jobs_in_the_order_of_the_ids(db, redis_url, app_database) -> None:
+    low, high = uid(60), uid(61)
+    for job in (high, low):
+        db(
+            "INSERT INTO jobs (id, user_id, type, status, started_at) "
+            f"VALUES ('{job}', '{ELIF}', 'quiz', 'running', now() - interval '1 hour')"
+        )
+
+    async def sweep() -> None:
+        async with queue.connect() as redis:
+            await runner.sweep(redis)
+
+    with open_transaction(
+        app_database,
+        f"SELECT 1 FROM jobs WHERE id = '{low}' FOR UPDATE",
+        f"SELECT 1 FROM jobs WHERE id = '{high}' FOR UPDATE",
+    ):
+        asyncio.run(sweep())
+    assert count(db, "jobs", "status = 'failed'") == 2
 
 
 def test_a_student_cannot_move_during_the_deletion(client, db, app_database) -> None:

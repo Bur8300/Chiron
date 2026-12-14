@@ -156,30 +156,39 @@ async def sweep(redis: Redis, *, time_limit: timedelta = TIME_LIMIT) -> None:
     # so the code is `internal_error`, not `timeout`.
     lost = JobError("internal_error", MESSAGES["internal_error"])
     async with session_factory()() as session:
-        stopped = await session.scalars(
-            update(Job)
-            .where(
-                Job.status == "running",
-                or_(
-                    and_(
-                        Job.type.in_(TIME_LIMITED),
-                        Job.started_at < func.now() - (time_limit + SWEEP_GRACE),
+        # Lock the jobs in the order of the IDs, like the account deletion (deletion.py).
+        # Otherwise the two can wait for each other.
+        stopped = list(
+            await session.scalars(
+                select(Job.id)
+                .where(
+                    Job.status == "running",
+                    or_(
+                        and_(
+                            Job.type.in_(TIME_LIMITED),
+                            Job.started_at < func.now() - (time_limit + SWEEP_GRACE),
+                        ),
+                        and_(
+                            Job.type.not_in(TIME_LIMITED),
+                            Job.started_at < func.now() - LOST_WORKER_LIMIT,
+                        ),
                     ),
-                    and_(
-                        Job.type.not_in(TIME_LIMITED),
-                        Job.started_at < func.now() - LOST_WORKER_LIMIT,
-                    ),
-                ),
+                )
+                .order_by(Job.id)
+                .with_for_update()
             )
+        )
+        await session.execute(
+            update(Job)
+            .where(Job.id.in_(stopped))
             .values(
                 status="failed",
                 error_code=lost.code,
                 error_message=lost.message,
                 finished_at=func.now(),
             )
-            .returning(Job.id)
         )
-        await session.execute(_fail_sources(list(stopped), lost))
+        await session.execute(_fail_sources(stopped, lost))
         waiting = await session.scalars(
             select(Job.id).where(
                 Job.status == "waiting", Job.updated_at < func.now() - REQUEUE_AFTER

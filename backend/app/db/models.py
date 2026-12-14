@@ -96,6 +96,7 @@ class User(Base):
             "(password_hash IS NULL) = (activated_at IS NULL)", name="password_with_activation"
         ),
         CheckConstraint("role = 'teacher' OR subject_id IS NULL", name="subject_only_for_teacher"),
+        CheckConstraint("role <> 'teacher' OR subject_id IS NOT NULL", name="teacher_has_subject"),
         CheckConstraint("role = 'student' OR class_id IS NULL", name="class_only_for_student"),
     )
 
