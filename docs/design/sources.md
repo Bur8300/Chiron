@@ -174,7 +174,7 @@ The steps of `rag.md` sections 3.1 and 5, with the values of section 3 of this n
 
 1. Open the file with pypdf. An error gives `unreadable_file`. A file that needs a password gives `encrypted_file`. A file with only an owner password opens normally.
 2. Read each page. If a page fails, skip it and write its number to the job log.
-3. Clean the text: NFC, remove U+0307 after "İ", remove soft hyphens, join a word that a line end split, collapse spaces.
+3. Clean the text: NFC, remove U+0307 after "İ", remove soft hyphens, remove control characters (PostgreSQL does not accept NUL in a text), join a word that a line end split, collapse spaces.
 4. If every page has fewer than 50 characters, the job fails with `no_readable_text`.
 5. Split each page into paragraphs (section 3).
 6. Split a paragraph longer than 512 tokens at a sentence end. A sentence longer than 512 tokens is split at a space.
@@ -184,12 +184,12 @@ The steps of `rag.md` sections 3.1 and 5, with the values of section 3 of this n
 
 ### 6.3 Embedding
 
-- `POST {EVREN_BASE_URL}/v1/embeddings` with `model: qwen3-embedding-8b`, `dimensions: 1024` and up to 32 passages in `input`. The client is `httpx`. The call does not go through the LLM gateway (`rag.md` section 6).
+- `POST {EVREN_BASE_URL}/embeddings` with `model: qwen3-embedding-8b`, `dimensions: 1024` and up to 32 passages in `input`. The client is `httpx`. The call does not go through the LLM gateway (`rag.md` section 6).
 - `EVREN_API_KEY` comes from the environment (`.env` in development, GCP Secret Manager in production, NFR-02).
 - One semaphore in the worker process allows 4 requests at the same time, for all jobs.
 - Each response must have one vector for each passage, with 1024 values. Another answer is a failure.
 - A failed request (`429`, `5xx`, time-out, wrong answer) gets up to 2 more attempts, if the deadline allows. After a `429`, wait the `Retry-After` time if it is before the deadline. Then the job fails with `ai_unavailable`. A `400` or `401` gets no new attempt.
-- The settings are environment variables with these defaults: `EVREN_BASE_URL` (`https://evren-llmapi.ssyz.org.tr`), `EMBEDDING_BATCH_SIZE` (32), `EMBEDDING_CONCURRENCY` (4).
+- The settings are environment variables with these defaults: `EVREN_BASE_URL` (`https://evren-llmapi.ssyz.org.tr/v1`, the same as `api_base` in `gateway.toml`), `EMBEDDING_BATCH_SIZE` (32), `EMBEDDING_CONCURRENCY` (4).
 
 ### 6.4 Result
 
