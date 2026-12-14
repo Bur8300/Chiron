@@ -45,6 +45,21 @@ def test_contents_page_with_offset_of_printed_numbers():
     ]
 
 
+def test_titles_lose_their_dot_leaders():
+    # Real MEB books: leaders that pypdf reads as dots with a space or as unknown glyphs.
+    contents = (
+        "İçindekiler\nKitabın Tanıtımı . . . . . . . . 9\n"
+        "Ölçme ve Değerlendirme ���� 30\nKuvvet (Giriş) ..... 40"
+    )
+    parsed = parse_pdf(book(60), None)
+    parsed.pages[1] = (2, contents)  # The test PDF font cannot write U+FFFD.
+    assert [entry.title for entry in find_toc(parsed)] == [
+        "Kitabın Tanıtımı",
+        "Ölçme ve Değerlendirme",
+        "Kuvvet (Giriş)",
+    ]
+
+
 def test_contents_page_after_page_20_is_not_used():
     contents = "İçindekiler\n1. Ünite Kuvvet ..... 25"
     assert toc_of(book(60, {21: contents, 25: "1. ÜNİTE KUVVET"})) == []

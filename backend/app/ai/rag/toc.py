@@ -24,6 +24,8 @@ MAX_CONTENTS_PAGES = 5
 
 _KEYWORDS = ("içindekiler", "contents")
 _LINE = re.compile(r"^(?P<title>.*?\S)[\s.…·_-]+(?P<page>\d{1,4})$")
+# Dot leaders at the end of a title, also glyphs that pypdf cannot read (U+FFFD, private use).
+_LEADER = re.compile(r"[^\w)\]?!]+$")
 _NUMBERING = re.compile(r"^(?P<numbers>\d+(?:\.\d+)*)\.?\s+")
 
 log = logging.getLogger(__name__)
@@ -83,7 +85,7 @@ def _printed_entries(lines: list[str]) -> list[tuple[int, str, int]]:
     entries = []
     for line in lines:
         match = _LINE.match(line)
-        title = match["title"].strip()
+        title = _LEADER.sub("", match["title"]).strip()
         if not any(char.isalpha() for char in title):
             continue
         numbering = _NUMBERING.match(title)
