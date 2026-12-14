@@ -21,7 +21,7 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | Passwords have 8 to 128 characters. No other character rules. The API refuses a common password and a password that is the same as the portal ID. | 2 | Burak, 21.11.2026 |
 | The web application keeps the access token in memory and the refresh token in an `HttpOnly` cookie. The mobile applications keep the refresh token in secure storage. | 3 | Burak, 21.11.2026 |
 | A refresh token is valid for 30 days. Each refresh gives a new token (rotation). | 3 | Burak, 21.11.2026 |
-| If a revoked refresh token is used again, the API revokes all refresh tokens of the user (reuse detection). | 3 | Burak, 21.11.2026 (proposal by Metin) |
+| If a revoked refresh token of an active session is used again after 10 seconds, the API revokes all refresh tokens of the user (reuse detection). | 3 | Burak, 21.11.2026 (proposal by Metin), changed 14.12.2026 |
 | Login and activate have a rate limit for each portal ID and for each IP address. | 4 | Burak, 21.11.2026 (proposal by Metin) |
 | CORS allows only a fixed list of origins. | 5 | Burak, 21.11.2026 |
 | An account deletion deletes the database rows at once. A background job deletes the files. | 7.4 | Burak, 21.11.2026 |
@@ -76,10 +76,12 @@ JavaScript cannot read an `HttpOnly` cookie. An XSS attack cannot steal the refr
 
 - Each refresh revokes the old refresh token and gives a new one. The new token belongs to the same **token family** as the old one.
 - A login or an activation starts a new token family.
-- If a revoked refresh token is used again, someone else probably has a copy. The API then revokes **all** refresh tokens of the user and returns `401`. All devices of the user must log in again.
+- If a revoked refresh token is used again and its family is still active, someone else probably has a copy. The API then revokes **all** refresh tokens of the user and returns `401`. All devices of the user must log in again.
 - Logout revokes only the token family of that device.
 
-**Database change (WBS-2.3):** `refresh_tokens` needs a `family_id` column. The database design (PR #48) does not have it yet.
+Two tabs of one browser can refresh with the same token at the same time. So the API has a tolerance of 10 seconds for a used token (decision by Burak, 14.12.2026). The [sessions note](sessions.md), section 3.2, gives the rule.
+
+**Database change (WBS-2.3):** migration `0004` adds the column `refresh_tokens.family_id`.
 
 ## 4. Rate limits (FR-03, FR-05)
 

@@ -154,6 +154,20 @@ def test_downgrade_to_0001_removes_the_rag_changes(alembic_config, sql) -> None:
     assert rows == []
 
 
+def test_old_refresh_tokens_get_their_own_family(alembic_config, sql) -> None:
+    """Migration 0004 (WBS-2.3): each existing token becomes its own family."""
+    command.upgrade(alembic_config, "0003")
+    sql(
+        SEED,
+        "INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES "
+        f"('{STUDENT}', 'a', now()), ('{STUDENT}', 'b', now())",
+    )
+    upgrade(alembic_config)
+    families = [row["family_id"] for row in sql("SELECT family_id FROM refresh_tokens")]
+    assert None not in families
+    assert len(set(families)) == 2
+
+
 def test_models_match_migrations(alembic_config, database_url) -> None:
     upgrade(alembic_config)
 
@@ -366,8 +380,8 @@ def test_deleting_a_user_deletes_the_personal_data(alembic_config, sql) -> None:
         READY_SOURCE,
         f"INSERT INTO passages (source_id, position, text, page) VALUES ('{SOURCE}', 1, 'x', 1)",
         toc_entry(),
-        f"INSERT INTO refresh_tokens (user_id, token_hash, expires_at) "
-        f"VALUES ('{STUDENT}', 'h', now() + interval '1 day')",
+        f"INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at) "
+        f"VALUES ('{STUDENT}', gen_random_uuid(), 'h', now() + interval '1 day')",
         f"INSERT INTO token_usage (student_id, purpose, provider, model, prompt_tokens, "
         f"completion_tokens) VALUES ('{STUDENT}', 'question', 'p', 'm', 10, 5)",
         f"INSERT INTO student_teachers (student_id, course_id, teacher_id) "
