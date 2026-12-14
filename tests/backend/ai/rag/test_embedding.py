@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.ai.rag.embedding import DIMENSIONS, MODEL, embed_texts
-from app.ai.rag.errors import SourceError
+from app.ai.rag.errors import DeadlinePassed, SourceError
 from fake_llm import Failure, bad_request, invalid_api_key, rate_limited, server_error
 
 
@@ -103,6 +103,12 @@ def test_retry_after_past_the_deadline_fails_at_once(evren):
     with pytest.raises(SourceError):
         embed(["metin"], datetime.now(UTC) + timedelta(seconds=2))
     assert time.monotonic() - start < 3
+
+
+def test_slow_answer_at_the_deadline_is_a_timeout(evren):
+    evren.reply(MODEL, Failure(200, body=body([unit(0)]), delay=3))
+    with pytest.raises(DeadlinePassed):
+        embed(["metin"], datetime.now(UTC) + timedelta(seconds=0.5))
 
 
 def test_no_key_is_a_failure(evren, monkeypatch):

@@ -77,6 +77,10 @@ async def _request(
             json={"model": MODEL, "input": texts, "dimensions": DIMENSIONS},
             timeout=timeout,
         )
+    except httpx.TimeoutException as error:
+        if timeout < REQUEST_TIMEOUT_SECONDS:
+            raise DeadlinePassed from error  # The time-out was the end of the job limit.
+        raise _Retry(f"request failed: {error!r}") from error
     except httpx.HTTPError as error:
         raise _Retry(f"request failed: {error!r}") from error
     if response.status_code == 429:
@@ -99,6 +103,8 @@ async def _batch(
             except _Retry as retry:
                 log.warning("Embedding attempt %d failed: %s", attempt, retry)
                 left = _seconds_left(deadline)
+                if left is not None and left <= 0:
+                    raise DeadlinePassed from retry  # The job limit ended: `timeout`.
                 if attempt == ATTEMPTS or (left is not None and retry.wait >= left):
                     break
                 await asyncio.sleep(retry.wait)

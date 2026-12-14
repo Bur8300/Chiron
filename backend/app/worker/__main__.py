@@ -6,6 +6,7 @@ It needs DATABASE_URL and REDIS_URL. Import the module of each job handler here.
 import asyncio
 import logging
 
+import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
 from app.worker import queue, runner
 
 
