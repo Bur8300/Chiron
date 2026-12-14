@@ -4,7 +4,7 @@
 |---|---|
 | WBS activity | WBS-9.1 Deployment design (task T-09, deliverable D-04, issue #74) |
 | Owner | Berkay Türk |
-| Status | Draft, 14.12.2026. Updated for PR #123 (WBS-2.3). The due date in the plan was 22.11.2026 (W5). |
+| Status | Draft, 15.12.2026. Updated for PR #123 (WBS-2.3) and the review of Burak. The due date in the plan was 22.11.2026 (W5). |
 | Depends on | WBS-1.1 (architecture and contract), WBS-4.1 (processing and retrieval design) |
 | Limits | Nothing is deployed yet. No setting was checked in the GCP console. The prices are estimates from the price pages. |
 | Used by | WBS-9.2 Docker, GCP setup and deployment pipeline (Berkay), WBS-2.3, WBS-4.3, WBS-5.3, WBS-6.1, WBS-8.3, WBS-10.3 |
@@ -19,15 +19,18 @@ Section 13 lists each web source, what it supports and the date of the check. Th
 
 | Decision | Reason | Who |
 |---|---|---|
-| Chiron runs on a GCP account with the free trial ($300 for 90 days). | The demo period is at most 2 months. The estimated cost is about $140 for 2 months (section 10). | Berkay, 11.12.2026 |
-| All GCP resources are in the region `europe-west1` (Belgium). | GCP has no region in Turkey before 2028 (section 13). `europe-west1` is closer to Turkey than a US region, so the answer time is shorter (NFR-08, NFR-09). Development and tests use only mock data (NFR-05). | Berkay, 11.12.2026 |
+| Chiron runs on a GCP account with the free trial ($300 for 90 days). | The demo period is at most 2 months. The estimated cost is about $175 for 2 months (section 10). | Berkay, 11.12.2026 |
+| All GCP resources are in the region `europe-west1` (Belgium). | GCP has no region in Turkey before 2028 (section 13). `europe-west1` is closer to Turkey than a US region, so the answer time is shorter (NFR-08, NFR-09). Development and tests use only mock data (NFR-05). The database and the files are in Belgium. Before real student data, the team needs a KVKK decision for this. | Berkay, 11.12.2026 |
 | The worker runs in a Cloud Run worker pool. The job queue is Memorystore for Valkey. | Both are managed by Google, so the team does not maintain a VM. The cost is about $56 for each month (section 10). | Berkay, 11.12.2026 |
 | The API service also serves the built web application. The web application and the API have one origin. | The refresh cookie needs one origin (access and privacy design, section 3.2). One service has no extra cost. | Berkay, 11.12.2026 |
 | The embedding model runs on EVREN, not on GCP. | Team decision of 06.12.2026 (rag.md, section 11). This answers "where bge-m3 runs" in WBS-9.1. | Team, 06.12.2026 |
-| The settings of section 2: API maximum 2 instances, minimum 1 only on demo and load-test days; worker 2 GiB; Valkey `custom-pico` without a replica; Cloud SQL `db-f1-micro` with 10 GB SSD. | The smallest settings that the expected load needs (section 4, 5, 7). High availability of Cloud SQL is an open point (section 14). | Berkay, 14.12.2026 |
+| The settings of section 2: API 1 vCPU, 1 GiB, concurrency 20, maximum 2 instances, minimum 1 only on demo and load-test days; worker 2 GiB; Valkey `custom-pico` without a replica; Cloud SQL `db-g1-small` with 10 GB SSD. | The smallest settings that the expected load needs (sections 4, 5, 6 and 7). | Berkay, 14.12.2026; Cloud SQL tier and API size 15.12.2026 |
 | `TRUSTED_PROXY_COUNT=1` in production. | A client cannot choose the address that the rate limit uses (section 4). | Berkay, 14.12.2026 |
 | No staging environment. | It doubles the cost (section 9). | Berkay, 14.12.2026 |
 | A budget alert at 50% and 90% of $300. After the final demo, the team deletes the resources. | The credits stay under control, and no cost continues after the project (section 10). | Berkay, 14.12.2026 |
+| No high availability for Cloud SQL. | The demo is one day, and automatic backups are enough. | Burak, 14.12.2026 (review of this PR) |
+| The worker adds the weekly planning job (section 8, option B). | Decision in the review of PR #119. | Burak, 14.12.2026 |
+| If the Valkey connection does not work by 20.12.2026, Redis runs on a Compute Engine VM (section 7.1). | The code freeze is on 25.12.2026. | Berkay, 15.12.2026 |
 | On `SIGTERM`, the worker stops taking new jobs. | A deployment does not interrupt new jobs (section 5). WBS-9.2 builds it. | Berkay, 14.12.2026 |
 
 ## 2. Overview
@@ -58,9 +61,9 @@ flowchart LR
 
 | Part | GCP product | Settings |
 |---|---|---|
-| API and web application | Cloud Run service | Request-based billing. Minimum 0 instances, maximum 2 instances. Request time-out 300 seconds (the default). |
+| API and web application | Cloud Run service | 1 vCPU, 1 GiB memory, concurrency 20. Request-based billing. Minimum 0 instances, maximum 2 instances. Request time-out 300 seconds (the default). |
 | Worker | Cloud Run worker pool | 1 instance, 1 vCPU, 2 GiB memory. `WORKER_CONCURRENCY=5`. |
-| Database | Cloud SQL for PostgreSQL 17, Enterprise edition | Tier `db-f1-micro` (shared core), 10 GB SSD, automatic backups. No high availability. |
+| Database | Cloud SQL for PostgreSQL 17, Enterprise edition | Tier `db-g1-small` (shared core, 1.7 GB), 10 GB SSD, automatic backups. No high availability. |
 | Job queue | Memorystore for Valkey | Cluster mode disabled, node type `custom-pico` (1.25 GB). No replica. |
 | Files | Cloud Storage | One bucket in `europe-west1`. Not public. |
 | Secrets | Secret Manager | Section 9. |
@@ -97,7 +100,8 @@ Other options that this design does not use:
   The rule "the last address is the client" comes from community sources, not from a Google document (section 13). WBS-9.2 checks it on the deployed service: send a request with a false `X-Forwarded-For` and check the address that the API logs.
 - **Redis use by the API.** The API uses `REDIS_URL` for the login rate limits (WBS-2.3) and to add jobs (WBS-1.7). So the API service also needs Direct VPC egress to Valkey (section 7). If Valkey does not answer, the API permits the login and writes an error log (sessions note, section 3.4).
 - **Cold start.** With minimum 0 instances, the first request after a quiet time waits for a new instance. For the demo and the load test (WBS-10.3), set minimum 1 instance. This has a small cost for the hours it runs.
-- **Database connections.** Each instance has a SQLAlchemy connection pool. The maximum number of instances and the pool size together must stay under the connection limit of the `db-f1-micro` tier. WBS-9.2 reads the limit and sets the pool size.
+- **Memory and concurrency.** Cloud Run has an in-memory file system, so temporary files use the memory of the instance. An upload has up to 32,000,000 bytes. With concurrency 20, 20 uploads at the same time need about 640 MB. This counts each upload once and does not count the Python process. So 1 GiB is probably enough. WBS-10.3 measures the real memory use in the load test. Two instances take 40 requests at the same time. NFR-08 asks for 20 users at the same time. The Cloud Run defaults are 512 MiB and concurrency 80. With them, 80 uploads could need 2.5 GB.
+- **Database connections.** SQLAlchemy opens at most 15 connections for each process (pool 5, overflow 10; `backend/app/db/session.py` sets no pool size). Two API instances and the worker open at most 45. During a deployment, old and new instances can run at the same time, so the number can be higher for a short time. `db-f1-micro` has `max_connections = 25` (Cloud SQL flags page, memory about 0.5 GB). **Decision:** the tier is `db-g1-small`, with `max_connections = 50` (memory about 1.7 GB). WBS-9.2 also adds a setting for the pool size in `backend/app/db/session.py`: at most 7 connections for each process. During a deployment, up to 6 processes run (2 API instances and 1 worker, old and new). Then 6 × 7 = 42 connections, plus 1 for the migrations and a margin of 3, stay under 50. WBS-10.3 checks the real number of connections under load.
 
 ## 5. Worker
 
@@ -125,18 +129,30 @@ Other options that this design does not use:
 - PostgreSQL is the source of truth of the jobs (WBS-1.7). If Valkey loses its data, the sweeper adds the waiting jobs to the queue again. So the job queue needs no replica and no persistence.
 - The login rate-limit counters (WBS-2.3) are only in Valkey. **Decision: no replica all the same.** This has two effects. A restart of Valkey deletes all counts of failed logins and all lockouts. While Valkey does not answer, the API permits each login without a rate limit (sessions note, section 3.4). A replica doubles the Valkey cost (section 10).
 
-## 8. Weekly planning trigger (open)
+### 7.1 Fallback plan
+
+Nothing is deployed yet, and the code freeze is on 25.12.2026. If the API or the worker cannot connect to Valkey by 20.12.2026, WBS-9.2 uses this fallback:
+
+1. Create a Compute Engine VM (`e2-small`) in `europe-west1`, in the same VPC network. It has no public address.
+2. Run Redis in a Docker container on the VM, like `infra/docker-compose.yml`.
+3. Allow TCP port 6379 from the VPC network only.
+4. Set `REDIS_URL` to the private address of the VM. The code does not change.
+5. Delete the Valkey instance.
+
+The team maintains the VM, so the fallback is only for the demo period. The price of `e2-small` in `europe-west1` is not checked yet. The free `e2-micro` VM exists only in three US regions.
+
+## 8. Weekly planning trigger
 
 PR #119 (WBS-6.1, question Q1) proposes the weekly planning job every Monday at 06:00 `Europe/Istanbul`, through Cloud Scheduler or the worker, and asks WBS-9.1 to confirm.
 
-PR #117 (WBS-1.7, decision 4) proposed Cloud Scheduler. This note gives two options. It does not choose one.
+PR #117 (WBS-1.7, decision 4) proposed Cloud Scheduler. **Decision: option B, the worker** (Burak, review of PR #119, 14.12.2026). If a run is missed, the worker adds the job later.
 
 | Option | How it works | For | Against |
 |---|---|---|---|
 | A. Cloud Scheduler | Cloud Scheduler starts a Cloud Run job every Monday at 06:00 `Europe/Istanbul`. The job runs a small command that adds the `weekly_planning` job to the database and the queue. | A clear schedule outside the code. No public endpoint (the contract allows no new one). Cloud Scheduler has 3 free jobs for each billing account. | One more Cloud Run job and its permissions in WBS-9.2. |
 | B. The worker | In each sweep, the worker checks if a `weekly_planning` job exists since the last Monday 06:00 `Europe/Istanbul`. If none exists, it adds one. | No other GCP service. The worker pool always runs. | The schedule is in the code. With more than one worker instance, a unique rule in the database must stop a second job. |
 
-WBS-6.1 decides this with Berkay. WBS-6.3 builds the handler.
+Two workers can run at the same time during a deployment. So a unique rule in the database must stop a second `weekly_planning` job for the same week. WBS-6.3 builds the handler and the unique rule.
 
 ## 9. Environments and secrets
 
@@ -173,14 +189,14 @@ Estimates for one month. The GCP prices of `europe-west1` can be a little higher
 
 | Part | Estimate for each month | Source |
 |---|---|---|
-| Cloud SQL `db-f1-micro` and 10 GB SSD | about $9.50 | $0.0105 for each hour, SSD $0.000232877 for each GiB-hour (Cloud SQL pricing page, `europe-west1`) |
+| Cloud SQL `db-g1-small` and 10 GB SSD | about $27 | $0.035 for each hour, SSD $0.000232877 for each GiB-hour (Cloud SQL pricing page, `europe-west1`) |
 | Worker pool, 1 vCPU, 2 GiB, always on | about $31 | $0.000011244 for each vCPU-second and $0.000001235 for each GiB-second, after the free tier of 384,204 vCPU-seconds and 728,744 GiB-seconds (Cloud Run pricing page). `europe-west1` has the Tier 1 prices, the same as `us-central1`. |
 | Memorystore for Valkey, `custom-pico` | about $25 | $0.03388 for each hour (Valkey pricing page, `europe-west1`) |
 | API service | about $0–3 | Cloud Run free tier for request-based billing (180,000 vCPU-seconds, 360,000 GiB-seconds, 2 million requests) |
 | Cloud Storage, Artifact Registry, Secret Manager | under $2 | Estimate, not read from the price pages |
-| **Total** | **about $66–70** | One month has about 730 hours. |
+| **Total** | **about $83–88** | One month has about 730 hours. |
 
-Two months cost about $140. The free trial ($300) covers this.
+Two months cost about $175. The free trial ($300) covers this.
 
 - The trial lasts 90 days from the creation of the account. Create the account just before the first deployment.
 - A budget alert on the billing account at 50% and 90% of $300.
@@ -204,7 +220,7 @@ Prices on the EVREN page (CR for 1 million tokens, checked on 07.12.2026 during 
 | `qwen3-reranker-8b` | Reranker (rag.md, section 7) | 0.189 | |
 
 A rough estimate with assumed sizes: a question with 3,000 input tokens and 500 output tokens, and a reranker call of 6,000 tokens, costs about 0.004 CR. 1,000 questions cost about 4 CR. One source of 400,000 tokens costs about 0.015 CR to embed. A summary with 20,000 input and 3,000 output tokens costs about 0.02 CR.
-So the EVREN use of Chiron is a few CR each month. The daily logins of the production account give much more. **Chiron pays no money for EVREN, so NFR-19 is met.** WBS-10.3 measures the real token numbers in the load test.
+So the EVREN use of Chiron is a few CR each month. The daily logins of the production account give much more. **Chiron pays no money for EVREN, so NFR-19 is met.** On 14.12.2026, the production account had 1,150 CR. Burak logs in each day until the demo. If the balance reaches 0, all AI functions stop. WBS-10.3 measures the real token numbers in the load test.
 
 ## 11. Answers to open points of other notes
 
@@ -220,21 +236,21 @@ So the EVREN use of Chiron is a few CR each month. The daily logins of the produ
 | The pgvector version of Cloud SQL | rag.md, section 7.1 | pgvector 0.8.5, so the iterative index scan is available |
 | The EVREN cost against NFR-19 | rag.md, section 12 | No money cost (section 10.2) |
 | Worker hosting and the stop of the worker | PR #117 | Worker pool (section 5) |
+| The weekly planning trigger | PR #119, question Q1 | The worker adds the job (section 8) |
 
 ## 12. Changes for other activities
 
 | Change | Activity |
 |---|---|
 | `backend/gateway.toml`: `daily_quota_tokens` from 15,000,000 to 25,000,000, and `quota_reset` from `00:00` to `03:00`. Gateway design, sections 3.1 and 5.5: the same values, and the cost is in credits. | WBS-8.3, WBS-8.1 (Burak) |
-| The EVREN page now says that prompts, answers and usage records stay in Turkey. This is a written source for the open point "Where EVREN runs the models". The page does not say if EVREN uses the API data for training. | Gateway design, section 8; access and privacy design, section 8 (Burak) |
 | The LaTeX engine in the worker image. The Charter and the Project Plan (WBS-5.3) name Tectonic. PR #121 (WBS-5.1, question Q2) uses `xelatex` from TeX Live. A TeX Live installation makes the image much larger than Tectonic. WBS-5.1 decides the engine. Then WBS-9.2 adds it to the image. | WBS-5.1, WBS-5.3 |
-| The weekly planning trigger (section 8) | WBS-6.1, WBS-6.3 |
+| The worker adds the weekly planning job, with a unique rule for each week (section 8) | WBS-6.1, WBS-6.3 |
 | The Problem 404 handler applies only to paths under `/api`. Other paths return `index.html` (section 3). | WBS-9.2 |
 | The open points in the architecture note, the access and privacy design and the database design point to this note. | Owners of these notes |
 
 ## 13. Sources
 
-All web pages were checked on 07.12.2026 or 11.12.2026. Prices and limits can change.
+All web pages were checked on 07.12.2026, 11.12.2026 or 15.12.2026. Prices and limits can change.
 
 | Source | What it supports |
 |---|---|
@@ -249,7 +265,10 @@ All web pages were checked on 07.12.2026 or 11.12.2026. Prices and limits can ch
 | [Cloud Run release notes](https://docs.cloud.google.com/run/docs/release-notes) | Worker pools are generally available |
 | [Memorystore for Valkey pricing](https://cloud.google.com/memorystore/valkey/pricing) | Price of `custom-pico` and `shared-core-nano` in `europe-west1` (read on 11.12.2026) |
 | [Valkey cluster mode enabled and disabled](https://docs.cloud.google.com/memorystore/docs/valkey/cluster-mode-enabled-and-disabled), [node specification](https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification) and [connect to an instance](https://docs.cloud.google.com/memorystore/docs/valkey/connect-instance) | Cluster mode disabled works with any Redis client; custom node types only with cluster mode disabled; primary endpoint; firewall ports |
-| [Cloud SQL pricing](https://cloud.google.com/sql/pricing) | Price of `db-f1-micro` and SSD storage in `europe-west1` (read on 11.12.2026); shared-core types have no SLA |
+| [Cloud SQL pricing](https://cloud.google.com/sql/pricing) | Price of `db-g1-small` and SSD storage in `europe-west1` (read on 11.12.2026); shared-core types have no SLA |
+| [Cloud SQL flags](https://docs.cloud.google.com/sql/docs/postgres/flags) | Default `max_connections`: 25 for about 0.5 GB of memory, 50 for about 1.7 GB (read on 15.12.2026) |
+| [Cloud Run container contract](https://docs.cloud.google.com/run/docs/container-contract), [memory limits](https://docs.cloud.google.com/run/docs/configuring/services/memory-limits) and [concurrency](https://docs.cloud.google.com/run/docs/about-concurrency) | In-memory file system; default 512 MiB, 1 vCPU and concurrency 80 (read on 15.12.2026) |
+| [Free Compute Engine VM](https://docs.cloud.google.com/free/docs/free-cloud-features) | The free `e2-micro` VM is only in `us-west1`, `us-central1` and `us-east1` |
 | [Cloud SQL extensions](https://docs.cloud.google.com/sql/docs/postgres/extensions) and [Cloud SQL release notes](https://docs.cloud.google.com/sql/docs/postgres/release-notes) | pgvector 0.8.5, the update of an extension after maintenance |
 | [Firebase Hosting with Cloud Run](https://firebase.google.com/docs/hosting/cloud-run) and [Firebase Hosting cache](https://firebase.google.com/docs/hosting/manage-cache) | Only the `__session` cookie, the 60-second limit |
 | [Google Cloud free program](https://docs.cloud.google.com/free/docs/free-cloud-features) | The free tiers (the free e2-micro VM and 5 GB of Cloud Storage only in US regions) |
@@ -264,15 +283,13 @@ Claude Code (AI agent) found and read these pages and drafted this note. Berkay 
 | Point | Status | Decides in |
 |---|---|---|
 | The LaTeX engine (Tectonic or TeX Live) and the image size | Section 12 | WBS-5.1 |
-| The weekly planning trigger | Two options in section 8 | WBS-6.1 (Hasan) with Berkay |
 | The last address of `X-Forwarded-For` is the client, so `TRUSTED_PROXY_COUNT=1` is correct | From community sources | WBS-9.2 (test on the deployed service) |
 | Worker pools and Memorystore for Valkey in `europe-west1` | Not checked in the console yet | WBS-9.2 |
-| The connection limit of `db-f1-micro` and the pool size | Section 4 | WBS-9.2 |
+| The real number of database connections under load | Section 4 | WBS-9.2, WBS-10.3 |
+| The price of the fallback VM (`e2-small`, section 7.1) | Not checked | WBS-9.2 |
 | The Cloud SQL connection (Unix socket) from a worker pool | Not checked. If a worker pool does not have it, the API and the worker use the private IP address of Cloud SQL through Direct VPC egress (section 7). | WBS-9.2 |
-| The CR balance of the production EVREN account | If the balance reaches 0, all AI functions stop. The daily 10 CR need a daily login with e-Devlet. Who logs in, and what is the balance now? | Burak |
 | The CI job that builds the Android APK from `main` (D-04) | Not part of this note. WBS-12.3 builds it. | WBS-12.3 |
 | The worker on `SIGTERM` | Decided (section 5). Not built yet. | WBS-9.2 |
-| High availability of Cloud SQL | Not in the cost of section 10. The HA price of `db-f1-micro` is $0.021 for each hour, so the instance costs about $8 more for each month. The HA storage price is not checked. The total stays under $300. | Burak, Berkay |
 | Who creates the GCP account and holds the billing | The free trial needs a payment card for the account check | Team |
 | The ×2 peak price in the EVREN numbers | The page does not say. It does not change the result of section 10.2. | Berkay, with the EVREN account page |
-| EVREN does not use the API data for training | No written source on the EVREN page | Burak (gateway design, section 8) |
+
