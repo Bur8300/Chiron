@@ -19,5 +19,8 @@ dist/
 tests/frontend/browser-results/
 frontend/playwright-report/
 
+# Uploaded files of the local storage (STORAGE_DIR default, WBS-4.3).
+backend/storage/
+
 # Real MEB books for local measurements (WBS-4.3). Copyrighted, never commit.
 example_books/
