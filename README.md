@@ -89,6 +89,20 @@ The API process also needs both variables. With them set, `uv run pytest` also r
 Without them, these tests are skipped and the coverage check (80%) fails locally. CI always runs them.
 `WORKER_CONCURRENCY` (default 5) sets the number of parallel jobs in one worker. `LOST_WORKER_MINUTES` (default 30) sets when the worker fails a `portal_import` or `weekly_planning` job of a stopped worker.
 
+Source processing (WBS-4.3, [sources design](docs/design/sources.md)) uses these variables:
+
+| Variable | Use | Default |
+|---|---|---|
+| `EVREN_API_KEY` | Your own EVREN key for the embeddings. Keep it in `.env` (git ignores it). Never commit it. | None. Without it, processing fails with `ai_unavailable`. |
+| `EVREN_BASE_URL` | EVREN API address | `https://evren-llmapi.ssyz.org.tr/v1` |
+| `EMBEDDING_BATCH_SIZE` | Passages in one embedding request | 32 |
+| `EMBEDDING_CONCURRENCY` | Embedding requests at the same time in one worker, for all jobs | 4 |
+| `GCS_BUCKET` | Cloud Storage bucket of the uploaded files. Set only in production. | Not set: the local folder is used. |
+| `STORAGE_DIR` | Local folder of the uploaded files | `storage` (in `backend/`, git ignores it) |
+| `CHIRON_BOOKS_DIR` | Folder of real PDF books for `tests/backend/test_real_books.py`. Local only. | Not set: the test is skipped. |
+
+The tests never use your EVREN key. To measure the real embedding time, run `uv run python ../tests/performance/measure_embedding.py <pdf>` from `backend/`. It uses EVREN tokens.
+
 ## Check a change
 
 Frontend, from `frontend/`:
