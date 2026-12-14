@@ -8,6 +8,7 @@ dependencies = [
     "fastapi[standard]>=0.162.2",
     "litellm==1.112.2",
     "pgvector>=0.5.1",
+    "pypdf>=7.4.0",
     "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.1.8",
     "tzdata>=2026.6",
