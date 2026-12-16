@@ -132,3 +132,29 @@ def test_contract_and_database_use_the_same_source_limit(contract: dict) -> None
     """The contract and the CHECK constraint of sources give the same limit (FR-13)."""
     size = contract["components"]["schemas"]["Source"]["properties"]["size_bytes"]
     assert size["maximum"] == MAX_SOURCE_BYTES
+
+
+# ---------------------------------------------------------------- study plan design (WBS-6.1)
+
+
+def test_study_plan_contract_matches_planner_design(contract: dict) -> None:
+    op = operation(contract, "getCurrentStudyPlan")
+    assert op["x-roles"] == ["student"]
+    assert op["x-access"] == "self"
+    assert "200" in op["responses"]
+    assert "404" in op["responses"]
+
+    schemas = contract["components"]["schemas"]
+    plan = schemas["StudyPlan"]["properties"]
+    assert plan["status"]["enum"] == ["ready", "no_weak_topics", "no_grades"]
+
+    item = schemas["StudyPlanItem"]["properties"]
+    assert item["reason"]["enum"] == ["below_threshold", "below_class_average"]
+    assert item["hours"]["minimum"] == 1
+    assert item["hours"]["maximum"] == 4
+    assert item["success_rate"]["minimum"] == 0
+    assert item["success_rate"]["maximum"] == 100
+    assert "null" in item["class_average"]["type"]
+
+    step = schemas["StudyStep"]["properties"]
+    assert step["kind"]["enum"] == ["review_topic", "practice_questions"]
