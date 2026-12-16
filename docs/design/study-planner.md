@@ -2,54 +2,56 @@
 
 | Field | Details |
 |---|---|
-| WBS activity | WBS-6.1 Study plan design (task T-06, deliverables D-01, D-02, D-03, issue #67) |
+| WBS activity | WBS-6.1 Study plan design (task T-06, deliverables D-01, D-02, D-03, issues #67, #68) |
 | Owner | Hasan Yalçın Arıkanoğlu |
 | Reviewer | Abdullah Faruk Özbek |
 | Used by | WBS-6.2 planner tests (Metin / Hasan), WBS-6.3 planner service (Hasan), WBS-6.4 study plan page (Faruk) |
-| Status | Draft, 07.12.2026 |
+| Status | Draft, 16.12.2026 (updated after Faruk, Burak and Berkay review) |
 
 **Sources:**
 
 - [Project Plan v1.1](../ProjectPlan.md): T-06, WBS-6.1 to WBS-6.4.
 - [Requirements Specification](../RequirementsSpec.md) and Requirements Analysis (PR #107): FR-11, FR-27 to FR-31, FR-35, FR-37, NFR-11, NFR-18, UC-08, UC-12, SC-04, UI-07.
 - [Portal Data Design](portal-data.md) (PR #42): grade model and Section 7 planner test cases.
-- [Database Design](database.md) (PR #48) and `backend/app/db/models.py`: `assessments`, `assessment_topics`, `grades`, `study_plans`, `study_plan_items`, `study_plan_steps`, `jobs`, `users`.
-- [LLM Gateway Design](gateway.md) (PR #53): `complete()` entry point, `purpose="study_plan"`, monthly token limit and fallback rules.
+- [Database Design](database.md) (PR #48, PR #129) and `backend/app/db/models.py`: `assessments`, `assessment_topics`, `grades`, `study_plans` (`grades_read_at`), `study_plan_items`, `study_plan_steps`, `jobs`, `users`.
+- [LLM Gateway Design](gateway.md) (PR #53, implemented in PR #118): `complete()` entry point, `purpose="study_plan"`, monthly token limit and fallback rules.
+- [Deployment Design](deployment.md) (PR #128): worker-triggered weekly run (§8) and database connection pool limits (§4).
 - [API Contract](../../contracts/openapi.yaml): `GET /api/v1/study-plans/current` (`StudyPlan`, `StudyPlanItem`, `StudyStep`).
 
 **Dependencies and limits:**
 
-- Dependency `WBS-3.1` (portal data design and mock data) is merged.
-- Implementation (WBS-6.3) depends on `WBS-3.3` (portal adapter) and `WBS-8.3` (LLM gateway).
-- No planner code or SQL tests against PostgreSQL have run yet; the SQL queries below are verified by schema inspection against `backend/app/db/models.py` and will be tested against real PostgreSQL in WBS-6.2/WBS-6.3.
+- Dependencies `WBS-3.1` (portal data), `WBS-1.7` (worker, PR #117), `WBS-8.3` (LLM gateway, PR #118), and `WBS-9.1` (deployment design, PR #128) are merged.
+- Implementation (`WBS-6.3`) depends on `WBS-3.3` (portal adapter) and PR #129 (`study_plans.grades_read_at` migration `0007` and contract update).
+- Burak verified the Section 2.2 SQL query on PostgreSQL against the mock portal data (`36` pairs `< 60%`, `6` pairs by the class rule, `21` students with weak topics, matching `portal-data.md` §7). Full planner service and worker tests run in `WBS-6.2`/`WBS-6.3`.
+- Portal `contents` (videos/documents in `portal-data.md` and `database.md` open points) are out of scope for v1 because no functional requirement uses them yet.
 
 ---
 
 ## 1. Overview and weekly lifecycle (FR-30, UC-12)
 
-The background worker runs one `weekly_planning` job (`jobs.type = 'weekly_planning'`, `jobs.user_id = NULL`) every Monday morning at **06:00 Europe/Istanbul** (Proposal Q1).
+The background worker checks whether the current week already has a `weekly_planning` job (`jobs.type = 'weekly_planning'`, `jobs.user_id = NULL`) at or after **Monday 06:00 Europe/Istanbul** and creates one if missing (decided with Burak and Berkay; `deployment.md` §8 — the worker starts the run, not Cloud Scheduler, so a missed run still starts later).
 
 ```mermaid
 flowchart TD
-    S["Monday 06:00 Europe/Istanbul: start weekly_planning job"] --> P["Refresh grades from portal adapter (FR-11)"]
-    P -->|Portal reachable| G1["Upsert grades and update users.grades_read_at"]
-    P -->|Portal unreachable (UC-12 A1)| G2["Keep stored grades and existing users.grades_read_at"]
+    S["Monday 06:00 Europe/Istanbul: worker creates weekly_planning job"] --> P["Refresh grades from portal adapter (FR-11)"]
+    P -->|"Portal reachable"| G1["Upsert grades and update users.grades_read_at"]
+    P -->|"Portal unreachable (UC-12 A1)"| G2["Keep stored grades and existing users.grades_read_at"]
     G1 --> Q["Run SQL aggregation per student and class (Section 2)"]
     G2 --> Q
     Q --> C{"Student has any grades?"}
-    C -->|No| N1["Save study_plans(status='no_grades', items=[])"]
-    C -->|Yes| W{"Any weak topic (FR-28)?"}
-    W -->|No| N2["Save study_plans(status='no_weak_topics', items=[])"]
-    W -->|Yes| H["Assign hours (1-4) and sort items (Section 3)"]
-    H --> AI["Generate Turkish steps via gateway.complete(purpose='study_plan')"]
-    AI -->|Success| OK["Save study_plans(status='ready') + items + steps"]
-    AI -->|Limit reached or providers fail (UC-12 E1)| DEF["Use deterministic Turkish default steps (Section 4.2)"]
-    DEF --> OK
+    C -->|"No"| N1["Save study_plans(status='no_grades', grades_read_at, items=[])"]
+    C -->|"Yes"| W{"Any weak topic (FR-28)?"}
+    W -->|"No"| N2["Save study_plans(status='no_weak_topics', grades_read_at, items=[])"]
+    W -->|"Yes"| H["Phase 1: assign hours (1-4), sort (Section 3), save ready plan with default steps"]
+    H --> AI["Phase 2: generate Turkish steps in parallel via gateway.complete(purpose='study_plan', 90s)"]
+    AI -->|"Success"| UP["Replace default steps with AI steps"]
+    AI -->|"Limit reached or providers fail (UC-12 E1)"| KEEP["Keep saved default steps (Section 4.2)"]
 ```
 
+- **Two-phase save for the 30-minute worker limit (`LOST_WORKER_MINUTES`):** the worker marks a `weekly_planning` job failed after 30 minutes (`backend/app/worker/runner.py`). To prevent losing plans on larger student batches, **Phase 1** computes and commits every student's plan (`study_plans` with its `grades_read_at` snapshot, `study_plan_items`, and deterministic Turkish default steps from Section 4.2) in fast per-student database transactions first. **Phase 2** then calls the LLM gateway in parallel across students with weak topics and replaces each student's default steps with AI-generated steps as responses arrive.
+- **New accounts after portal import:** after an administrator runs a portal import (`FR-12`), also generate a current-week plan for every student who does not yet have a `study_plans` row for the current `week_start`, so newly imported students do not wait until the next Monday.
 - **Idempotency:** `study_plans` has a unique constraint on `(student_id, week_start)` where `week_start` is the Monday `date` of the current week in `Europe/Istanbul`. Re-running the weekly job for the same `week_start` replaces the student's existing plan for that week in one database transaction rather than creating duplicate rows.
-- **No silent loss on single-student failure:** the batch job processes students independently inside per-student transactions. A single student's AI failure falls back to default steps (Section 4.2) and never blocks other students' plans.
-- **Job timeout:** unlike interactive summary/quiz jobs (2-minute limit in NFR-18), `weekly_planning` is a system batch job covering all students; each per-student gateway call uses its own deadline (Section 4.1).
+- **No silent loss on single-student failure:** each student is updated in an independent transaction. A single student's AI failure leaves their Phase 1 default steps in place and never blocks other students' plans.
 
 ---
 
@@ -168,7 +170,8 @@ Sort weak topics for a student from most urgent to least urgent, assigning `posi
 
 For a student with at least one weak topic, the planner calls the LLM gateway once per student (`docs/design/gateway.md` section 2):
 
-- **Entry point:** `complete(student_id=student.id, purpose="study_plan", messages=messages, deadline=now + 30s, job_id=weekly_job.id)`
+- **Entry point:** `complete(student_id=student.id, purpose="study_plan", messages=messages, deadline=now + 90s, job_id=weekly_job.id)` — 90 seconds leaves room for a 45-second primary attempt plus fallback to the secondary model (`gateway.md` §4.2).
+- **Parallelism and DB connections:** Phase 2 runs multiple students concurrently with bounded parallelism (Proposal: up to 5 students at a time) so batches finish well under `LOST_WORKER_MINUTES` (30 minutes). Do not hold a database session open while awaiting `complete()` (`deployment.md` §4); open a short transaction only to replace the student's `study_plan_steps` after the LLM response validates.
 - **Inputs in prompt:** course name, topic name, `reason`, `success_rate`, `class_average` (only if `below_class_average`), and `hours` for each weak topic. Do not send student name, portal ID or other students' grades (KVKK minimization, NFR-04).
 - **Output format:** strict JSON mapping each `topic_id` to an array of **two Turkish steps** matching `StudyStep.kind`:
   1. `position = 1`, `kind = "review_topic"`: short actionable Turkish instruction to review notes/summary for that topic.
@@ -195,8 +198,8 @@ Every student with weak topics therefore still receives a valid `status = 'ready
 ## 5. API response and portal-down date handling (UC-08, UC-12 A1)
 
 - `GET /api/v1/study-plans/current` returns the logged-in student's row in `study_plans` for the current Monday `week_start` (ordered by `study_plan_items.position` and `study_plan_steps.position`).
-- If the weekly run has not created a row yet for that student and week, the API returns `404` with `error_code = "plan_not_created"` (`contracts/openapi.yaml`).
-- **Grade date (`UC-12 A1`, `UI-07`):** when the portal is unreachable during the Monday run, stored grades stay in place and `users.grades_read_at` keeps the timestamp of the last successful read. The frontend currently reads `updated_at` from `GET /api/v1/grades`; Section 7 (Q2) proposes adding `grades_read_at` directly to `StudyPlan` so `UI-07` needs only one request.
+- If the weekly run has not created a row yet for that student and week, the API returns `404` with `Problem.code = "plan_not_created"` (`contracts/openapi.yaml`).
+- **Immutable grade date snapshot (`UC-12 A1`, `UI-07`):** when the portal is unreachable during the Monday run, stored grades stay in place and `users.grades_read_at` keeps the timestamp of the last successful read. During plan creation, the planner copies `users.grades_read_at` into the immutable **`study_plans.grades_read_at`** column (PR #129, migration `0007`), and `GET /api/v1/study-plans/current` returns `StudyPlan.grades_read_at`. A later Tuesday login refreshes `users.grades_read_at` under `FR-11` without changing Monday's saved `study_plans.grades_read_at`, so `UI-07` always shows the exact grade date used to build that plan.
 
 ---
 
@@ -215,17 +218,18 @@ WBS-6.2 and WBS-6.3 write the following tests in `tests/backend/test_study_plann
 | PLN-06 | UC-08 A1 | `OGR-1011` Alp (all topics strong) | `status = "no_weak_topics"`, `items = []` |
 | PLN-07 | UC-08 E1 | New student with no grades (`OGR-1031`, `OGR-1032`) | `status = "no_grades"`, `items = []` |
 | PLN-08 | FR-11, FR-30 | `OGR-1016` Deniz before and after `term_update.json` | Before: `Kimyanın Temel Kanunları` weak (2h); after corrected grade (`67.5%`): no longer weak |
-| PLN-09 | UC-12 A1 | Mock portal raises outage error on Monday run | Stored grades used, `users.grades_read_at` unchanged, valid plan still created |
+| PLN-09 | UC-12 A1, FR-11 | Mock portal raises outage error on Monday run, then Tuesday login refreshes grades | Monday plan uses stored grades and snapshots old `study_plans.grades_read_at`; Tuesday login updates `users.grades_read_at` while Monday's saved `study_plans.grades_read_at` stays unchanged |
 | PLN-10 | UC-12 E1, FR-37 | Mock gateway fails or student over token limit | Plan still saved with `status = "ready"` and deterministic Turkish default steps (`review_topic` + `practice_questions`) |
 | PLN-11 | FR-30 idempotency | Weekly job runs twice for same `week_start` | Exactly one `study_plans` row per student for that week; items/steps cleanly replaced |
 | PLN-12 | NFR-03 | Teacher or admin calls `GET /api/v1/study-plans/current` | `403 Forbidden` |
-| PLN-13 | UC-08, Contract | Student calls `GET /api/v1/study-plans/current` before the first weekly run | `404 Not Found` with `error_code = "plan_not_created"` |
+| PLN-13 | UC-08, Contract | Student calls `GET /api/v1/study-plans/current` before the first weekly run | `404 Not Found` with `code = "plan_not_created"` |
 | PLN-14 | FR-28, FR-29, FR-31 | Topic satisfies both `< 60%` and `≥ 15` below class average (≥ 5 graded) | `below_threshold` takes precedence: full severity-based `hours` (1–4h) and `class_average = null` |
 
 ---
 
-## 7. Open questions and proposals
+## 7. Decisions and open questions
 
-- **Q1 (Proposal — Burak / Berkay):** Run the weekly planning job every Monday at **06:00 Europe/Istanbul** via Cloud Scheduler / worker cron. Confirm whether any other time fits the GCP deployment design (WBS-9.1).
-- **Q2 (Proposal — Burak / Faruk):** Add nullable `grades_read_at: date-time` to `StudyPlan` in `contracts/openapi.yaml` (sourced from `users.grades_read_at`) so `UI-07` can display `"Notların tarihi"` without a second call to `GET /api/v1/grades`. Keep out of `openapi.yaml` until agreed.
-- **Q3 (Confirm — Faruk):** `contracts/openapi.yaml` sets `class_average` to `null` for `below_threshold` items (FR-31: *"and, for the class rule, the class average"*). Confirm `UI-07` only renders class average when `class_average != null`.
+- **Q1 (Decided — Burak / Berkay, PR #128):** Run every Monday at **06:00 Europe/Istanbul**, triggered by the worker itself (checking whether this week already has a planning job, not Cloud Scheduler; `deployment.md` §8).
+- **Q2 (Decided — Burak / Faruk, PR #129):** Add immutable `study_plans.grades_read_at` (migration `0007`) and return `StudyPlan.grades_read_at` in `contracts/openapi.yaml` so `UI-07` always shows the exact grade date used to build that plan.
+- **Q3 (Confirmed — Faruk):** `UI-07` renders `class_average` only when it is non-null (`below_class_average` items), matching `contracts/openapi.yaml` and `FR-31`.
+- **Q4 (Proposal — Hasan / Burak, WBS-6.3):** Confirm the Phase 2 concurrency cap (5 parallel students per worker) during `WBS-6.3` / `WBS-10.3` testing.
