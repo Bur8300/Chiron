@@ -158,3 +158,39 @@ def test_study_plan_contract_matches_planner_design(contract: dict) -> None:
 
     step = schemas["StudyStep"]["properties"]
     assert step["kind"]["enum"] == ["review_topic", "practice_questions"]
+
+
+# ---------------------------------------------------------------- mobile design (WBS-12.1)
+
+
+def test_mobile_auth_contract_supports_body_refresh_token(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+    client_type = schemas["ClientType"]
+    assert "mobile" in client_type["enum"]
+    assert client_type["default"] == "mobile"
+
+    for schema_name in ("ActivateRequest", "LoginRequest"):
+        assert "client" in schemas[schema_name]["properties"], schema_name
+
+    assert "refresh_token" in schemas["TokenPair"]["properties"]
+    assert schemas["RefreshRequest"]["required"] == ["refresh_token"]
+
+    for operation_id in ("refreshTokens", "logout"):
+        body_schema = operation(contract, operation_id)["requestBody"]["content"][
+            "application/json"
+        ]["schema"]
+        assert body_schema == {"$ref": "#/components/schemas/RefreshRequest"}, operation_id
+
+
+def test_mobile_upload_and_pdf_download_contracts(contract: dict) -> None:
+    upload = operation(contract, "uploadSource")
+    assert "multipart/form-data" in upload["requestBody"]["content"]
+    assert "202" in upload["responses"]
+    assert upload["x-roles"] == ["student"]
+
+    pdf = operation(contract, "downloadSummaryPdf")
+    assert pdf.get("security") != []
+    assert "application/pdf" in pdf["responses"]["200"]["content"]
+    assert "401" in pdf["responses"]
+    assert "403" in pdf["responses"]
+    assert pdf["x-roles"] == ["student"]
