@@ -29,6 +29,7 @@ export function createWebApi(options: Options = {}) {
   let accessToken: string | undefined
   let epoch = 0
   let loggedOut = false
+  let automaticRefresh = true
   let refreshFlight: Promise<boolean> | undefined
   let authenticationFlight: Promise<unknown> | undefined
   let signingOut = false
@@ -37,7 +38,7 @@ export function createWebApi(options: Options = {}) {
   const auth = createClient<paths>({ baseUrl: base.origin, credentials: 'include', redirect: 'error', fetch: fetchRequest })
 
   async function refresh() {
-    if (loggedOut) return false
+    if (loggedOut || authenticationFlight) return false
     if (refreshFlight) return refreshFlight
     const started = epoch
     const pending = (async () => {
@@ -46,7 +47,9 @@ export function createWebApi(options: Options = {}) {
         if (epoch !== started || loggedOut) return false
         if (!result.response.ok && result.response.status !== 401) throw new ApiError(result.response.status, isProblem(result.error) ? result.error : undefined)
         accessToken = result.data?.access_token
-        return typeof accessToken === 'string' && accessToken.length > 0
+        const restored = typeof accessToken === 'string' && accessToken.length > 0
+        if (restored) automaticRefresh = true
+        return restored
       } catch (error) {
         if (epoch === started) accessToken = undefined
         throw error
@@ -74,7 +77,7 @@ export function createWebApi(options: Options = {}) {
     const response = await send(original.clone(), sentToken)
     if (!protectedOperation) return response
     if (epoch !== started) { await response.body?.cancel(); throw abortError() }
-    if (response.status !== 401 || loggedOut) return response
+    if (response.status !== 401 || loggedOut || !automaticRefresh) return response
     original.signal.throwIfAborted()
     const refreshed = accessToken !== sentToken && accessToken !== undefined
       ? true : await waitFor(refresh(), original.signal)
@@ -93,7 +96,9 @@ export function createWebApi(options: Options = {}) {
   async function performAuthentication(kind: 'login' | 'activate', credentials: Credentials, signal?: AbortSignal) {
     const started = ++epoch
     accessToken = undefined
-    loggedOut = true
+    // A rejected sign-in must not silently reuse a cookie. Keep explicit restore
+    // available after a service outage unless the user actually logged out.
+    automaticRefresh = false
     // Finish a prior cookie rotation before replacing the session with a login.
     if (refreshFlight) await waitFor(refreshFlight.catch(() => false), signal ?? new AbortController().signal)
     if (epoch !== started) throw abortError()
@@ -101,7 +106,7 @@ export function createWebApi(options: Options = {}) {
       ? await auth.POST('/api/v1/auth/login', { body: { ...credentials, client: 'web' }, signal })
       : await auth.POST('/api/v1/auth/activate', { body: { ...credentials, client: 'web' }, signal })
     if (epoch !== started) throw abortError()
-    if (result.data) { accessToken = result.data.access_token; loggedOut = false }
+    if (result.data) { accessToken = result.data.access_token; loggedOut = false; automaticRefresh = true }
     return result
   }
 

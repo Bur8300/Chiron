@@ -7,7 +7,7 @@
 | Owner | Abdullah Faruk Özbek |
 | Reviewer | Hasan Yalçın Arıkanoğlu |
 | Date | 9 December 2026 |
-| Status | Faruk approved publication on 9 December 2026. Peer review and backend acceptance remain pending. |
+| Status | Hasan approved the 9 December draft on 16 December 2026. The local recovery fix needs review and backend acceptance. |
 | Dependencies | The API client from PR #109; backend authentication in [#55](https://github.com/Bur8300/Chiron/issues/55) |
 
 ## Sources and scope
@@ -84,6 +84,16 @@ Use an error summary with links to invalid fields. Focus the summary after a fai
 Keep inline errors associated with their inputs. Allow paste and password managers.
 Do not display arbitrary server detail text, credentials or tokens.
 
+## Session recovery after a rejected login
+
+On 16 December, Hasan approved PR #122 at `09a16b3` and reported a recovery issue.
+If startup refresh fails with a service error, the user can still try to sign in.
+A rejected sign-in must not trigger an automatic refresh with the previous cookie.
+The explicit `Tekrar dene` action can check that cookie again after the request ends.
+A successful refresh must load the profile before the workspace opens.
+An explicit logout blocks both kinds of recovery until a new sign-in succeeds.
+This follow-up needs review.
+
 ## Integration and review gates
 
 The frontend calls `/api/v1` on its own origin.
@@ -92,7 +102,8 @@ Its SPA fallback must not return HTML for API requests.
 There is no production mock login or bypass in the application.
 Only tests replace API responses with synthetic fixtures.
 
-Before acceptance, test #55 with imported mock portal accounts, real cookie rotation and real API role/assignment checks.
+Backend issue #55 is closed. PRs #123 and #124 are now on main.
+Before acceptance, test the integrated application with imported mock portal accounts, real cookie rotation and real API role/assignment checks.
 Keep #43 open until both frontend and API checks pass together.
 Keep #56 open until the remaining WBS-2.4 scope, review and merge requirements are met.
 Faruk approved the shown draft for commit, push and PR publication on 9 December 2026.

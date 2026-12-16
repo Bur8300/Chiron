@@ -182,8 +182,13 @@ test("capture the reviewed desktop and phone layouts", async ({
     await page.setViewportSize({ width, height });
     await page.goto(route);
     await expect(page.locator("h1")).toBeVisible();
-    if (route === '/giris' || route === '/hesap-etkinlestir') {
-      await expect(page.getByRole('button', { name: route === '/giris' ? 'Giriş yap' : 'Hesabını etkinleştir', exact: true })).toBeEnabled()
+    if (route === "/giris" || route === "/hesap-etkinlestir") {
+      await expect(
+        page.getByRole("button", {
+          name: route === "/giris" ? "Giriş yap" : "Hesabını etkinleştir",
+          exact: true,
+        }),
+      ).toBeEnabled();
     }
     await page.screenshot({
       path: testInfo.outputPath(`${name}.png`),
@@ -229,4 +234,69 @@ test("validation links move keyboard focus to the invalid field", async ({
     .getByRole("link", { name: "Portal kimliğini yaz." })
     .press("Enter");
   await expect(page.getByLabel("Portal kimliği")).toBeFocused();
+});
+
+test("session recovery waits for a pending login and retries after rejection", async ({
+  page,
+}) => {
+  let refreshes = 0;
+  let finishLogin!: () => void;
+  const pendingLogin = new Promise<void>((resolve) => {
+    finishLogin = resolve;
+  });
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/login")) {
+      await pendingLogin;
+      await route.fulfill({
+        status: 401,
+        json: { code: "login_failed", status: 401 },
+      });
+    } else if (path.endsWith("/refresh")) {
+      refreshes += 1;
+      if (refreshes === 1) {
+        await route.fulfill({
+          status: 503,
+          json: { code: "unavailable", status: 503 },
+        });
+      } else {
+        await route.fulfill({
+          json: {
+            access_token: "mock-access",
+            token_type: "bearer",
+            expires_in: 900,
+          },
+        });
+      }
+    } else if (path.endsWith("/me")) {
+      await route.fulfill({
+        json: {
+          id: "mock-user",
+          portal_id: "OGR-1001",
+          full_name: "Örnek Kullanıcı",
+          role: "student",
+        },
+      });
+    } else {
+      await route.abort();
+    }
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/giris");
+  const retry = page.getByRole("button", { name: "Tekrar dene" });
+  await expect(retry).toBeVisible();
+  await page.getByLabel("Portal kimliği").fill("OGR-1001");
+  await page.getByLabel("Şifre", { exact: true }).fill("wrong-password");
+  await page.getByRole("button", { name: "Giriş yap", exact: true }).click();
+  try {
+    await expect(retry).toBeDisabled({ timeout: 2000 });
+  } finally {
+    finishLogin();
+  }
+  await expect(
+    page.getByText("Portal kimliği veya şifre hatalı."),
+  ).toBeVisible();
+  await retry.click();
+  await expect(page).toHaveURL(/ogrenci\/dersler$/);
+  expect(refreshes).toBe(2);
 });

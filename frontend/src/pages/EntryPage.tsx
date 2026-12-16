@@ -148,7 +148,11 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
           {session.status === "unavailable" && (
             <div className="auth-notice" role="status">
               <p>{tr.auth.unavailable}</p>
-              <button className="text-button" onClick={() => void restore()}>
+              <button
+                className="text-button"
+                disabled={pending}
+                onClick={() => void restore()}
+              >
                 {tr.auth.retry}
               </button>
             </div>

@@ -335,3 +335,26 @@ test("pending login prevents duplicate submissions", async () => {
   complete(problem());
   await screen.findByText("Portal kimliği veya şifre hatalı.");
 });
+
+test("retry after a failed restore and wrong password checks the cookie again", async () => {
+  let attempts = 0;
+  const fetch = open("/giris", (request) => {
+    if (request.url.endsWith("/refresh")) {
+      attempts += 1;
+      return attempts === 1 ? problem(503, "unavailable") : token();
+    }
+    if (request.url.endsWith("/login")) return problem();
+    if (request.url.endsWith("/me")) return account("teacher");
+    throw new Error("Unexpected request");
+  });
+  await screen.findByRole("button", { name: "Tekrar dene" });
+  await credentials();
+  await screen.findByText("Portal kimliği veya şifre hatalı.");
+  expect(attempts).toBe(1);
+  await userEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
+  expect(attempts).toBe(2);
+  await screen.findByRole("heading", { name: "Öğrenci takibi" });
+  expect(
+    fetch.mock.calls.filter(([r]) => r.url.endsWith("/login")),
+  ).toHaveLength(1);
+});
