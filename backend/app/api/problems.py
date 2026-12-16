@@ -63,7 +63,8 @@ async def http_problem(request: Request, error: HTTPException) -> JSONResponse |
     """
     index = getattr(request.app.state, "web_index", None)
     if error.status_code == 404 and index and _is_page(request):
-        return FileResponse(index)
+        # no-cache: after a deployment, an old index.html asks for JS files that do not exist.
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
     code, detail = HTTP_ERRORS.get(error.status_code, ("http_error", str(error.detail)))
     return _problem(error.status_code, code, detail, error.headers)
 

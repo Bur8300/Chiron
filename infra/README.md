@@ -73,6 +73,8 @@ gcloud sql databases create chiron --instance=chiron-db
 gcloud sql users create chiron --instance=chiron-db --password=<DB_PASSWORD>
 ```
 
+The password goes into the URL of `DATABASE_URL` (step 6). Use only letters and numbers in it, for example `openssl rand -hex 24`. Otherwise URL-encode it in step 6.
+
 Cloud SQL has pgvector 0.8.5 for PostgreSQL 17. The migration `CREATE EXTENSION vector` needs a user with the role `cloudsqlsuperuser`. Users made with `gcloud sql users create` have it.
 
 ### 5. Valkey (section 7). Deadline for a working connection: 20.12.2026

@@ -75,6 +75,12 @@ def test_the_root_is_the_web_application(web: TestClient) -> None:
     assert "Chiron" in response.text
 
 
+@pytest.mark.parametrize("path", ["/", "/giris"])
+def test_the_browser_does_not_keep_an_old_index_html(web: TestClient, path: str) -> None:
+    # After a deployment, an old index.html asks for JS files that do not exist any more.
+    assert web.get(path).headers["cache-control"] == "no-cache"
+
+
 def test_a_file_of_the_web_application_is_served(web: TestClient) -> None:
     assert web.get("/assets/app.js").text == "console.log(1)"
 
