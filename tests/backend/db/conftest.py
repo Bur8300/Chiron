@@ -3,6 +3,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import asyncpg
 import pytest
@@ -78,3 +79,37 @@ def sql(database_url: str):
         return asyncio.run(go())
 
     return run
+
+
+@pytest.fixture
+def app_database(database_url: str, alembic_config: Config, monkeypatch: pytest.MonkeyPatch):
+    """A migrated test database that the application code uses through DATABASE_URL."""
+    from alembic import command
+    from app.db.session import session_factory
+
+    command.upgrade(alembic_config, "head")
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    # The engine is cached and belongs to one event loop. Each test starts a new one.
+    session_factory.cache_clear()
+    yield database_url
+    session_factory.cache_clear()
+
+
+@pytest.fixture
+def redis_url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """An empty Redis database for one test (job queue, WBS-1.7)."""
+    from redis import Redis
+
+    url = os.environ.get("REDIS_URL")
+    if not url and os.environ.get("CI"):
+        pytest.fail("REDIS_URL is not set in CI. The job queue tests must run in CI.")
+    if not url:
+        pytest.skip("REDIS_URL is not set. Start infra/docker-compose.yml to run job queue tests.")
+    # Database 15, so a test never empties the queue of a running local worker (database 0).
+    url = urlsplit(url)._replace(path="/15").geturl()
+    client = Redis.from_url(url)
+    client.flushdb()
+    monkeypatch.setenv("REDIS_URL", url)
+    yield url
+    client.flushdb()
+    client.close()

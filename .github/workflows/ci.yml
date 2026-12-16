@@ -35,8 +35,19 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 15
+      # Redis for the job queue tests (WBS-1.7). Without REDIS_URL, pytest skips them.
+      redis:
+        image: redis:8.12-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
     env:
       DATABASE_URL: postgresql+asyncpg://chiron:chiron@localhost:5432/chiron
+      REDIS_URL: redis://localhost:6379/0
     defaults:
       run:
         working-directory: backend

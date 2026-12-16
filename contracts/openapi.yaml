@@ -154,7 +154,8 @@ paths:
         The mobile applications use this to keep the user logged in (FR-40).
         The mobile applications send the refresh token in the body. The web application sends no body,
         and the browser sends the `chiron_refresh` cookie (see `TokenPair`).
-        If a revoked refresh token is used again, the API revokes all refresh tokens of the user (reuse detection).
+        If a revoked refresh token of an active session is used again after 10 seconds, the API revokes all
+        refresh tokens of the user (reuse detection, docs/design/sessions.md section 3.2).
       operationId: refreshTokens
       security: []
       parameters:
@@ -990,6 +991,8 @@ paths:
     get:
       tags: [admin]
       summary: Get the teachers and students assigned to the administrator
+      description: |
+        Each student of the administrator is in `students` of a teacher, in `unassigned_students`, or in both (FR-08).
       operationId: getAssignments
       x-roles: [administrator]
       x-access: assigned
@@ -1955,8 +1958,20 @@ components:
     # ---------------- admin
     AssignmentTree:
       type: object
-      required: [teachers, unassigned_students]
+      required: [administrators, teachers, unassigned_students]
       properties:
+        administrators:
+          type: array
+          description: The other administrators. The administrator can move a teacher or a student to them.
+          items:
+            type: object
+            required: [id, full_name]
+            properties:
+              id:
+                type: string
+                format: uuid
+              full_name:
+                type: string
         teachers:
           type: array
           items:
@@ -1972,10 +1987,31 @@ components:
                 $ref: "#/components/schemas/Subject"
               students:
                 type: array
+                description: Only the students of the administrator. The teacher can have other students.
                 items:
                   $ref: "#/components/schemas/StudentRef"
         unassigned_students:
           type: array
-          description: Students of the administrator who have no teacher in a subject.
+          description: |
+            Students of the administrator who have no teacher of this administrator in one or more subjects.
+            A student with no class is also here. Then `subjects` is empty and `class_name` is an empty string.
+            A student of a class with no courses is also here. Then `subjects` is empty.
           items:
-            $ref: "#/components/schemas/StudentRef"
+            allOf:
+              - $ref: "#/components/schemas/StudentRef"
+              - type: object
+                required: [subjects]
+                properties:
+                  subjects:
+                    type: array
+                    items:
+                      type: object
+                      required: [subject]
+                      properties:
+                        subject:
+                          $ref: "#/components/schemas/Subject"
+                        teacher_name:
+                          type: string
+                          description: |
+                            The teacher of the student, if this teacher has another administrator. Not present if the student has no teacher.
+                            If the subject has more than one course, this is the teacher of one of these courses.
