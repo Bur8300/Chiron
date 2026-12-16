@@ -42,7 +42,7 @@ The commands were checked against the Google documentation on 16.12.2026, but no
 
 1. Sign up for the free trial ($300, 90 days). Do **not** click "Activate full account" or "Upgrade". A free-trial account closes by itself at the end, and nothing is charged.
 2. Create a project. Its ID is `<PROJECT>` below.
-3. Billing > Budgets and alerts: a budget of $300 with alerts at 50% and 90% (section 10).
+3. Billing > Budgets and alerts: a budget equal to the free credit, in the currency of the account (for example ₺15,203 for $300). Use a custom date range that ends on the last day of the trial. Untick both "Savings" boxes, because the credit otherwise hides the cost. Add alerts at 50%, 90% and 100% (section 10).
 4. IAM: add Burak as a second Owner, so the deployment does not depend on one person.
 
 ### 2. Settings for the commands
