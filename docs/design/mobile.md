@@ -5,7 +5,7 @@
 | WBS activity | WBS-12.1 Mobile application design (task T-12, deliverable D-08, issue #35) |
 | Owners | Hasan Yalçın Arıkanoğlu (flows and screens), Abdullah Faruk Özbek (phone layouts), Burak Emre Polat (Capacitor setup) |
 | Reviewer | Abdullah Faruk Özbek (for Section 2) |
-| Status | Draft, 07.12.2026 (Section 2 ready for review; Sections 3 and 4 reserved for Faruk and Burak) |
+| Status | Draft, 16.12.2026 (Section 2 updated after Faruk review; Sections 3 and 4 reserved for Faruk and Burak) |
 
 **Sources:**
 
@@ -124,11 +124,12 @@ sequenceDiagram
 
 1. The mobile app sends `client: "mobile"` on `POST /api/v1/auth/login` and `POST /api/v1/auth/activate`.
 2. The app stores **only** `refresh_token` in phone secure storage (Keychain on iOS, Keystore on Android) and keeps the 15-minute `access_token` in memory (FR-40). It never writes tokens to `localStorage` or `sessionStorage`.
-3. On cold start, the app reads `refresh_token` from secure storage and calls `POST /api/v1/auth/refresh`. On `200`, it saves the rotated `refresh_token` immediately before making other calls (to avoid reuse-detection revocation in `access-privacy.md` section 3.4), then calls `GET /api/v1/me` to route to the role's start page.
-4. When any authenticated API call returns `401`, the app attempts one `POST /api/v1/auth/refresh` (serialized so parallel requests share one refresh call) and retries the request. If refresh fails with `401`, the app deletes the stored token, clears navigation history and opens `Giriş yap`.
-5. On log out (UC-01 A2), the app calls `POST /api/v1/auth/logout` with `{refresh_token}`, deletes `refresh_token` from secure storage even if the network call fails, clears in-memory tokens and history, and opens `Giriş yap` (FR-04, FR-40).
-6. **30-day refresh lifetime note:** `access-privacy.md` section 3.1 sets a 30-day expiry on `refresh_token`. Active users rotate the token on every launch and stay logged in; a phone unused for 30 days returns to `Giriş yap`.
-7. If the device has no network on cold start, the app does **not** delete `refresh_token`; it shows the offline state (M5) and retries M1 when connectivity returns.
+3. **Session-generation guard (refresh vs logout ordering):** the mobile auth controller keeps a monotonic `sessionGeneration` counter (matching web `useSession.ts` / `client.ts`) incremented on every login, expiry reset, and logout. Every cold-start refresh, `401`-triggered refresh, `/me` load, and protected request replay captures `startedGeneration = sessionGeneration`. If `startedGeneration !== sessionGeneration` when a response arrives, the result is discarded — it must **never** write tokens to secure storage, replay protected requests, or navigate to a protected page.
+4. On cold start, the app reads `refresh_token` from secure storage and calls `POST /api/v1/auth/refresh`. On `200` (and only if `startedGeneration === sessionGeneration`), it saves the rotated `refresh_token` immediately before making other calls (to avoid reuse-detection revocation in `access-privacy.md` section 3.4), then calls `GET /api/v1/me` to route to the role's start page.
+5. When any authenticated API call returns `401`, the app attempts one `POST /api/v1/auth/refresh` (serialized so parallel requests share one refresh call) and retries the request only if `startedGeneration === sessionGeneration`. If refresh fails with `401`, the app increments `sessionGeneration`, deletes the stored token, clears navigation history and opens `Giriş yap`.
+6. On log out (UC-01 A2), the app immediately increments `sessionGeneration`, aborts pending protected requests, clears in-memory `access_token`, deletes `refresh_token` from secure storage, clears cached summary PDFs and navigation history, and opens `Giriş yap` (FR-04, FR-40). Before sending `POST /api/v1/auth/logout`, it awaits any in-flight refresh (without writing the late token back to storage) so the server revokes the latest rotated `refresh_token` as well. If `POST /api/v1/auth/logout` fails over the network, the app stays signed out locally (with `sessionGeneration` still blocking any late refresh writeback or navigation) and offers a retry-logout notice so the student can retry server revocation.
+7. **30-day refresh lifetime note:** `access-privacy.md` section 3.1 sets a 30-day expiry on `refresh_token`. Active users rotate the token on every launch and stay logged in; a phone unused for 30 days returns to `Giriş yap`.
+8. If the device has no network on cold start, the app does **not** delete `refresh_token`; it shows the offline state (M5) and retries M1 when connectivity returns.
 
 **Difference from web:** the web app receives the refresh token in an `HttpOnly; SameSite=Strict` cookie and sends no body on refresh or logout. The mobile app sends `client: "mobile"` and passes `refresh_token` in the JSON body.
 
@@ -142,8 +143,9 @@ flowchart TD
     K["Kaynaklarım: user taps 'PDF yükle'"] --> P["Phone file picker opens (Android picker / iOS Files)"]
     P -->|User cancels| K
     P -->|User picks a file| U["POST /api/v1/courses/{id}/sources (multipart + Bearer token)"]
-    U -->|Connection lost| N["Offline message (M5). Source is not added."]
-    N --> K
+    U -->|"Connection lost"| N["Outcome unknown (M5): server may have accepted upload before 202 dropped"]
+    N --> L["On reconnect, reload GET /api/v1/courses/{id}/sources before offering re-upload"]
+    L --> K
     U --> C{"Backend validates format, 32 MB, 20 sources"}
     C -->|4xx Problem JSON| E["Show Turkish reason and accepted formats (FR-15)"]
     E --> K
@@ -156,7 +158,8 @@ flowchart TD
 2. The app opens the native document picker (Android system picker / iOS Files), filtered to `application/pdf` (plus DOCX and PPTX MIME types per `docs/design/rag.md`).
 3. Canceling the picker returns to `Kaynaklarım` with no error.
 4. The app uploads the selected file via `multipart/form-data` with the Bearer `access_token`, then polls `GET /api/v1/sources/{source_id}` until `ready` or `failed`.
-5. **Proposal:** do not offer the phone camera as a source option. Photos of paper have no extractable text layer and would fail FR-15.
+5. **Lost connection during upload (unknown outcome):** because the backend can save the source and enqueue processing before its `202` response reaches the phone, a connection drop during upload does **not** mean the source was rejected. The app shows an offline/uncertain-outcome message (M5) instead of claiming the file was not added, and on reconnect reloads `GET /api/v1/courses/{course_id}/sources` to check whether the file already appears (`processing` or `ready`) before letting the student upload again — avoiding duplicate files and protecting the 20-source limit.
+6. **Proposal:** do not offer the phone camera as a source option. Photos of paper have no extractable text layer and would fail FR-15.
 
 #### M3. Download and open a summary PDF
 
@@ -245,9 +248,9 @@ WBS-12.3 and WBS-12.2 write the following tests **before** implementing the Capa
 | MOB-01 | `tests/mobile/authStorage.test.ts` | FR-40 | Login with `client: "mobile"` | `refresh_token` saved to secure storage; nothing written to `localStorage`/`sessionStorage`; `access_token` in memory only |
 | MOB-02 | `tests/mobile/authStorage.test.ts` | FR-40 | Cold start with valid stored token | Calls `/auth/refresh`, saves rotated `refresh_token`, calls `/me`, routes to role start page |
 | MOB-03 | `tests/mobile/authStorage.test.ts` | FR-04, FR-40 | Cold start with revoked/expired token (`401`) | Deletes stored token and opens `Giriş yap` |
-| MOB-04 | `tests/mobile/authStorage.test.ts` | FR-04, FR-40 | Logout action | Calls `/auth/logout` with `{refresh_token}`, clears secure storage, cached PDFs and history, opens `Giriş yap` |
+| MOB-04 | `tests/mobile/authStorage.test.ts` | FR-04, FR-40 | Logout (normal, during in-flight refresh, and failed `/auth/logout`) | Increments `sessionGeneration`, clears secure storage/cached PDFs/history, opens `Giriş yap`; late refresh response is discarded (no token writeback, no replay, no protected navigation); failed logout stays signed out locally and offers retry |
 | MOB-05 | `tests/mobile/authStorage.test.ts` | UC-13 E1 | Cold start while offline | Keeps stored `refresh_token`, shows offline state, retries on reconnect |
-| MOB-06 | `tests/mobile/files.test.ts` | FR-39 | Pick PDF and upload | Opens picker with PDF filter, sends `multipart/form-data` + Bearer token, handles cancel silently |
+| MOB-06 | `tests/mobile/files.test.ts` | FR-39 | Pick PDF and upload (normal, cancel, and disconnect after server acceptance) | Opens picker with PDF filter, sends `multipart/form-data` + Bearer token, handles cancel silently; on disconnect before `202`, shows unknown-outcome state and reconciles via `GET /courses/{id}/sources` on reconnect without duplicate re-upload |
 | MOB-07 | `tests/mobile/files.test.ts` | FR-39, NFR-03 | Open ready summary PDF | Fetches `/summaries/{id}/pdf` with Bearer token, writes file, calls native opener, shows error if no viewer |
 | MOB-08 | `tests/mobile/backButton.test.ts` | FR-41 | Android back button | Closes open menu/dialog first; pops route stack; never returns to `Giriş yap` after login or to app after logout |
 | MOB-09 | `tests/mobile/smoke/` | NFR-13, NFR-16 | Android 10+ emulator (CI) & iOS 15+ simulator | All 9 screens usable at 360 px, login→upload→PDF→back flow passes |
