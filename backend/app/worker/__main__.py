@@ -7,14 +7,19 @@ import asyncio
 import logging
 
 import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
-from app.worker import queue, runner
+from app.services.storage import get_storage
+from app.worker import cleanup, queue, runner
 
 
 async def main() -> None:
     # ponytail: no signal handler. A job stopped by a shutdown stays `running` until the
     # sweeper fails it with `internal_error`. Add a graceful stop in WBS-9.2 if Cloud Run needs it.
     async with queue.connect() as redis:
-        await runner.work(redis, asyncio.Event())
+        cleaner = asyncio.create_task(cleanup.cleanup_forever(get_storage()))
+        try:
+            await runner.work(redis, asyncio.Event())
+        finally:
+            cleaner.cancel()
 
 
 if __name__ == "__main__":
