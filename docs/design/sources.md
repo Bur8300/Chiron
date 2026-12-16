@@ -118,10 +118,13 @@ A source of another student, or a source that does not exist, gives `404 not_fou
 
 ### 5.1 `uploadSource`
 
+The API checks the user and the course before it reads the body. So a caller without a login cannot send a large file.
+For this reason, the endpoint has no `UploadFile` parameter: FastAPI reads the whole body of such an endpoint first.
+
 Checks, in this order:
 
 1. `OwnCourse`. A course that the student does not take gives `404`.
-2. Size. The API reads the upload and stops after 32,000,000 bytes. A larger file gives `413 file_too_large`. An empty file gives `415 unsupported_format`.
+2. Size. The API stops reading a little after 32,000,000 bytes (64 KiB more, for the multipart headers). A file larger than 32,000,000 bytes gives `413 file_too_large`. An empty file, or a request without a file, gives `415 unsupported_format`.
 3. Format. The file must start with `%PDF-`. Another file gives `415 unsupported_format`. The message lists the accepted format: PDF.
 4. Limit. If the student has 20 sources in the course, the API gives `409 source_limit_reached`. All sources count: `processing`, `ready` and `failed`. A student deletes a failed source to free its place.
 
@@ -134,6 +137,11 @@ Then the API stores the file in this order (proposal of Burak). The order is saf
 5. Answer `202` with the source.
 
 If step 2 or step 3 fails, the row stays in `storage_deletions`, and the cleanup loop deletes the file after 45 minutes. If step 4 fails, the sweeper of WBS-1.7 adds the job later.
+
+- A storage error in step 2 gives `503 storage_unavailable`.
+- If the row is not in `storage_deletions` in step 3, the cleanup loop took it, because the upload was slower than 45 minutes. Then the API saves no source, writes the key again and gives `503 storage_unavailable`.
+
+The file name has no path and no control characters. It has at most 255 characters.
 
 Two parallel uploads can both pass the limit check of step 4 of the checks. The 21st source is then possible. Metin accepts this: the limit protects the cost, and one extra source does not change it. Section 11 keeps it open for the review.
 
@@ -153,7 +161,7 @@ A source can be deleted while its job runs. Then the job finds no source at the 
 
 ### 5.5 `downloadSourceFile`
 
-The API reads the file from the storage and sends it as `application/octet-stream`, as the contract says. The `Content-Disposition` header has the original file name. A storage error gives `503`.
+The API reads the file from the storage and sends it as `application/octet-stream`, as the contract says. The `Content-Disposition` header has the original file name. A storage error gives `503 storage_unavailable`.
 
 ## 6. The `source_processing` job
 
@@ -209,7 +217,7 @@ A `source_processing` job does not run again: `retryJob` accepts only `summary` 
 | Endpoints | `backend/app/api/sources.py` |
 | Storage interface | `backend/app/services/storage.py` |
 | Cleanup loop | `backend/app/worker/cleanup.py`, started by `backend/app/worker/__main__.py` |
-| Parsing, paragraphs, table of contents | `backend/app/ai/rag/parsing.py`, `backend/app/ai/rag/toc.py` |
+| Parsing, paragraphs, table of contents | `backend/app/ai/rag/pdf.py`, `backend/app/ai/rag/passages.py`, `backend/app/ai/rag/toc.py` |
 | EVREN embeddings | `backend/app/ai/rag/embedding.py` |
 | Job handler | `backend/app/services/sources/processing.py` |
 
@@ -266,6 +274,7 @@ The worst file uses about 20% of the 2-minute limit. The runs were outside the p
 
 | Question | Proposal | Who decides |
 |---|---|---|
+| The contract does not list `503 storage_unavailable` for `uploadSource` and `downloadSourceFile`. | Add it to the contract in a small PR. | Burak (WBS-1.1) |
 | Two parallel uploads can pass the limit of 20 sources (section 5.1). | Accept it. Metin agrees. | Review |
 | The age of a `storage_deletions` row before the cleanup (section 4.4) | 45 minutes (Metin). Burak proposed 1 hour. | Review |
 | Many uploads at the same time: 5 jobs share the 4 EVREN requests of a worker. A job can then take longer than in section 9. | The load test measures it (WBS-10.3). | WBS-10.3 |
