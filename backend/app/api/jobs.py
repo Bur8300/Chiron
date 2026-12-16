@@ -9,16 +9,14 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import Session, Student, require_role
 from app.api.problems import ProblemError
 from app.db.models import Job, Quiz, QuizSource, Source, Summary, SummarySource, User
-from app.db.session import get_session
 from app.worker import queue
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
-CurrentUser = Annotated[User, Depends(get_current_user)]
-Session = Annotated[AsyncSession, Depends(get_session)]
+StudentOrAdministrator = Annotated[User, Depends(require_role("student", "administrator"))]
 
 
 class JobOut(BaseModel):
@@ -44,11 +42,6 @@ async def _own_job(session: AsyncSession, job_id: uuid.UUID, user: User) -> Job:
     return job
 
 
-def _require_role(user: User, *roles: str) -> None:
-    if user.role not in roles:
-        raise ProblemError(403, "forbidden", "Bu işlem için yetkin yok.")
-
-
 async def _sources_ready(session: AsyncSession, job: Job) -> bool:
     """All selected sources of a summary or quiz job are `ready`, and there is at least one."""
     if job.type == "summary":
@@ -60,14 +53,12 @@ async def _sources_ready(session: AsyncSession, job: Job) -> bool:
 
 
 @router.get("/{job_id}", response_model=JobOut)
-async def get_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> Job:
-    _require_role(user, "student", "administrator")
+async def get_job(job_id: uuid.UUID, user: StudentOrAdministrator, session: Session) -> Job:
     return await _own_job(session, job_id, user)
 
 
 @router.post("/{job_id}/retry", response_model=JobOut, status_code=202)
-async def retry_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> Job:
-    _require_role(user, "student")
+async def retry_job(job_id: uuid.UUID, user: Student, session: Session) -> Job:
     job = await _own_job(session, job_id, user)
     if job.status != "failed":
         raise ProblemError(409, "job_not_failed", "Bu iş başarısız olmadı.")

@@ -1,14 +1,16 @@
-# Login and student wireframes
+# Login, student and staff wireframes
 
 **Activity:** WBS-11.3. **Issue:** [#32](https://github.com/Bur8300/Chiron/issues/32).
 **Owner:** Abdullah Faruk Özbek. **Reviewer:** Hasan Yalçın Arıkanoğlu.
-**Date:** 13 November 2026. **Status:** Proposed layouts for review.
+**Date:** Updated 2 December 2026. **Status:** Faruk approved publication of the staff additions on 2 December. Hasan's review is pending. Earlier student layouts retain their review history below.
 
 ## Scope and prototype
 
-This first slice covers login, account activation and the student pages.
-Teacher and administrator wireframes remain pending for W6 in the recovery plan.
-The full issue is not complete. A PR for this slice must say `Refs #32`.
+The original slice covers login, account activation and the student pages.
+The 29 November additions cover teacher and administrator dashboards and account management.
+The supplied team message calls these UI-08 and UI-09. These report labels do not replace the UC or FR identifiers.
+The 2 December update adds a shared account screen for all roles.
+The full issue remains open until review, publication and the prototype handoff are complete. A PR for this slice must say `Refs #32`.
 
 Open the [clickable navigation prototype](index.html) locally.
 GitHub's file view shows its source, not the running prototype.
@@ -32,6 +34,10 @@ Run `python3 generate.py` to recreate them from the reviewed screen definitions.
 | Summary | UC-06; FR-21, FR-25 | [Image](summaries-desktop.svg) | [Image](summaries-phone.svg) |
 | Quiz and results | UC-07; FR-22 to FR-25 | [Image](quiz-desktop.svg) | [Image](quiz-phone.svg) |
 | Weekly plan | UC-08; FR-27 to FR-31 | [Image](planner-desktop.svg) | [Image](planner-phone.svg) |
+| UI-08: Teacher student panel | UC-09; FR-07, FR-32, FR-34 | [Image](teacher-dashboard-desktop.svg) | [Image](teacher-dashboard-phone.svg) |
+| UI-08: Administrator student panel | UC-10; FR-07, FR-33, FR-34 | [Image](admin-dashboard-desktop.svg) | [Image](admin-dashboard-phone.svg) |
+| My account | UC-01; FR-03, FR-04, FR-06 | [Image](account-desktop.svg) | [Image](account-phone.svg) |
+| UI-09: Assignments and accounts | UC-02; FR-08, FR-09, FR-12 | [Image](assignments-desktop.svg) | [Image](assignments-phone.svg) |
 
 UC-11 and UC-12 are backend/background flows, not separate student screens.
 UC-13 uses the same flows on phones. Native file selection, PDF opening and secure token storage need the mobile design owners' decisions.
@@ -66,11 +72,11 @@ DOCX and PPTX are Should scope in FR-14; PDF is the Must baseline.
 
 ## Submission and review
 
-These are design inputs for `docs/DesignSpec.md`, not a formal report release.
+These are inputs for `docs/RequirementsAnalysis.md` and `docs/DesignSpec.md`, not a formal report release.
 The supplied Project Submission and Tracking Guide says the grade uses the released report version.
 The report owners must include the reviewed diagrams and decisions in that submission.
-Issue #32 lists 22 November; the recovery brief targets this student/login slice by 20 November.
-Confirm the schedule with Burak instead of silently changing it.
+Issue #32 lists 29 November when checked on 29 November. Earlier dates below describe the original slice.
+Requirements Analysis was released on 29 November from its document branch. PR #107 uses separate UI-08/09 report exports. Its approved exports are not replaced by this draft.
 
 Codex drafted these wireframes and notes from Requirements Specification v1.0.
 Faruk reviewed the original draft before publication. Hasan approved PR #41 on 12 November and left follow-up comments.
@@ -96,10 +102,41 @@ This checks the artifact files and navigation, not student usability or final fe
 The sample filenames, answer and passage only show the proposed layout. They are not real sources or AI output.
 The planner's sample rates and topics follow the UC-08 acceptance scenario. Hours follow the FR-29 note.
 Controls inside the SVG images are drawings. The HTML prototype provides screen navigation only.
-Teacher and administrator screens remain outside this slice.
+Teacher and administrator screens remained outside the 13 November slice.
 
 All 16 exports loaded in Chrome on 13 November. Both sizes of all eight screens passed navigation checks.
 Browser checks found no text outside the SVG canvas. Sources, questions and planner were visually inspected at both sizes.
 The question-page footer overlap found during inspection was corrected.
 The generator reproduces the checked-in SVG and manifest files exactly.
 These checks do not replace the student usability study.
+
+## Staff additions on 29 November
+
+The additions retain the existing grayscale palette, system font, sidebar and labelled controls.
+The phone layouts stack the desktop rows and forms at 360 px. Long pages include alternative-state annotations.
+UI/UX Pro Max supplied responsive table guidance. Its marketing-page suggestion did not fit the task and was not applied.
+The original 16 SVG files are unchanged.
+
+- Teacher panels show only assigned students and the teacher's subject. Administrator panels offer subject and class filters.
+- Token usage has separate start and end dates. Both dates are inclusive. The current contract accepts a class filter for token usage, but no subject filter. The layout states this difference.
+- Missing grades show no performance data, not a zero success rate. A period with no AI usage shows zero tokens.
+- Assignment changes have explicit save or move actions. Keep the selected values on failure and show the result after saving.
+- Students without a teacher remain visible for assignment. Moving a teacher to another administrator does not move the students automatically.
+- Portal imports add new accounts and preserve existing assignments. Account deletion names the selected account and requires confirmation.
+- Only assigned students and teachers can be deleted. Administrator accounts are excluded. Deleting a teacher leaves the students without that teacher in the subject.
+
+Sources: Requirements Specification UC-02, UC-09, UC-10; `contracts/openapi.yaml` dashboard and admin paths.
+The supplied UI-09 screenshot was reviewed after these local drafts were created. Its layout and Turkish labels fit the existing style.
+Suggested changes to that screenshot: show an explicit assignment save action with feedback, and include the unassigned-student state.
+The updated UI-08 and UI-09 report exports were reviewed later in PR #107. Faruk approved that PR on 29 November. That approval does not cover these separate reusable staff and phone additions.
+The screenshot uses WBS-11.4 for its analysis-report context; these reusable wireframes belong to WBS-11.3.
+
+The image controls are drawings. The prototype supports screen and size navigation only; it does not implement saving, deletion or authentication.
+The sample identities, rates and token counts illustrate layout and are not student records or measured results.
+Faruk approved publication on 2 December. Hasan must review the additions. See [validation](../../testing/staff-wireframes.md).
+
+## Account and navigation update on 2 December
+
+The account screen shows read-only fields from `GET /api/v1/me`. It includes logout and failure states from the merged access design. No profile-edit or password-change endpoint is proposed.
+The prototype has a keyboard skip link. Staff navigation includes the account screen.
+There are 24 exports: the 16 original files, six staff views and two account views. The original 16 exports are unchanged.

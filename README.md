@@ -67,9 +67,9 @@ uv sync --locked
 uv run fastapi dev app/main.py
 ```
 
-Open `http://localhost:8000/health`. The skeleton returns `{"status":"ok"}`.
-The backend currently has only a health endpoint. Login, portal data and AI services are not implemented on the main revision inspected on 12 November 2026 (`e7f2398`).
-The background jobs (WBS-1.7) need PostgreSQL and Redis. Start them from the repository root:
+Set the variables below first. Without `JWT_SECRET`, the API does not start.
+Open `http://localhost:8000/health`. The API returns `{"status":"ok"}`.
+Login and the background jobs need PostgreSQL and Redis. Start them from the repository root:
 
 ```sh
 docker compose -f infra/docker-compose.yml up -d --wait
@@ -81,12 +81,14 @@ Then set these variables, apply the migrations and start the worker in another t
 cd backend
 export DATABASE_URL=postgresql+asyncpg://chiron:chiron@localhost:5432/chiron
 export REDIS_URL=redis://localhost:6379/0
+export JWT_SECRET="$(openssl rand -hex 32)"
 uv run alembic upgrade head
 uv run python -m app.worker
 ```
 
-The API process also needs both variables. With them set, `uv run pytest` also runs the database and job queue tests.
+The API process also needs these variables. A new `JWT_SECRET` ends all access tokens, so keep the same value in a terminal. With the database and Redis variables set, `uv run pytest` also runs the database and job queue tests.
 Without them, these tests are skipped and the coverage check (80%) fails locally. CI always runs them.
+`CORS_ORIGINS` and `TRUSTED_PROXY_COUNT` are optional for the API ([sessions note](docs/design/sessions.md), section 4).
 `WORKER_CONCURRENCY` (default 5) sets the number of parallel jobs in one worker. `LOST_WORKER_MINUTES` (default 30) sets when the worker fails a `portal_import` or `weekly_planning` job of a stopped worker.
 
 Source processing (WBS-4.3, [sources design](docs/design/sources.md)) uses these variables:

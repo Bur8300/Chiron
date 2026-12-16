@@ -82,7 +82,8 @@ export interface paths {
          *     The mobile applications use this to keep the user logged in (FR-40).
          *     The mobile applications send the refresh token in the body. The web application sends no body,
          *     and the browser sends the `chiron_refresh` cookie (see `TokenPair`).
-         *     If a revoked refresh token is used again, the API revokes all refresh tokens of the user (reuse detection).
+         *     If a revoked refresh token of an active session is used again after 10 seconds, the API revokes all
+         *     refresh tokens of the user (reuse detection, docs/design/sessions.md section 3.2).
          */
         post: operations["refreshTokens"];
         delete?: never;
@@ -614,7 +615,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the teachers and students assigned to the administrator */
+        /**
+         * Get the teachers and students assigned to the administrator
+         * @description Each student of the administrator is in `students` of a teacher, in `unassigned_students`, or in both (FR-08).
+         */
         get: operations["getAssignments"];
         put?: never;
         post?: never;
@@ -1097,15 +1101,35 @@ export interface components {
             request_count: number;
         };
         AssignmentTree: {
+            /** @description The other administrators. The administrator can move a teacher or a student to them. */
+            administrators: {
+                /** Format: uuid */
+                id: string;
+                full_name: string;
+            }[];
             teachers: {
                 /** Format: uuid */
                 id: string;
                 full_name: string;
                 subject: components["schemas"]["Subject"];
+                /** @description Only the students of the administrator. The teacher can have other students. */
                 students: components["schemas"]["StudentRef"][];
             }[];
-            /** @description Students of the administrator who have no teacher in a subject. */
-            unassigned_students: components["schemas"]["StudentRef"][];
+            /**
+             * @description Students of the administrator who have no teacher of this administrator in one or more subjects.
+             *     A student with no class is also here. Then `subjects` is empty and `class_name` is an empty string.
+             *     A student of a class with no courses is also here. Then `subjects` is empty.
+             */
+            unassigned_students: (components["schemas"]["StudentRef"] & {
+                subjects: {
+                    subject: components["schemas"]["Subject"];
+                    /**
+                     * @description The teacher of the student, if this teacher has another administrator. Not present if the student has no teacher.
+                     *     If the subject has more than one course, this is the teacher of one of these courses.
+                     */
+                    teacher_name?: string;
+                }[];
+            })[];
         };
     };
     responses: {
