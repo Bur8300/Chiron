@@ -133,7 +133,12 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v3.0.1
       - run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
-      - run: docker build -f infra/Dockerfile -t "$IMAGE" . && docker push "$IMAGE"
+      - run: docker build -f infra/Dockerfile -t "$IMAGE" .
+      # Test this build, so the pushed image is the tested image (same test as the image job).
+      - run: >-
+          docker run --rm --user root -v "$PWD/tests/backend:/tests"
+          "$IMAGE" sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
+      - run: docker push "$IMAGE"
       # Migrations first, so the new code finds the new schema (section 9). The job, the service
       # and the worker pool keep their other settings (secrets, Cloud SQL, network) from the setup.
       - run: gcloud run jobs deploy chiron-migrate --image "$IMAGE" --region "$REGION" --execute-now --wait

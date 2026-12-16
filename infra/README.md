@@ -119,24 +119,31 @@ gcloud storage buckets add-iam-policy-binding gs://$PROJECT-sources \
 
 ### 8. The three Cloud Run resources
 
-They start with the public sample image of Google. The deploy job of CI later changes only the image, and the other settings stay (section 9).
-The worker pool cannot start with the sample image (it has no Python). It starts after the first deployment from CI.
+Build and push the image once from Cloud Shell, so all three start with the real image. A sample image does not work: the worker pool needs Python.
+Use the branch `main` after the merge of WBS-9.2. Before the merge, use `feat/wbs-9-2-docker-gcp`.
+The deploy job of CI later changes only the image, and the other settings stay (section 9).
 
 ```sh
-export SAMPLE=us-docker.pkg.dev/cloudrun/container/hello SQL=$PROJECT:$REGION:chiron-db
+git clone --depth 1 --branch main https://github.com/Bur8300/Chiron.git && cd Chiron
+export IMAGE=$REGION-docker.pkg.dev/$PROJECT/chiron/chiron:setup
+gcloud auth configure-docker $REGION-docker.pkg.dev --quiet
+docker build -f infra/Dockerfile -t $IMAGE . && docker push $IMAGE
+
+export SQL=$PROJECT:$REGION:chiron-db
 export REDIS_URL=redis://<Valkey address>:6379/0
 
-gcloud run jobs create chiron-migrate --image=$SAMPLE --region=$REGION --service-account=$RUN_SA \
+gcloud run jobs create chiron-migrate --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
   --command=alembic --args=upgrade,head --set-cloudsql-instances=$SQL \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest --max-retries=0
+gcloud run jobs execute chiron-migrate --region=$REGION --wait
 
-gcloud run deploy chiron-api --image=$SAMPLE --region=$REGION --service-account=$RUN_SA \
+gcloud run deploy chiron-api --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
   --cpu=1 --memory=1Gi --concurrency=20 --min-instances=0 --max-instances=2 --allow-unauthenticated \
   --add-cloudsql-instances=$SQL --network=default --subnet=default --vpc-egress=private-ranges-only \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,EVREN_API_KEY=EVREN_API_KEY:latest,JWT_SECRET=JWT_SECRET:latest \
   --set-env-vars="^@^REDIS_URL=$REDIS_URL@TRUSTED_PROXY_COUNT=1@CORS_ORIGINS=capacitor://localhost,https://localhost"
 
-gcloud run worker-pools deploy chiron-worker --image=$SAMPLE --region=$REGION --service-account=$RUN_SA \
+gcloud run worker-pools deploy chiron-worker --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
   --cpu=1 --memory=2Gi --instances=1 --command=python --args=-m,app.worker \
   --add-cloudsql-instances=$SQL --network=default --subnet=default --vpc-egress=private-ranges-only \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,EVREN_API_KEY=EVREN_API_KEY:latest \
@@ -145,6 +152,8 @@ gcloud run worker-pools deploy chiron-worker --image=$SAMPLE --region=$REGION --
 
 The `^@^` at the start of `--set-env-vars` makes `@` the separator, because `CORS_ORIGINS` contains a comma.
 
+**(check)** The documentation does not say that `gcloud run jobs deploy --image` keeps the other settings of the job (secrets, Cloud SQL). The deploy job of CI depends on it. If the first migration from CI cannot connect to the database, add `--set-cloudsql-instances` and `--set-secrets` to that step of `.github/workflows/ci.yml`.
+
 ### 9. Deployment from GitHub (Workload Identity Federation)
 
 From the README of `google-github-actions/auth`. The provider accepts only the repository `Bur8300/Chiron`.
@@ -152,6 +161,8 @@ From the README of `google-github-actions/auth`. The provider accepts only the r
 ```sh
 gcloud iam service-accounts create chiron-deploy
 export DEPLOY_SA=chiron-deploy@$PROJECT.iam.gserviceaccount.com
+# (check) roles/run.developer must allow to run a job and to deploy a worker pool.
+# If the deploy job fails with a permission error, add the missing role here.
 for role in roles/artifactregistry.writer roles/run.developer; do
   gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$DEPLOY_SA --role=$role
 done
