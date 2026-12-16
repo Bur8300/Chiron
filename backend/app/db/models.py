@@ -96,6 +96,7 @@ class User(Base):
             "(password_hash IS NULL) = (activated_at IS NULL)", name="password_with_activation"
         ),
         CheckConstraint("role = 'teacher' OR subject_id IS NULL", name="subject_only_for_teacher"),
+        CheckConstraint("role <> 'teacher' OR subject_id IS NOT NULL", name="teacher_has_subject"),
         CheckConstraint("role = 'student' OR class_id IS NULL", name="class_only_for_student"),
     )
 
@@ -244,6 +245,8 @@ class RefreshToken(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     user_id: Mapped[uuid.UUID] = user_fk(index=True)
+    # All tokens of one login on one device (access and privacy design, section 3.4).
+    family_id: Mapped[uuid.UUID] = mapped_column(index=True)
     token_hash: Mapped[str] = mapped_column(String(128), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -277,6 +280,15 @@ class Job(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class StorageDeletion(Base):
+    """A file to delete from Cloud Storage (FR-09, FR-17). See docs/design/assignments.md."""
+
+    __tablename__ = "storage_deletions"
+
+    storage_key: Mapped[str] = mapped_column(String(512), primary_key=True)
+    created_at: Mapped[datetime] = created_at()
 
 
 # ---------------------------------------------------------------- sources and answers

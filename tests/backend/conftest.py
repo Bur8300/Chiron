@@ -11,6 +11,9 @@ from fake_llm import UNREACHABLE_API_BASE, FakeLLMProvider
 # so that the tests send no request to the internet. Set it before LiteLLM is imported.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
+# The API does not start without this key (WBS-2.3). Only for the tests.
+os.environ["JWT_SECRET"] = "only-for-the-tests-" + "x" * 32
+
 # Environment variables of the OpenAI client and of LiteLLM for the default API base.
 DEFAULT_API_BASE_VARIABLES = ("OPENAI_API_BASE", "OPENAI_BASE_URL")
 

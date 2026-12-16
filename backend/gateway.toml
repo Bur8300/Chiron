@@ -1,0 +1,51 @@
+# Provider chain and limits of the LLM gateway (docs/design/gateway.md, sections 3 and 5).
+# A change of a model needs no code change. The API keys are environment variables,
+# never in this file. A role with no API key is skipped.
+
+# Calendar months and days of the student limits (gateway.md, section 5.2).
+timezone = "Europe/Istanbul"
+
+[limits]
+# Defaults. The Design Specification gives the final values (gateway.md, section 5.3).
+# Environment variables override them: CHIRON_MONTHLY_TOKEN_LIMIT, CHIRON_DAILY_TOKEN_LIMIT.
+monthly_tokens = 3_000_000
+daily_tokens = 400_000
+
+[evren]
+# Daily quota of the EVREN account (gateway.md, section 5.5). Override: EVREN_DAILY_TOKEN_QUOTA.
+daily_quota_tokens = 15_000_000
+# Time when EVREN resets the quota, in the time zone above. Not confirmed (gateway.md, section 8).
+quota_reset = "00:00"
+
+# Provisional choice (WBS-8.3). The AI evaluation (WBS-10.2) checks the Turkish answers.
+# The summary task checks the context size against its largest prompt (gateway.md, section 3.2).
+
+[[models]]
+role = "primary"
+provider = "evren"
+model = "openai/deepseek-v4.1-flash"
+family = "deepseek"
+tier = "free"
+api_base = "https://evren-llmapi.ssyz.org.tr/v1"
+api_key_env = "EVREN_API_KEY"
+data_terms = "Not confirmed: EVREN user agreement 4.9 allows use for model training (gateway.md §3.1)"
+# The default thinking step gives the first part after about 30 seconds (NFR-09: 8 seconds).
+# With "none" the first part came in 1-2 seconds (check on 06.12.2026).
+reasoning_effort = "none"
+
+[[models]]
+role = "secondary"
+provider = "evren"
+model = "openai/gemma-4-31b"
+family = "gemma"
+tier = "free"
+api_base = "https://evren-llmapi.ssyz.org.tr/v1"
+api_key_env = "EVREN_API_KEY"
+data_terms = "Not confirmed: EVREN user agreement 4.9 allows use for model training (gateway.md §3.1)"
+# gemma-4-31b does not accept reasoning_effort. With enable_thinking = false it answered all
+# 3 test questions in 26 seconds or less, but the first part came after 2.8, 23.2 and 7.6
+# seconds (check on 06.12.2026). So it is safe for jobs, not for NFR-09 (gateway.md, section 4.2).
+enable_thinking = false
+
+# External fallback: not set (gateway.md, section 3.4). Add a [[models]] entry with
+# role = "external" only after a team decision.

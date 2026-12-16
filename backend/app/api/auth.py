@@ -1,0 +1,164 @@
+"""Activation, login, token refresh and logout (WBS-2.3, FR-02 to FR-05, FR-40)."""
+
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Cookie, Request, Response
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from sqlalchemy import select, update
+
+from app.api.deps import Session
+from app.api.problems import ProblemError, problem_response
+from app.db.models import User
+from app.services.auth import passwords, rate_limit, sessions
+
+PREFIX = "/api/v1/auth"
+COOKIE = "chiron_refresh"
+MAX_PASSWORD_LENGTH = 128
+
+router = APIRouter(prefix=PREFIX, tags=["auth"])
+
+RefreshCookie = Annotated[str | None, Cookie(alias=COOKIE)]
+# PostgreSQL does not accept a NUL character in a text.
+PortalId = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\x00-\x1f\x7f]+$")
+]
+
+
+def _unicode(text: str) -> str:
+    """JSON can have half of a surrogate pair. It has no bytes, so a hash is not possible."""
+    text.encode()  # UnicodeEncodeError is a ValueError, so the answer is 422.
+    return text
+
+
+class LoginRequest(BaseModel):
+    portal_id: PortalId
+    password: Annotated[str, AfterValidator(_unicode), AfterValidator(passwords.normalize)]
+    client: Literal["web", "mobile"] = "mobile"
+
+
+class ActivateRequest(LoginRequest):
+    password: Annotated[
+        str,
+        AfterValidator(_unicode),
+        AfterValidator(passwords.normalize),
+        Field(min_length=8, max_length=MAX_PASSWORD_LENGTH),
+    ]
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: Annotated[str, AfterValidator(_unicode)]
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str | None = None
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = int(sessions.ACCESS_TOKEN_LIFETIME.total_seconds())
+
+
+def _token_pair(response: Response, user: User, refresh_token: str, *, web: bool) -> TokenPair:
+    response.headers["Cache-Control"] = "no-store"
+    pair = TokenPair(access_token=sessions.create_access_token(user))
+    if web:
+        response.set_cookie(
+            COOKIE,
+            refresh_token,
+            max_age=int(sessions.REFRESH_TOKEN_LIFETIME.total_seconds()),
+            path=PREFIX,
+            secure=True,
+            httponly=True,
+            samesite="strict",
+        )
+    else:
+        pair.refresh_token = refresh_token
+    return pair
+
+
+async def too_many_attempts(request: Request, error: rate_limit.TooManyAttempts) -> Response:
+    problem = ProblemError(
+        429,
+        "too_many_attempts",
+        "Çok fazla deneme yaptın. Lütfen biraz sonra tekrar dene.",
+        headers={"Retry-After": str(error.retry_after)},
+    )
+    return await problem_response(request, problem)
+
+
+@router.post("/activate", response_model=TokenPair, response_model_exclude_none=True)
+async def activate(
+    body: ActivateRequest, request: Request, response: Response, session: Session
+) -> TokenPair:
+    await rate_limit.check_ip(rate_limit.client_ip(request))
+    if passwords.is_weak(body.password, body.portal_id):
+        raise ProblemError(
+            422, "weak_password", "Bu şifre kolay tahmin edilir. Lütfen başka bir şifre seç."
+        )
+    await rate_limit.count_attempt(body.portal_id)
+    # Make the hash also for an unknown portal ID, so that the time does not tell the difference.
+    password_hash = await passwords.hash_password(body.password)
+    # One statement checks and changes, so only one of two activations works.
+    user = await session.scalar(
+        update(User)
+        .where(User.portal_id == body.portal_id, User.password_hash.is_(None))
+        .values(password_hash=password_hash, activated_at=datetime.now(UTC))
+        .returning(User)
+    )
+    if user is None:
+        raise ProblemError(
+            400,
+            "activation_failed",
+            "Hesap etkinleştirilemedi. Portal numaranı kontrol et veya giriş yapmayı dene.",
+        )
+    token = await sessions.start(session, user)
+    await rate_limit.reset(body.portal_id)
+    return _token_pair(response, user, token, web=body.client == "web")
+
+
+@router.post("/login", response_model=TokenPair, response_model_exclude_none=True)
+async def login(
+    body: LoginRequest, request: Request, response: Response, session: Session
+) -> TokenPair:
+    # WBS-3.3 adds the grade read of a student here (FR-11, UC-01 E3).
+    await rate_limit.check_ip(rate_limit.client_ip(request))
+    await rate_limit.count_attempt(body.portal_id)
+    user = await session.scalar(select(User).where(User.portal_id == body.portal_id))
+    # Give the connection back. The hash is slow when a class logs in together.
+    await session.commit()
+    # No account has a longer password, so do not hash it.
+    correct = len(body.password) <= MAX_PASSWORD_LENGTH and await passwords.verify_password(
+        body.password, user.password_hash if user else None
+    )
+    if user is None or not correct:
+        raise ProblemError(401, "login_failed", "Portal numarası veya şifre yanlış.")
+    token = await sessions.start(session, user)
+    await rate_limit.reset(body.portal_id)
+    return _token_pair(response, user, token, web=body.client == "web")
+
+
+@router.post("/refresh", response_model=TokenPair, response_model_exclude_none=True)
+async def refresh(
+    response: Response,
+    session: Session,
+    body: RefreshRequest | None = None,
+    cookie: RefreshCookie = None,
+) -> TokenPair:
+    token = body.refresh_token if body else cookie
+    result = await sessions.rotate(session, token) if token else None
+    if result is None:
+        raise ProblemError(401, "unauthorized", "Oturumun sona erdi. Lütfen tekrar giriş yap.")
+    user, new_token = result
+    return _token_pair(response, user, new_token, web=body is None)
+
+
+@router.post("/logout", status_code=204)
+async def logout(
+    response: Response,
+    session: Session,
+    body: RefreshRequest | None = None,
+    cookie: RefreshCookie = None,
+) -> None:
+    if token := body.refresh_token if body else cookie:
+        await sessions.revoke_family(session, token)
+    if body is None:
+        response.delete_cookie(COOKIE, path=PREFIX, secure=True, httponly=True, samesite="strict")

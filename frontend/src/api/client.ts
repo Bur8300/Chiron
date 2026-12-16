@@ -1,0 +1,154 @@
+import createClient from 'openapi-fetch'
+import type { components, paths } from './generated/schema'
+import { publicOperations } from './generated/public-operations'
+import { readAnswerEvents } from './answer-stream'
+import { responseError } from './problem'
+
+type Credentials = Omit<components['schemas']['LoginRequest'], 'client'>
+type RequestFetch = (request: Request) => Promise<Response>
+type Options = { baseUrl?: string; fetch?: RequestFetch }
+
+function abortError() { return new DOMException('Session changed or request cancelled', 'AbortError') }
+
+function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
+/** One instance per browser application. Tokens live only in this closure. */
+export function createWebApi(options: Options = {}) {
+  const base = new URL(options.baseUrl ?? window.location.origin)
+  if (base.pathname !== '/' || base.search || base.hash || base.username || base.password) {
+    throw new Error('API baseUrl must be an origin without a path or credentials')
+  }
+  const fetchRequest: RequestFetch = options.fetch ?? (request => globalThis.fetch(request))
+  let accessToken: string | undefined
+  let epoch = 0
+  let loggedOut = false
+  let refreshFlight: Promise<boolean> | undefined
+  let authenticationFlight: Promise<unknown> | undefined
+  let signingOut = false
+
+  // Bypass the retry transport for auth operations, so a failed refresh cannot recurse.
+  const auth = createClient<paths>({ baseUrl: base.origin, credentials: 'include', redirect: 'error', fetch: fetchRequest })
+
+  async function refresh() {
+    if (loggedOut) return false
+    if (refreshFlight) return refreshFlight
+    const started = epoch
+    const pending = (async () => {
+      try {
+        const result = await auth.POST('/api/v1/auth/refresh')
+        if (epoch !== started || loggedOut) return false
+        accessToken = result.data?.access_token
+        return typeof accessToken === 'string' && accessToken.length > 0
+      } catch (error) {
+        if (epoch === started) accessToken = undefined
+        throw error
+      }
+    })()
+    refreshFlight = pending
+    try { return await pending } finally { if (refreshFlight === pending) refreshFlight = undefined }
+  }
+
+  // Shared by the generated JSON client and the native POST/SSE reader.
+  const transport: RequestFetch = async original => {
+    const url = new URL(original.url)
+    if (url.origin !== base.origin) throw new Error('Request must use the configured API origin')
+    const protectedOperation = !publicOperations.includes(`${original.method} ${url.pathname}`)
+    const started = epoch
+    const sentToken = accessToken
+    const send = (request: Request, token?: string) => {
+      request.signal.throwIfAborted()
+      const headers = new Headers(request.headers)
+      headers.delete('Authorization')
+      if (protectedOperation && token) headers.set('Authorization', `Bearer ${token}`)
+      return fetchRequest(new Request(request, { headers, credentials: 'include', redirect: 'error' }))
+    }
+    // Keep the original body unconsumed for the single authorized retry.
+    const response = await send(original.clone(), sentToken)
+    if (!protectedOperation) return response
+    if (epoch !== started) { await response.body?.cancel(); throw abortError() }
+    if (response.status !== 401 || loggedOut) return response
+    original.signal.throwIfAborted()
+    const refreshed = accessToken !== sentToken && accessToken !== undefined
+      ? true : await waitFor(refresh(), original.signal)
+    if (epoch !== started) { await response.body?.cancel(); throw abortError() }
+    original.signal.throwIfAborted()
+    if (!refreshed) return response
+    await response.body?.cancel()
+    const retryToken = accessToken
+    const retried = await send(original, retryToken)
+    if (epoch !== started) { await retried.body?.cancel(); throw abortError() }
+    if (retried.status === 401 && accessToken === retryToken) accessToken = undefined
+    return retried
+  }
+  const client = createClient<paths>({ baseUrl: base.origin, credentials: 'include', fetch: transport })
+
+  async function performAuthentication(kind: 'login' | 'activate', credentials: Credentials, signal?: AbortSignal) {
+    const started = ++epoch
+    accessToken = undefined
+    loggedOut = true
+    // Finish a prior cookie rotation before replacing the session with a login.
+    if (refreshFlight) await waitFor(refreshFlight.catch(() => false), signal ?? new AbortController().signal)
+    if (epoch !== started) throw abortError()
+    const result = kind === 'login'
+      ? await auth.POST('/api/v1/auth/login', { body: { ...credentials, client: 'web' }, signal })
+      : await auth.POST('/api/v1/auth/activate', { body: { ...credentials, client: 'web' }, signal })
+    if (epoch !== started) throw abortError()
+    if (result.data) { accessToken = result.data.access_token; loggedOut = false }
+    return result
+  }
+
+  async function authenticate(kind: 'login' | 'activate', credentials: Credentials, signal?: AbortSignal) {
+    if (authenticationFlight || signingOut) throw new Error('A session change is already in progress')
+    const pending = performAuthentication(kind, credentials, signal)
+    authenticationFlight = pending
+    try { return await pending } finally { authenticationFlight = undefined }
+  }
+
+  async function logout() {
+    if (signingOut) throw new Error('Logout is already in progress')
+    signingOut = true
+    ++epoch
+    loggedOut = true
+    accessToken = undefined
+    // Revoke the rotated cookie after any refresh finishes. Never restore local access.
+    try {
+      if (authenticationFlight) await authenticationFlight.catch(() => undefined)
+      if (refreshFlight) await refreshFlight.catch(() => false)
+      return await auth.POST('/api/v1/auth/logout')
+    } finally { signingOut = false }
+  }
+
+  return {
+    client, refresh, logout,
+    login: (credentials: Credentials, signal?: AbortSignal) => authenticate('login', credentials, signal),
+    activate: (credentials: Credentials, signal?: AbortSignal) => authenticate('activate', credentials, signal),
+    uploadSource(courseId: string, file: File, signal?: AbortSignal) {
+      return client.POST('/api/v1/courses/{course_id}/sources', {
+        params: { path: { course_id: courseId } }, body: { file }, signal,
+        bodySerializer(body) { const form = new FormData(); form.append('file', body.file); return form },
+      })
+    },
+    downloadSummary(summaryId: string, signal?: AbortSignal) {
+      return client.GET('/api/v1/summaries/{summary_id}/pdf', { params: { path: { summary_id: summaryId } }, parseAs: 'blob', signal })
+    },
+    downloadSource(sourceId: string, signal?: AbortSignal) {
+      return client.GET('/api/v1/sources/{source_id}/file', { params: { path: { source_id: sourceId } }, parseAs: 'blob', signal })
+    },
+    async *askQuestion(courseId: string, question: components['schemas']['QuestionRequest'], signal?: AbortSignal) {
+      const path: keyof paths = '/api/v1/courses/{course_id}/questions'
+      const response = await transport(new Request(new URL(path.replace('{course_id}', encodeURIComponent(courseId)), base), {
+        method: 'POST', body: JSON.stringify(question), signal,
+        headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      }))
+      if (!response.ok) throw await responseError(response)
+      yield* readAnswerEvents(response)
+    },
+  }
+}
