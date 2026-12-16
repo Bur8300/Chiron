@@ -6,7 +6,7 @@
 | Owner | Hasan Yalçın Arıkanoğlu |
 | Reviewer | Abdullah Faruk Özbek |
 | Used by | WBS-5.2 summary and quiz tests (Metin), WBS-5.3 summary generation (Metin), WBS-5.4 quiz generation (Hasan), WBS-5.5 summary and quiz pages (Faruk) |
-| Status | Draft, 07.12.2026 |
+| Status | Draft, 16.12.2026 (updated after Faruk and Berkay review) |
 
 **Sources:**
 
@@ -15,7 +15,8 @@
 - [Architecture Note](architecture.md) (PR #44) and [API Contract](../../contracts/openapi.yaml): `/summaries`, `/quizzes`, `/jobs/{id}`, `/jobs/{id}/retry`.
 - [Database Design](database.md) (PR #48, PR #113) and `backend/app/db/models.py`: `summaries`, `summary_sources`, `quizzes`, `quiz_sources`, `quiz_questions`, `quiz_options`, `quiz_answers`, `jobs`, `passages` (`is_short`), `source_toc_entries`, `topics`.
 - [Processing and Retrieval Design](rag.md) (PR #111): passage filtering (`is_short`), TOC unit grouping (§7.2), and large-source summary open point (§12).
-- [LLM Gateway Design](gateway.md) (PR #53): `complete()` entry point, `purpose="summary"|"quiz"`, `ai_unavailable`, token limits and fallback chain.
+- [LLM Gateway Design](gateway.md) (PR #53, implemented in PR #118): `complete()` entry point, `purpose="summary"|"quiz"`, `ai_unavailable`, token limits and fallback chain.
+- [Deployment Design](deployment.md) (PR #128): worker Docker image and LaTeX engine decision (§12, §14).
 
 **Dependencies and limits:**
 
@@ -81,7 +82,7 @@ sequenceDiagram
 **Retry rules (`POST /api/v1/jobs/{job_id}/retry`):**
 
 1. Allowed only when `job.status == "failed"` (`409 job_not_failed`) and `job.type in ("summary", "quiz")` (`409 job_not_retryable`).
-2. Re-verifies that linked rows in `summary_sources` / `quiz_sources` are non-empty (because deleting a source under `FR-17` cascades its join row) and every remaining source has `status == "ready"` (`409 source_not_ready` otherwise).
+2. Re-verifies that **every originally selected source** still exists and has `status == "ready"` (`409 source_not_ready` if **any** selected source was deleted under `FR-17` or is not ready). Because `summary_sources` and `quiz_sources` use `ON DELETE CASCADE`, deleting one source A from a two-source `{A, B}` job removes A's join row while leaving B intact — checking only non-empty remaining rows would wrongly permit retrying with B alone. Implementation (`WBS-5.3`/`WBS-5.4`) must therefore either store the original selection snapshot (`expected_source_count` or original `source_ids` on the job/summary/quiz record) and verify `len(ready_linked_sources) == expected_source_count`, or mark affected failed summary/quiz jobs non-retryable when a selected source is deleted.
 3. Re-checks monthly token limit (`429 token_limit_reached`).
 4. Resets `status = "waiting"`, clears `error_code`/`error_message`, increments `attempts`, and re-enqueues the job.
 
@@ -131,10 +132,11 @@ To satisfy both **NFR-21** (≥ 95% PDF compilation rate) and **NFR-07** (no LaT
 
 ### 3.2 LaTeX template specification
 
-- **Engine:** `xelatex` (or `lualatex`) with `\usepackage{fontspec}` and a bundled UTF-8 font supporting all Turkish glyphs (`ç, ğ, ı, İ, ö, ş, ü`, for example `DejaVu Sans` / `Noto Sans`) and `\usepackage[turkish]{babel}` (with `shorthands=off` so `=` and `:` never break macros).
+- **Engine (aligned with `Charter.md`, `ProjectPlan.md` WBS-5.3, and `deployment.md` §12):** **`Tectonic`** (native XeTeX/UTF-8 engine in a single small binary, keeping the worker Docker image much smaller than TeX Live). Use `\usepackage{fontspec}` with a bundled UTF-8 font supporting all Turkish glyphs (`ç, ğ, ı, İ, ö, ş, ü`, for example `DejaVu Sans` / `Noto Sans`) and `\usepackage[turkish]{babel}` (with `shorthands=off` so `=` and `:` never break macros).
+- **Offline package bundle in Docker (`WBS-9.2`):** compile a warm-up template during the Docker image build so Tectonic's TeX bundle cache is baked into the image and worker jobs never download packages at runtime.
 - **Page setup:** A4 portrait, 18 mm margins, clean `11pt` readable typography so the PDF opens comfortably on both desktop and phone screens (`FR-21`, `FR-39`).
 - **Structure:** header block (course name, summary title, generation date, list of source file names), short overview paragraph, numbered summary sections with bullet points and key-term definitions, and a brief footer noting the summary is generated from the student's selected sources.
-- **Security sandbox:** run the compiler in an isolated temporary directory with `--no-shell-escape`, `--interaction=nonstopmode`, `-halt-on-error`, and a 20-second process timeout. Delete the temp directory after uploading the compiled PDF to Cloud Storage (`summaries.pdf_storage_key`).
+- **Security sandbox:** run `tectonic --untrusted --only-cached` (disables shell-escape and network access) in an isolated temporary directory with a 20-second process timeout. Delete the temp directory after uploading the compiled PDF to Cloud Storage (`summaries.pdf_storage_key`).
 - **One automatic validation retry:** if the LLM returns malformed JSON (not a compile error), the worker may make one corrective LLM call if ≥ 35 seconds remain in the 120-second budget; otherwise fail with `invalid_ai_output`.
 
 ---
@@ -175,7 +177,7 @@ To satisfy both **NFR-21** (≥ 95% PDF compilation rate) and **NFR-07** (no LaT
 
 ### 4.3 Hidden answers, submission and scoring (`FR-23`, `FR-24`)
 
-- **Before submission (`GET /api/v1/quizzes/{quiz_id}`):** serialize `QuizQuestion` and `QuizOption` with `id` and `text` only (`is_correct` is never sent; `result` is omitted; `submitted = false`; `score = null`).
+- **Before submission (`GET /api/v1/quizzes/{quiz_id}`):** serialize each `QuizQuestion` with its required `id`, `text`, `topic`, and `options`, while restricting each `QuizOption` to `id` and `text` only (`is_correct` is never sent; `result` is omitted; `submitted = false`; `score = null`).
 - **Submission (`POST /api/v1/quizzes/{quiz_id}/submission`):**
   1. Reject with `409 quiz_not_ready` if `job.status != "done"`.
   2. Reject with `409 quiz_already_submitted` if `quizzes.submitted_at IS NOT NULL`.
@@ -207,10 +209,10 @@ WBS-5.2, WBS-5.3 and WBS-5.4 write the following tests **before** implementing `
 
 | Test ID | Target file | Requirement | Case | Expected result |
 |---|---|---|---|---|
-| SUM-01 | `tests/backend/test_summary_generation.py` | FR-21, NFR-11 | Valid Turkish JSON from mocked gateway | LaTeX renders, compiles with `--no-shell-escape`, PDF uploaded, job `done`, `GET /summaries/{id}/pdf` returns `application/pdf` |
+| SUM-01 | `tests/backend/test_summary_generation.py` | FR-21, NFR-11 | Valid Turkish JSON from mocked gateway | LaTeX renders, compiles with `tectonic --untrusted --only-cached`, PDF uploaded, job `done`, `GET /summaries/{id}/pdf` returns `application/pdf` |
 | SUM-02 | `tests/backend/test_summary_generation.py` | NFR-07, NFR-21 | Source text contains LaTeX metacharacters (`\write18`, `$`, `%`, `_`, `{}`) and prompt-injection text | Characters escaped cleanly; PDF compiles without executing commands |
 | SUM-03 | `tests/backend/test_summary_generation.py` | FR-01, FR-25, NFR-18 | Compiler fails or runtime exceeds 120 s | Job marked `failed` with `pdf_compile_failed` or `timeout` and Turkish `error_message` |
-| SUM-04 | `tests/backend/test_summary_generation.py` | FR-25, FR-17 | `POST /jobs/{id}/retry` on failed job (normal vs deleted source) | Re-enqueues as `waiting` when sources ready; returns `409 source_not_ready` if a source was deleted |
+| SUM-04 | `tests/backend/test_summary_generation.py` | FR-25, FR-17 | `POST /jobs/{id}/retry` on failed job (all ready, single-source deleted, and two-source `{A, B}` with `A` deleted while `B` stays ready) | Re-enqueues as `waiting` only when all originally selected sources are ready; returns `409 source_not_ready` if any selected source (including 1 of 2) was deleted |
 | QUZ-01 | `tests/backend/test_quiz_generation.py` | FR-22 | Valid 8-question JSON from mocked gateway | 8 questions saved, each with 4 options (1 correct), valid `topic_id` and `passage_id`, job `done` |
 | QUZ-02 | `tests/backend/test_quiz_generation.py` | FR-22, FR-25 | Gateway returns 3 questions or invalid `passage_ref` / `topic_ref` | Rejected; job marked `failed` with `invalid_ai_output` |
 | QUZ-03 | `tests/backend/test_quiz_generation.py` | FR-23 | `GET /quizzes/{id}` before submission | `submitted=false`, `score=null`, no `result`, no `is_correct` field in options |
@@ -223,6 +225,6 @@ WBS-5.2, WBS-5.3 and WBS-5.4 write the following tests **before** implementing `
 ## 7. Open questions and proposals
 
 - **Q1 (Proposal — Metin / Berkay, WBS-4.3 / WBS-5.3):** Confirm the 12,000-token single-pass unit-sampling budget in Section 2 (step 4) as the resolution for `rag.md` §12's large-source summary open point, and share one passage-loading helper (`source_toc_entries` + `is_short` filter) between WBS-4.4 and WBS-5.3/5.4.
-- **Q2 (Dependency — Berkay, WBS-9.1):** Confirm the worker Docker image includes a minimal TeX Live installation (`xelatex` + `babel-turkish` + `DejaVu Sans`/`Noto Sans`) and check the container image size budget on Cloud Run.
+- **Q2 (Decided — Hasan / Berkay, WBS-5.1 / WBS-9.2):** Use **`Tectonic`** (aligned with `Charter.md`, `ProjectPlan.md` WBS-5.3, and `deployment.md` §12) with its package cache and Turkish UTF-8 font baked into the worker Docker image (`PR #131`) so summary jobs run offline with `--untrusted --only-cached`.
 - **Q3 (Contract check — Burak):** When a student deletes a source (`FR-17`) after taking a quiz, `quiz_questions.passage_id` becomes `NULL` (`ON DELETE SET NULL`), whereas `QuizResult.questions[].citation` in `contracts/openapi.yaml` is currently non-nullable. Propose either making `citation` nullable when the source is deleted or storing a lightweight citation snapshot (`file_name`, `location_label`, `excerpt`) on `quiz_questions` so past quiz results keep their citations.
 - **Q4 (Scope — Team):** Confirm `FR-26` (flashcards, Could) stays deferred until after core WBS-5.3 and WBS-5.4 pass evaluation.
