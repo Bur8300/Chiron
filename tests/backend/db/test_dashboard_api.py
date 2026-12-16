@@ -43,9 +43,9 @@ INSERT INTO courses (id, portal_course_id, name, subject_id, grade_level) VALUES
     ('{KIM10}', 'KIM10', 'Kimya 10', '{CHEMISTRY}', 10),
     ('{MAT10}', 'MAT10', 'Matematik 10', '{MATHS}', 10),
     ('{KIM10_EXTRA}', 'KIM10S', 'Seçmeli Kimya 10', '{CHEMISTRY}', 10);
-INSERT INTO units (id, course_id, name, position) VALUES
-    ('{UNIT_KIM}', '{KIM10}', 'Kimyanın Temel Kanunları', 1),
-    ('{UNIT_MAT}', '{MAT10}', 'Fonksiyonlar', 1);
+INSERT INTO units (id, portal_unit_id, course_id, name, position) VALUES
+    ('{UNIT_KIM}', 'KIM10-U1', '{KIM10}', 'Kimyanın Temel Kanunları', 1),
+    ('{UNIT_MAT}', 'MAT10-U1', '{MAT10}', 'Fonksiyonlar', 1);
 INSERT INTO topics (id, unit_id, portal_topic_id, name, position) VALUES
     ('{TOPIC_MOL}', '{UNIT_KIM}', 'KIM10-U1-T2', 'Mol Kavramı', 2),
     ('{TOPIC_KANUN}', '{UNIT_KIM}', 'KIM10-U1-T1', 'Kimyanın Temel Kanunları', 1),
