@@ -97,3 +97,50 @@ jobs:
           path: frontend/coverage/
           retention-days: 30
       - run: npm run build
+
+  # The Docker image of the API and the worker (WBS-9.2). A broken Dockerfile fails the PR.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f infra/Dockerfile -t chiron .
+      # The SIGTERM test of the worker is skipped on Windows, so run it on Linux in the image.
+      - run: >-
+          docker run --rm --user root -v "$PWD/tests/backend:/tests"
+          chiron sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
+
+  # Deploy main to GCP after all checks pass (NFR-25, deployment design section 9).
+  # It runs only when the repository variables of infra/README.md exist. Until the GCP project
+  # is set up, the job is skipped, so main does not fail.
+  deploy:
+    needs: [backend, frontend, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation, no key file.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false # Never stop a deployment in the middle, for example a migration.
+    env:
+      REGION: europe-west1
+      IMAGE: europe-west1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/chiron/chiron:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3.0.1
+      - run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
+      - run: docker build -f infra/Dockerfile -t "$IMAGE" .
+      # Test this build, so the pushed image is the tested image (same test as the image job).
+      - run: >-
+          docker run --rm --user root -v "$PWD/tests/backend:/tests"
+          "$IMAGE" sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
+      - run: docker push "$IMAGE"
+      # Migrations first, so the new code finds the new schema (section 9). The job, the service
+      # and the worker pool keep their other settings (secrets, Cloud SQL, network) from the setup.
+      - run: gcloud run jobs deploy chiron-migrate --image "$IMAGE" --region "$REGION" --execute-now --wait
+      - run: gcloud run deploy chiron-api --image "$IMAGE" --region "$REGION"
+      - run: gcloud run worker-pools deploy chiron-worker --image "$IMAGE" --region "$REGION"
