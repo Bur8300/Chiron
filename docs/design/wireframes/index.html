@@ -11,20 +11,28 @@
     a[aria-current], button[aria-pressed="true"] { color: white; background: #33425c; } :focus-visible { outline: 3px solid #3449a4; outline-offset: 3px; }
     .size { display: flex; gap: 8px; margin-top: 20px; } img { display: block; width: 100%; height: auto; border: 1px solid #a9b3c3; background: white; } img.phone { max-width: 360px; margin: auto; }
     #screen-title { font-size: 18px; } footer { padding: 24px; text-align: center; color: #46536a; }
+    .skip-link { position: absolute; top: 8px; left: 8px; transform: translateY(-150%); } .skip-link:focus { transform: none; }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main-content">İçeriğe geç</a>
 <header><h1>Chiron · Ekran taslakları</h1><p>Önerilen ekranlar ve gezinme. Gerçek hesap, veri veya çalışan ders araçları içermez.</p>
 <nav aria-label="Ekranlar">
   <a href="#login">Giriş</a><a href="#activation">Hesap etkinleştirme</a><a href="#courses">Dersler</a><a href="#sources">Kaynaklar</a><a href="#questions">Soru-cevap</a><a href="#summaries">Özet</a><a href="#quiz">Kısa sınav</a><a href="#planner">Çalışma planı</a>
+<a href="#teacher-dashboard">UI-08 · Öğretmen</a><a href="#admin-dashboard">UI-08 · Yönetici</a><a href="#assignments">UI-09 · Atamalar ve hesaplar</a>
+<a href="#account">Hesabım</a>
 </nav>
 <div class="size" role="group" aria-label="Ekran boyutu"><button id="desktop" aria-pressed="true">Masaüstü</button><button id="phone" aria-pressed="false">Telefon · 360 px</button></div>
 </header>
-<main><h2 id="screen-title" tabindex="-1">Giriş</h2><img id="wireframe" src="login-desktop.svg" alt="Giriş ekranının masaüstü taslağı"></main>
-<footer>WBS-11.3 · Abdullah Faruk Özbek · İnceleme için taslak · 13 Kasım 2026</footer>
+<main id="main-content" tabindex="-1"><h2 id="screen-title" tabindex="-1">Giriş</h2><img id="wireframe" src="login-desktop.svg" alt="Giriş ekranının masaüstü taslağı"></main>
+<footer>WBS-11.3 · Abdullah Faruk Özbek · İnceleme için taslak · 2 Aralık 2026</footer>
 <script>
   const links = [...document.querySelectorAll('nav a')];
   let mode = 'desktop';
+  document.querySelector('.skip-link').addEventListener('click', event => {
+    event.preventDefault();
+    document.getElementById('main-content').focus();
+  });
   function render(focus = false) {
     const selected = links.find(link => link.hash === location.hash) || links[0];
     links.forEach(link => { if (link === selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); });

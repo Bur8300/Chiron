@@ -352,7 +352,7 @@ To apply `term_update.json`:
 
 ## 6. Mock data files
 
-**Folder:** `backend/app/services/portal/mock_data/`. Berkay must confirm this folder (see Section 9). The backend scaffolding has no portal adapter folder yet.
+**Folder:** `backend/app/services/portal/mock_data/`. The adapter is in `backend/app/services/portal/adapter.py` (WBS-3.3, Section 9).
 
 | File | Content |
 |---|---|
@@ -485,7 +485,7 @@ uv run python ../tests/backend/test_portal_mock_data.py
 
 | # | Question | For | Proposal in this note |
 |---|---|---|---|
-| 1 | Is `backend/app/services/portal/mock_data/` the right folder for the data and the generator? The generator is then part of the backend package. | Berkay | Keep it there. The adapter goes in `backend/app/services/portal/` |
+| 1 | Is `backend/app/services/portal/mock_data/` the right folder for the data and the generator? The generator is then part of the backend package. | Berkay | **Decided (WBS-3.3):** keep it there. The adapter is in `backend/app/services/portal/adapter.py` |
 | 2 | Does a student have exactly one administrator? Does a teacher have exactly one administrator? The Requirements Specification does not say. | Hasan, Burak | One administrator each (`student_admin` and `teacher_admin` have the student or the teacher as the key) |
 | 3 | UC-02 A3 moved a teacher to another administrator "with the teacher's students". A student has teachers in several subjects, so the student's administrator would depend on which teacher moved last. | Hasan | **Decided:** only the teacher moves (`teacher_admin`). The students stay with their administrator, and the administrator moves them one by one (`student_admin`). UC-02 A3 and FR-08 in the Requirements Specification are updated in PR #7 |
 | 4 | When does Chiron read courses, units and topics? FR-10 does not say. | Burak, Berkay | At setup, and add new ones at later imports (Section 4) |

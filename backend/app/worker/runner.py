@@ -224,6 +224,9 @@ async def work(redis: Redis, stop: asyncio.Event, *, time_limit: timedelta = TIM
 
     while not stop.is_set():
         await slots.acquire()
+        if stop.is_set():  # The stop came while all slots were busy.
+            slots.release()
+            break
         try:
             item = await redis.brpop([QUEUE_KEY], timeout=1)
             job_id = uuid.UUID(item[1]) if item else None
