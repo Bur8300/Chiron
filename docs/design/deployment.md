@@ -177,7 +177,7 @@ There is no staging environment. It doubles the cost, and NFR-25 deploys `main` 
 | `TRUSTED_PROXY_COUNT` | No | `1` in production (section 4). Only the API needs it. |
 | `WORKER_CONCURRENCY`, `LOST_WORKER_MINUTES` | No | WBS-1.7. |
 | `CHIRON_MONTHLY_TOKEN_LIMIT`, `CHIRON_DAILY_TOKEN_LIMIT`, `EVREN_DAILY_TOKEN_QUOTA` | No | WBS-8.3, `backend/gateway.toml`. |
-| The bucket name | No | WBS-4.3 gives the name. |
+| `GCS_BUCKET` | No | The bucket of the uploaded files (WBS-4.3, `sources.md` section 4). The API and the worker need it. |
 
 **Deployment (WBS-9.2).** GitHub Actions deploys `main` after the CI jobs pass (NFR-25). GitHub signs in to GCP with Workload Identity Federation, not with a key file. The pipeline pushes the image to Artifact Registry, runs the migrations, and then deploys the API service and the worker pool.
 

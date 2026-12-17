@@ -143,16 +143,18 @@ gcloud run deploy chiron-api --image=$IMAGE --region=$REGION --service-account=$
   --cpu=1 --memory=1Gi --concurrency=20 --min-instances=0 --max-instances=2 --allow-unauthenticated \
   --add-cloudsql-instances=$SQL --network=default --subnet=default --vpc-egress=private-ranges-only \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,EVREN_API_KEY=EVREN_API_KEY:latest,JWT_SECRET=JWT_SECRET:latest \
-  --set-env-vars="^@^REDIS_URL=$REDIS_URL@TRUSTED_PROXY_COUNT=1@CORS_ORIGINS=capacitor://localhost,https://localhost"
+  --set-env-vars="^@^REDIS_URL=$REDIS_URL@GCS_BUCKET=$PROJECT-sources@TRUSTED_PROXY_COUNT=1@CORS_ORIGINS=capacitor://localhost,https://localhost"
 
 gcloud run worker-pools deploy chiron-worker --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
   --cpu=1 --memory=2Gi --instances=1 --command=python --args=-m,app.worker \
   --add-cloudsql-instances=$SQL --network=default --subnet=default --vpc-egress=private-ranges-only \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,EVREN_API_KEY=EVREN_API_KEY:latest \
-  --set-env-vars=REDIS_URL=$REDIS_URL,WORKER_CONCURRENCY=5
+  --set-env-vars=REDIS_URL=$REDIS_URL,GCS_BUCKET=$PROJECT-sources,WORKER_CONCURRENCY=5
 ```
 
 The `^@^` at the start of `--set-env-vars` makes `@` the separator, because `CORS_ORIGINS` contains a comma.
+
+The API and the worker need the same `GCS_BUCKET` (the bucket of step 6). Without it, the API writes the files to the disk of its own container, and the worker cannot read them.
 
 **(check)** The documentation does not say that `gcloud run jobs deploy --image` keeps the other settings of the job (secrets, Cloud SQL). The deploy job of CI depends on it. If the first migration from CI cannot connect to the database, add `--set-cloudsql-instances` and `--set-secrets` to that step of `.github/workflows/ci.yml`.
 
