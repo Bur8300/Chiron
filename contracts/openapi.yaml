@@ -1862,7 +1862,7 @@ components:
     # ---------------- study plans
     StudyPlan:
       type: object
-      required: [week_start, status, items, created_at]
+      required: [week_start, status, items, grades_read_at, created_at]
       properties:
         week_start:
           type: string
@@ -1877,6 +1877,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/StudyPlanItem"
+        grades_read_at:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            When Chiron read the grades of this plan from the portal (UC-12 A1). A later grade read does not change it.
+            `null`: Chiron has not read the grades of the student yet.
         created_at:
           type: string
           format: date-time

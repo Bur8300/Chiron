@@ -169,6 +169,15 @@ def test_study_plan_contract_matches_planner_design(contract: dict) -> None:
     assert step["kind"]["enum"] == ["review_topic", "practice_questions"]
 
 
+def test_study_plan_has_the_date_of_the_grades(contract: dict) -> None:
+    """UC-12 A1: the plan notes the date of its grades, also when the portal did not answer."""
+    plan = contract["components"]["schemas"]["StudyPlan"]
+    assert "grades_read_at" in plan["required"]
+    date = plan["properties"]["grades_read_at"]
+    assert date["type"] == ["string", "null"]
+    assert date["format"] == "date-time"
+
+
 # ---------------------------------------------------------------- mobile design (WBS-12.1)
 
 
