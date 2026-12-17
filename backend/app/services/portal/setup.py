@@ -41,7 +41,7 @@ async def _insert_new(session: AsyncSession, model: type[m.Base], rows: list[dic
 async def _ids(session: AsyncSession, key: Any) -> dict[str, uuid.UUID]:
     """Portal ID (or subject name) -> Chiron ID, for all rows of the table of `key`."""
     model = key.class_
-    return dict((await session.execute(select(key, model.id))).tuples().all())
+    return dict((await session.execute(select(key, model.id))).all())
 
 
 async def import_portal(session: AsyncSession, portal: PortalAdapter) -> int:
