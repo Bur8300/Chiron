@@ -297,3 +297,17 @@ def test_embedding_failure_gives_ai_unavailable(db):
 
     with pytest.raises(AiUnavailable):
         find(retriever(failing_embed, FakeReranker({})))
+
+
+def test_a_normal_question_also_searches_the_short_passages(db):
+    """rag.md 7.3: a footnote or a reference can answer "Bu bilginin kaynağı ne?".
+
+    Only a question about a specific part (rag.md 7.2) skips the short passages.
+    """
+    add_passage(db, PDF, 1, "Kaynak: MEB, 2026.", unit(0), page=1, is_short=True)
+    add_passage(db, PDF, 2, "uzun bir paragraf", unit(0, 0.8, rest=1), page=2)
+    reranker = FakeReranker({"Kaynak: MEB, 2026.": 0.9, "uzun bir paragraf": 0.6})
+
+    found = find(retriever(FakeEmbedder(unit(0)), reranker))
+
+    assert [p.text for p in found] == ["Kaynak: MEB, 2026.", "uzun bir paragraf"]
