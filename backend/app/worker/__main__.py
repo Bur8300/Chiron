@@ -7,6 +7,7 @@ import asyncio
 import logging
 import signal
 
+from app.services.portal import setup  # noqa: F401  The portal_import handler.
 from app.worker import queue, runner
 
 

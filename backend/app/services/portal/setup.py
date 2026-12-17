@@ -12,6 +12,8 @@ A second run adds only what is new, so it is safe to run again:
 
 The import reads all portal data first, then writes it in one transaction. If the portal is
 not reachable, `PortalUnavailableError` stops the import and nothing changes.
+
+`startImport` (FR-12, UC-02 A2) runs the same import as a `portal_import` job of the worker.
 """
 
 import asyncio
@@ -27,7 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models as m
 from app.db.session import session_factory
-from app.services.portal.adapter import MockPortal, PortalAdapter
+from app.services.portal.adapter import MockPortal, PortalAdapter, PortalUnavailableError
+from app.worker.runner import HANDLERS, JobError
 
 log = logging.getLogger(__name__)
 
@@ -271,10 +274,28 @@ async def _insert_grades(
     await _insert_new(session, m.Grade, rows)
 
 
-async def main() -> None:
+def get_portal() -> PortalAdapter:
     # ponytail: the mock portal is the only portal. A real adapter replaces MockPortal here.
+    return MockPortal()
+
+
+async def run_import_job(job: m.Job, deadline: datetime | None) -> None:
+    """The `portal_import` job of `startImport`. It has no time limit (runner.TIME_LIMITED)."""
+    try:
+        async with session_factory()() as session:
+            await import_portal(session, get_portal())
+    except PortalUnavailableError as error:
+        raise JobError(
+            "portal_unavailable", "Portala şu an ulaşılamıyor. Lütfen daha sonra tekrar dene."
+        ) from error
+
+
+HANDLERS["portal_import"] = run_import_job
+
+
+async def main() -> None:
     async with session_factory()() as session:
-        new_users = await import_portal(session, MockPortal())
+        new_users = await import_portal(session, get_portal())
     log.info("Portal import done: %d new users.", new_users)
 
 
