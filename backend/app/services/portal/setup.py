@@ -14,6 +14,7 @@ The import reads all portal data first, then writes it in one transaction. If th
 not reachable, `PortalUnavailableError` stops the import and nothing changes.
 
 `startImport` (FR-12, UC-02 A2) runs the same import as a `portal_import` job of the worker.
+`read_student_grades` reads the grades of one student at activation and login (FR-11).
 """
 
 import asyncio
@@ -23,13 +24,18 @@ from collections import defaultdict
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models as m
 from app.db.session import session_factory
-from app.services.portal.adapter import MockPortal, PortalAdapter, PortalUnavailableError
+from app.services.portal.adapter import (
+    Grades,
+    MockPortal,
+    PortalAdapter,
+    PortalUnavailableError,
+)
 from app.worker.runner import HANDLERS, JobError
 
 log = logging.getLogger(__name__)
@@ -113,14 +119,12 @@ async def import_portal(session: AsyncSession, portal: PortalAdapter) -> int:
             for t in curriculum["topics"]
         ],
     )
-    topic_ids = await _ids(session, m.Topic.portal_topic_id)
 
     new_users = await _insert_users(session, users, assignments, courses, subject_ids, class_ids)
     user_ids = await _ids(session, m.User.portal_id)
     await _insert_assignments(session, assignments, new_users, user_ids, course_ids, class_ids)
-    await _insert_grades(
-        session, class_grades, new_users, user_ids, course_ids, class_ids, topic_ids
-    )
+    # The grades of existing students come with the grade read (FR-11).
+    await _store_grades(session, class_grades, {p: user_ids[p] for p in new_users})
     await session.execute(
         update(m.User)
         .where(m.User.portal_id.in_(list(new_users)), m.User.role == "student")
@@ -215,10 +219,26 @@ async def _insert_assignments(session, assignments, new_users, user_ids, course_
     )
 
 
-async def _insert_grades(
-    session, class_grades, new_users, user_ids, course_ids, class_ids, topic_ids
-):
-    assessments = [a for grades in class_grades for a in grades["assessments"]]
+async def _store_grades(
+    session: AsyncSession, portal_grades: list[Grades], students: dict[str, uuid.UUID]
+) -> None:
+    """Add the new assessments, and the grades of `students` (portal ID -> Chiron ID).
+
+    An assessment of a course, class or topic that Chiron does not have yet is skipped with its
+    grades. A later import adds the course (portal data design, section 4).
+    """
+    course_ids = await _ids(session, m.Course.portal_course_id)
+    class_ids = await _ids(session, m.SchoolClass.portal_class_id)
+    topic_ids = await _ids(session, m.Topic.portal_topic_id)
+    user_ids = await _ids(session, m.User.portal_id)
+    assessments = [
+        a
+        for grades in portal_grades
+        for a in grades["assessments"]
+        if a["course_id"] in course_ids
+        and a["class_id"] in class_ids
+        and all(t["topic_id"] in topic_ids for t in a["topics"])
+    ]
     await _insert_new(
         session,
         m.Assessment,
@@ -254,24 +274,46 @@ async def _insert_grades(
         ],
     )
     rows, rejected = [], 0
-    for grade in (g for grades in class_grades for g in grades["grades"]):
-        if grade["student_id"] not in new_users:
-            continue  # The grades of existing students come with the grade read (FR-11).
+    for grade in (g for grades in portal_grades for g in grades["grades"]):
+        limit = max_points.get((grade["assessment_id"], grade["topic_id"]))
+        if grade["student_id"] not in students or limit is None:
+            continue
         # The database does not check this rule (database design, section 4).
-        if not 0 <= grade["points"] <= max_points[(grade["assessment_id"], grade["topic_id"])]:
+        if not 0 <= grade["points"] <= limit:
             rejected += 1
             continue
         rows.append(
             {
                 "assessment_id": assessment_ids[grade["assessment_id"]],
                 "topic_id": topic_ids[grade["topic_id"]],
-                "student_id": user_ids[grade["student_id"]],
+                "student_id": students[grade["student_id"]],
                 "points": grade["points"],
             }
         )
     if rejected:
         log.warning("%d grades outside 0 to max_points are not imported.", rejected)
     await _insert_new(session, m.Grade, rows)
+
+
+async def read_student_grades(session: AsyncSession, student: m.User) -> None:
+    """The grade read at activation and login, then commit (FR-11, UC-01 step 4).
+
+    The grades of the portal replace the stored grades (portal data design, section 4, rule 6).
+    If the portal is not reachable, the student keeps the last grades and the time of the last
+    read (UC-01 E3, rule 7).
+    """
+    # ponytail: no time-out. The mock portal answers at once. Add one with a real portal.
+    try:
+        grades = await get_portal().get_student_grades(student.portal_id)
+    except PortalUnavailableError:
+        log.warning("The portal is not reachable. The student keeps the last grades (UC-01 E3).")
+        return
+    await session.execute(delete(m.Grade).where(m.Grade.student_id == student.id))
+    await _store_grades(session, [grades], {student.portal_id: student.id})
+    await session.execute(
+        update(m.User).where(m.User.id == student.id).values(grades_read_at=datetime.now(UTC))
+    )
+    await session.commit()
 
 
 def get_portal() -> PortalAdapter:
