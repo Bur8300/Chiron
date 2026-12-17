@@ -89,7 +89,7 @@ flowchart TB
 | Part | Data to Chiron | Data from Chiron | Limits |
 |---|---|---|---|
 | School portal (UT-04) | Accounts, assignments, curriculum, grades | None. Chiron only reads. | We use a mock adapter with made-up data (NFR-05). A real adapter can replace it. |
-| EVREN (UT-05) | Answers, vectors, token counts | Prompts with passages, questions, texts to embed. Chiron adds no name, portal ID or user ID. | 15 million tokens for each day. The user agreement allows model training with the data, so we send no real student data. |
+| EVREN (UT-05) | Answers, vectors, token counts | Prompts with passages, questions, texts to embed. Chiron adds no name, portal ID or user ID. | 25 million tokens for each day, for all models together, also embeddings and the reranker. The user agreement allows model training with the data, so we send no real student data. |
 
 **System architecture notes:**
 
@@ -97,8 +97,20 @@ The client talks only to the API. It uses REST with JSON, and a server-sent even
 
 Both processes read and write PostgreSQL and Cloud Storage directly. The API reads the grades of a student at login. The worker reads the portal for imports and weekly plans. Both send requests to EVREN: the API for questions, the worker for all other tasks.
 
-> **To write** — Burak, 80 words: where each part runs.
-> **Waits for:** the deployment design (WBS-9.1, issue #74) from Berkay: region, one origin for the web application and the API, Redis hosting and the number of trusted proxies.
+All parts run on Google Cloud in the region `europe-west1` (Belgium). `design/deployment.md` gives the details and the cost.
+
+| Part | Where it runs |
+|---|---|
+| Client application | The browser loads it from the API service. So the web application and the API have one address, and the refresh cookie works. The mobile applications have the same pages inside Capacitor. |
+| API process | Cloud Run service: 1 vCPU, 1 GiB, at most 20 requests at the same time, 0 to 2 instances |
+| Worker process | Cloud Run worker pool: 1 instance, 2 GiB, 5 jobs at the same time |
+| PostgreSQL | Cloud SQL for PostgreSQL 17 (`db-g1-small`, 50 connections), pgvector 0.8.5 |
+| Redis | Memorystore for Valkey, with a private address only |
+| Cloud Storage | One private bucket |
+
+The API and the worker use one Docker image. GitHub Actions deploys `main` after all checks pass (NFR-25): first the migrations, then the API and the worker. Each process opens at most 6 database connections.
+
+The database and the files are in Belgium, and EVREN is in Turkey. Before real student data, the team needs a KVKK decision for the data in Belgium.
 
 **Architectural decisions and constraints:**
 
@@ -114,7 +126,7 @@ The architecture is client-server with layers. The client has the pages. The API
 | All prompts go through one gateway | Each service calls the provider | Fallback, token records and limits are in one place. | FR-35 to FR-37, NFR-17 |
 | Capacitor for the mobile applications | Native applications | The mobile applications use the pages of the web application. | FR-38, NFR-16 |
 
-**Token limits.** Each student can use 3,000,000 tokens in a calendar month and 400,000 tokens in a day. With 30 students, the daily limit gives at most 12 million tokens. This is 80% of the daily quota of EVREN. The rest is for development and the weekly plans.
+**Token limits.** Each student can use 3,000,000 tokens in a calendar month and 400,000 tokens in a day. With 30 students, the daily limit gives at most 12 million tokens. This is 48% of the daily quota of EVREN (25 million tokens). The rest is for embeddings, development and the weekly plans.
 
 > **To confirm** — team. Burak set both values in `design/gateway.md` section 5.3. Delete this block after the team agrees.
 
@@ -173,16 +185,16 @@ The diagram does not show the data stores. All backend components use PostgreSQL
 | Component ID | Component | Responsibility | Input | Output | Requirements | Status | Source |
 |---|---|---|---|---|---|---|---|
 | CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built | `design/sessions.md` |
-| CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Designed | `design/assignments.md`, code in PR #124 |
-| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md` |
-| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Designed | `design/rag.md` |
+| CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
+| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter is built, the import is not |
+| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Designed | `design/rag.md`, `design/sources.md` (PR #138) |
 | CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
-| CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | Note in PR #121 |
-| CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Designed | Note in PR #119 |
+| CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
+| CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Designed | `design/study-planner.md` |
 | CMP-08 | Dashboard Service | Success rates and token usage of assigned students | Filters, period | Tables for teachers and administrators | FR-32 to FR-34 | Planned | Contract only |
 | CMP-09 | LLM Gateway | Model fallback, token records, limits | Prompt, student, purpose | Answer, token record | FR-35 to FR-37 | Built | `design/gateway.md` |
-| CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker` |
-| CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Designed | `design/frontend-foundation.md`, code in PR #122 |
+| CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker`; `design/deployment.md` section 5 |
+| CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Designed | `design/frontend-foundation.md`, `design/mobile.md`, code in PR #122 |
 
 ---
 
@@ -319,7 +331,7 @@ classDiagram
 
 The three assignment tables are independent. So a teacher can move to another administrator, and the students stay (UC-02 A3). `has_student` and `has_teacher` check the group and lock the row until the end of the change.
 
-`Deletion` deletes a user in one transaction. The database deletes all rows of the user. The keys of the files go to `StorageDeletion`, because the database cannot delete files in Cloud Storage. A job of CMP-04 deletes them later. Status: Designed, the code is in review (PR #124). Note: `design/assignments.md`.
+`Deletion` deletes a user in one transaction. The database deletes all rows of the user. The keys of the files go to `StorageDeletion`, because the database cannot delete files in Cloud Storage. A job of CMP-04 deletes them later. Status: Built. Note: `design/assignments.md`.
 
 #### 3.1.3 CMP-03 — Portal Service
 
@@ -341,15 +353,120 @@ The three assignment tables are independent. So a teacher can move to another ad
 
 #### 3.1.6 CMP-06 — Summary and Quiz Service
 
-> **To write** — Burak. Class diagram and text.
-> Classes: Summary job, LaTeX compiler, quiz job, quiz check; `Summary`, `Quiz`, `QuizQuestion`, `QuizOption`, `QuizAnswer`.
-> Source: PR #121.
+```mermaid
+classDiagram
+    class SummaryJob {
+        <<module>>
+        +run_summary(job: Job, deadline: datetime) None
+        -select_passages(sources: Source[], budget_tokens: int) Passage[]
+        -validate_summary(text: str) SummaryContent
+        -render_latex(content: SummaryContent) str
+        -compile_pdf(tex: str, timeout: float) bytes
+    }
+    class QuizJob {
+        <<module>>
+        +run_quiz(job: Job, deadline: datetime) None
+        -validate_questions(text: str, topics: dict, passages: dict) QuestionDraft[]
+        +score(quiz: Quiz, answers: Answer[]) QuizResult
+    }
+    class SummaryContent {
+        +title: str
+        +overview: str
+        +sections: Section[]
+        +review_questions: str[]
+    }
+    class Summary {
+        +id: UUID
+        +student_id: UUID
+        +course_id: UUID
+        +job_id: UUID
+        +pdf_storage_key: str?
+    }
+    class Quiz {
+        +id: UUID
+        +student_id: UUID
+        +submitted_at: datetime?
+        +score: decimal?
+    }
+    class QuizQuestion {
+        +id: UUID
+        +position: int
+        +text: str
+        +topic_id: UUID
+        +passage_id: UUID?
+    }
+    class QuizOption {
+        +id: UUID
+        +position: int
+        +text: str
+        +is_correct: bool
+    }
+    class QuizAnswer {
+        +question_id: UUID
+        +option_id: UUID?
+    }
+    SummaryJob ..> SummaryContent
+    SummaryJob ..> Summary
+    QuizJob ..> Quiz
+    Quiz "1" *-- "5..10" QuizQuestion
+    QuizQuestion "1" *-- "4" QuizOption
+    QuizQuestion "1" --> "0..1" QuizAnswer
+```
+
+Both jobs run in the worker (CMP-10) and have 2 minutes. They read at most 12,000 tokens of passages, without short passages, in the order of the units. They send one request to the gateway (CMP-09).
+
+The model returns JSON, never LaTeX. `SummaryJob` escapes each text and fills a fixed template. Tectonic compiles it without network and without shell commands. So a text in a source cannot run a command (NFR-07). `QuizJob` keeps a question only if its topic and its passage exist. It needs 5 to 10 questions, each with 4 options and 1 correct option. Status: Designed. Note: `design/summary-quiz.md`. The names of the functions are a proposal for WBS-5.3 and WBS-5.4.
 
 #### 3.1.7 CMP-07 — Study Planner Service
 
-> **To write** — Burak. Class diagram and text.
-> Classes: Rates query, weak-topic rule, hours, step writer; `StudyPlan`, `StudyPlanItem`, `StudyPlanStep`.
-> Source: PR #119.
+```mermaid
+classDiagram
+    class Planner {
+        <<module>>
+        +run_weekly(job: Job) None
+        +plan_new_students(week_start: date) None
+        -read_rates(session) TopicRate[]
+        -weak_topics(rates: TopicRate[]) WeakTopic[]
+        -hours(rate: decimal, reason: str) int
+        -default_steps(topic: WeakTopic) Step[]
+        -write_ai_steps(student_id: UUID, topics: WeakTopic[]) None
+    }
+    class TopicRate {
+        +student_id: UUID
+        +topic_id: UUID
+        +success_rate: decimal
+        +class_average: decimal?
+        +graded_students: int
+    }
+    class StudyPlan {
+        +id: UUID
+        +student_id: UUID
+        +week_start: date
+        +status: str
+        +grades_read_at: datetime?
+    }
+    class StudyPlanItem {
+        +position: int
+        +topic_id: UUID
+        +reason: str
+        +success_rate: decimal
+        +class_average: decimal?
+        +hours: int
+    }
+    class StudyPlanStep {
+        +position: int
+        +kind: str
+        +text: str
+    }
+    Planner ..> TopicRate
+    Planner ..> StudyPlan
+    StudyPlan "1" *-- "0..*" StudyPlanItem
+    StudyPlanItem "1" *-- "2" StudyPlanStep
+```
+
+`read_rates` is one SQL query. It gives the success rate of each student in each topic and the average of the class. `weak_topics` applies the rules of FR-28. Below 60% comes first; otherwise 15 points under the class average, with at least 5 graded students. `hours` gives 1 to 4 hours (FR-29).
+
+The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Status: Designed. Note: `design/study-planner.md`.
 
 #### 3.1.8 CMP-08 — Dashboard Service
 
@@ -729,15 +846,54 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Burak. Job, gateway, LaTeX, compile, PDF in Cloud Storage, download. Branches: compile error, 2-minute limit, retry. **Waits for:** PR #121.
+```mermaid
+sequenceDiagram
+    actor U as Student
+    participant C as Client (CMP-11)
+    participant A as API
+    participant D as PostgreSQL
+    participant W as Worker (CMP-10)
+    participant J as SummaryJob
+    participant G as Gateway (CMP-09)
+    participant T as Tectonic
+    participant F as Cloud Storage
+    U->>C: Ask for a summary of selected sources
+    C->>A: POST /courses/{id}/summaries
+    A->>D: Check sources ready and token limit, add job (waiting)
+    A-->>C: 202 with the job
+    W->>J: run_summary(job, deadline)
+    J->>D: Read passages (at most 12,000 tokens)
+    J->>G: complete(purpose = summary)
+    G-->>J: JSON
+    J->>J: Check JSON, escape texts, fill template
+    J->>T: Compile (no network, no shell, 20 s)
+    alt PDF ready in 2 minutes
+        J->>F: Store PDF
+        J->>D: pdf_storage_key, job done
+    else Invalid JSON, compile error, AI not available or 2 minutes over
+        J->>D: Job failed with code and Turkish message
+    end
+    loop Until done or failed
+        C->>A: GET /jobs/{id}
+    end
+    U->>C: Open the PDF
+    C->>A: GET /summaries/{id}/pdf
+    A->>F: Read PDF
+    A-->>C: application/pdf
+```
 
 **Main success flow:**
 
-> **To write** — Burak.
+1. The student selects ready sources and asks for a summary. The API checks the sources and the token limit, adds the job and answers `202` at once (FR-01).
+2. The worker reads the passages and sends one request to the gateway. The model writes JSON with a title, sections, key terms and review questions in Turkish (NFR-11).
+3. `SummaryJob` checks the JSON, escapes all texts and fills the LaTeX template. Tectonic makes the PDF. The worker stores it and marks the job `done`.
+4. The client asks for the job status. When the job is done, the student opens the PDF (FR-21).
 
 **Alternative / exception flows:**
 
-> **To write** — Burak.
+- **A1, the student leaves the page:** the job continues in the worker. The client shows the status again later.
+- **E1, generation fails:** invalid JSON (`invalid_ai_output`), a compile error (`pdf_compile_failed`), no model (`ai_unavailable`) or more than 2 minutes (`timeout`). The job becomes `failed` with a Turkish message (NFR-18). The student can send `POST /jobs/{id}/retry`. The retry works only if all selected sources still exist and are ready (FR-25).
+- **Token limit reached:** the API refuses the request with `429` before the job starts (FR-37).
 
 #### 3.2.8 UC-07 — Take a quiz
 
@@ -754,15 +910,54 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Burak. Job, gateway, check of the questions, submission, score. Branches: not enough valid questions, second submission. **Waits for:** PR #121.
+```mermaid
+sequenceDiagram
+    actor U as Student
+    participant C as Client (CMP-11)
+    participant A as API
+    participant D as PostgreSQL
+    participant J as QuizJob (in the worker)
+    participant G as Gateway (CMP-09)
+    U->>C: Ask for a quiz of selected sources
+    C->>A: POST /courses/{id}/quizzes
+    A->>D: Check sources and token limit, add job
+    A-->>C: 202 with the job
+    J->>D: Read passages and topics of the course
+    J->>G: complete(purpose = quiz)
+    G-->>J: JSON questions
+    J->>J: Keep questions with a real topic, passage and 4 options
+    alt 5 to 10 valid questions
+        J->>D: Save questions and options, job done
+    else Fewer than 5
+        J->>D: Job failed (invalid_ai_output)
+    end
+    C->>A: GET /quizzes/{id}
+    A-->>C: Questions without the correct options
+    U->>C: Answer and submit
+    C->>A: POST /quizzes/{id}/submission
+    alt First submission
+        A->>D: Save answers, score and time in one transaction
+        A-->>C: Score, correct options, citations, topic scores
+    else Already submitted
+        A-->>C: 409 quiz_already_submitted
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Burak.
+1. The student asks for a quiz of selected sources. The API adds the job and answers `202`.
+2. The worker sends the passages and the topics of the course to the gateway. The model writes the questions, each with a topic, a passage and 4 options.
+3. `QuizJob` keeps only valid questions and saves 5 to 10 of them (FR-22). It shuffles the options.
+4. The client shows the questions. The API does not send which option is correct before the submission (FR-23).
+5. The student submits. The API saves the answers and the score in one transaction. It returns the correct options, the citations and the score of each topic (FR-23, FR-24).
 
 **Alternative / exception flows:**
 
-> **To write** — Burak.
+- **A1, flashcards:** not in v1.0 (FR-26).
+- **E1, generation fails:** fewer than 5 valid questions, no model or more than 2 minutes. The job becomes `failed`, and the student can try again (FR-25).
+- **A second submission:** `409 quiz_already_submitted`.
+- **An unanswered question:** it counts as wrong.
+- **A source deleted after the quiz:** the question keeps its text, and its citation becomes empty. The contract must allow this (open point Q3 of `design/summary-quiz.md`).
 
 #### 3.2.9 UC-08 — Follow my weekly study plan (critical)
 
@@ -779,15 +974,42 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Burak. Read the plan of the week. Branches: no weak topic, no grades, plan not created yet. **Waits for:** PR #119.
+```mermaid
+sequenceDiagram
+    actor U as Student
+    participant C as Client (CMP-11)
+    participant A as API
+    participant D as PostgreSQL
+    U->>C: Open the weekly plan
+    C->>A: GET /study-plans/current
+    A->>D: Plan of this week (Monday in Europe/Istanbul)
+    alt No plan yet
+        A-->>C: 404 plan_not_created
+    else Plan exists
+        D-->>A: Plan, items, steps
+        A-->>C: StudyPlan with grades_read_at
+        alt Status ready
+            C-->>U: Topics with rate, class average if used, hours and steps
+        else Status no_weak_topics
+            C-->>U: No weak topic, a suggestion to take a quiz
+        else Status no_grades
+            C-->>U: The plan comes with the first grades
+        end
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Burak.
+1. The student opens the plan of the week.
+2. The API reads the plan of the current Monday. It does not compute it again, so the page opens fast.
+3. The client shows each weak topic with its success rate, the class average (only for the class rule), the hours and the two steps (FR-29, FR-31). It also shows the date of the grades.
+4. A step opens the sources of the topic or suggests a quiz.
 
 **Alternative / exception flows:**
 
-> **To write** — Burak.
+- **A1, no weak topics:** status `no_weak_topics`. The page suggests a quiz.
+- **E1, no grades yet:** status `no_grades`.
+- **No plan yet:** `404 plan_not_created`. A student who comes with a later import gets a plan after the import (CMP-07, `plan_new_students`).
 
 #### 3.2.10 UC-09 — Monitor my students
 
@@ -923,15 +1145,53 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Burak. The worker adds the job, reads the grades, saves the plans with default steps, then adds the AI steps. Branches: portal not available, AI not available, limit reached. **Waits for:** PR #119.
+```mermaid
+sequenceDiagram
+    participant W as Worker (CMP-10)
+    participant P as Planner (CMP-07)
+    participant R as Portal Service (CMP-03)
+    participant D as PostgreSQL
+    participant G as Gateway (CMP-09)
+    W->>D: Monday 06:00: a planning job for this week exists?
+    alt No job yet
+        W->>D: Add weekly_planning job
+    end
+    W->>P: run_weekly(job)
+    P->>R: get_class_grades for each class
+    alt Portal answers
+        R-->>P: Grades
+        P->>D: Save grades, grades_read_at
+    else PortalUnavailableError
+        Note over P: Keep the stored grades and their date
+    end
+    P->>D: read_rates (one query)
+    loop Phase 1, each student
+        P->>D: Save plan with hours and default steps
+    end
+    par Phase 2, 5 students at the same time
+        P->>G: complete(purpose = study_plan, 90 s)
+        alt Valid steps
+            P->>D: Replace the default steps
+        else Limit reached, AI not available or invalid steps
+            Note over P: Keep the default steps
+        end
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Burak.
+1. Every 30 seconds, the worker checks if this week has a planning job after Monday 06:00. If not, it adds one. So a missed run starts later (FR-30).
+2. The planner reads the latest grades of each class from the portal and saves them (FR-11).
+3. One SQL query gives the success rates and the class averages. The rules of FR-28 mark the weak topics, and the hours come from the rate (FR-27 to FR-29).
+4. Phase 1 saves the plan of every student with default steps. Each student has their own transaction.
+5. Phase 2 asks the gateway for better steps for 5 students at the same time. It replaces the default steps when the answer is valid. The tokens count for the student (UC-11).
 
 **Alternative / exception flows:**
 
-> **To write** — Burak.
+- **A1, portal not available:** the planner uses the stored grades. The plan keeps their date in `grades_read_at`.
+- **E1, step generation fails:** the student keeps the default steps. Other students are not affected.
+- **A second run in the same week:** a unique rule allows one job for each week. Two workers during a deployment cannot add two jobs.
+- **The worker stops in the middle:** Phase 1 already saved the plans. After 30 minutes, the sweeper fails the job.
 
 #### 3.2.14 UC-13 — Use Chiron on the phone
 
@@ -1119,12 +1379,13 @@ flowchart TB
     D1 -- classes --> S2
     S2 -- "rates, averages" --> S3
     S3 -- "weak topics" --> S4
-    S4 -- hours --> S5
+    S4 -- hours --> S6
+    S6 -- "plans with default steps" --> D6
+    D6 -- "weak topics, hours" --> S5
     S5 -- prompts --> AI
     AI -- "text, token counts" --> S5
     S5 <-- tokens --> D7
-    S5 -- steps --> S6
-    S6 -- plans --> D6
+    S5 -- "AI steps" --> D6
     D6 -- plans --> S7
     S7 -- plan --> Stu
 ```
@@ -1135,13 +1396,17 @@ flowchart TB
 | 6.2 | Compute rates and class averages | Grades, classes | Rates, averages | One success rate for each student and topic (FR-27) |
 | 6.3 | Mark weak topics | Rates, averages | Weak topics | Rules of FR-28 |
 | 6.4 | Set study hours | Weak topics | Hours | 1 to 4 hours (FR-29) |
-| 6.5 | Write study steps | Hours, AI text | Steps, prompts, tokens | AI steps, or default steps if the AI gives none |
-| 6.6 | Save plan | Steps | Plan | One plan for each student and week (FR-30) |
+| 6.6 | Save plan | Hours | Plans with default steps | One plan for each student and week (FR-30). Every student has a plan before the AI runs. |
+| 6.5 | Write study steps | Weak topics, hours, AI text | AI steps, prompts, tokens | Replace the default steps. If the AI gives none, the default steps stay. |
 | 6.7 | Show plan | Plan | Plan of the week | UC-08 |
 
 **Diagram notes:**
 
-> **To write** — Burak, 120 words. **Waits for:** PR #119. If the planner first saves the default steps, flow 6.5 to 6.6 changes.
+Subprocess 6.1 reads the newest grades. If the portal does not answer, the stored grades stay, with their date. Subprocesses 6.2 to 6.4 compute the rates, the weak topics and the hours without the AI. So the rules are easy to explain and to test.
+
+Subprocess 6.6 saves a plan for every student before 6.5 calls the AI. Then 6.5 replaces the default steps one student at a time. This order keeps a plan for every student when the AI is slow or not available, and it finishes inside the 30 minutes of the worker. The numbers 6.5 and 6.6 stay as in the Requirements Analysis, but 6.6 now runs first.
+
+The flows balance with process 6 of Level 1: grades from the portal, classes from D1, grades in D2, plans in D6, tokens in D7, prompts and text with the AI provider, and the plan to the student.
 
 #### DFD Updates from Requirements Analysis
 
@@ -1151,3 +1416,4 @@ flowchart TB
 | Level 1 | The diagram has two parts. The numbers stay the same. | One diagram was too large to read | All components |
 | Level 1, data store D8 | Added: files, with flows to processes 1, 3 and 5 | Files are in Cloud Storage, not in the database. An account deletion also deletes the files. | FR-09, FR-13, FR-17, FR-21 / CMP-02, CMP-04, CMP-06 |
 | Level 1, process 6; Level 2, subprocess 6.2 | Added: classes from D1 | The class average needs the class of each student | FR-27, FR-28 / CMP-07 |
+| Level 2, subprocesses 6.5 and 6.6 | Changed order: the plan is saved with default steps first, and the AI steps replace them later | All students have a plan when the AI fails, and the run ends inside 30 minutes | FR-29, FR-30 / CMP-07 |
