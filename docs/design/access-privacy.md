@@ -184,11 +184,11 @@ The AI providers receive the question, the passages of the selected sources and 
 
 - **Account deletion:**
   1. The API deletes the user in one transaction. The database deletes all rows of the user (`ON DELETE CASCADE`, database design section 3). The user cannot log in after this.
-  2. The API starts a storage cleanup job with the storage keys of the user's files. The job has no owner (`user_id` is null), so the account deletion does not delete the job.
-  3. The job deletes the files from Cloud Storage. If it fails, it runs again.
+  2. In the same transaction, the API writes the storage keys of the user's files to the table `storage_deletions`. The table has no link to the user.
+  3. A job deletes the files from Cloud Storage (WBS-4.3). If it fails, the keys stay, and the next run tries again.
   4. The API returns `204` after step 2. The contract does not change.
 - **Source deletion (FR-17):** the same steps for one source.
-- **Database change (WBS-2.3):** `jobs.type` needs the value `storage_cleanup`.
+- **Database change (WBS-2.3):** migration `0005` adds the table `storage_deletions`. It replaces the plan of a job with the keys (decision by Burak, 14.12.2026; [assignments note](assignments.md), section 3).
 - **Later imports:** a later import adds a deleted user again as a new account that is not active (database design, section 1).
 
 ### 7.5 Development and test data
@@ -214,7 +214,8 @@ The AI providers receive the question, the passages of the selected sources and 
 | Change | Activity |
 |---|---|
 | Contract: `client` field, `chiron_refresh` cookie, `429` on login and activate, password length (this PR) | WBS-1.1 (done here) |
-| Migration: `refresh_tokens.family_id`, job type `storage_cleanup` | WBS-2.3 |
+| Migrations: `refresh_tokens.family_id`, table `storage_deletions` | WBS-2.3 |
+| Job that deletes the files of `storage_deletions` | WBS-4.3 |
 | Authorization tests for the matrix in section 6.2 | WBS-2.2 |
 | Web application: tokens in memory, `client: web`, refresh on page load, Vite proxy | WBS-1.6, WBS-2.4 |
 | Mobile applications: secure storage, `client: mobile` | WBS-12.3 |

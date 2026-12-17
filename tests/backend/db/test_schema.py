@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "grades",
     "refresh_tokens",
     "jobs",
+    "storage_deletions",
     "sources",
     "passages",
     "source_toc_entries",
@@ -220,6 +221,17 @@ def test_only_teachers_have_a_subject(alembic_config, sql) -> None:
     )
 
 
+def test_each_teacher_has_a_subject(alembic_config, sql) -> None:
+    """The assignments page and the dashboards need the subject (FR-07, FR-08)."""
+    upgrade(alembic_config)
+    assert_rejected(
+        sql,
+        "ck_users_teacher_has_subject",
+        "INSERT INTO users (portal_id, role, first_name, last_name) "
+        "VALUES ('OGT-2009', 'teacher', 'Ali', 'Can')",
+    )
+
+
 def test_student_has_one_teacher_for_each_course(alembic_config, sql) -> None:
     upgrade(alembic_config)
     assert_rejected(
@@ -358,6 +370,21 @@ def test_study_hours_are_between_1_and_4(alembic_config, sql) -> None:
         f"success_rate, hours) VALUES ('{PLAN}', 1, '{TOPIC}', '{COURSE}', "
         f"'below_threshold', 45, 5)",
     )
+
+
+def test_a_plan_keeps_the_date_of_its_grades(alembic_config, sql) -> None:
+    """UC-12 A1: a later grade read of the student does not change the date in the plan."""
+    upgrade(alembic_config)
+    sql(
+        SEED,
+        f"UPDATE users SET grades_read_at = '2026-11-13T08:00Z' WHERE id = '{STUDENT}'",
+        "INSERT INTO study_plans (student_id, week_start, status, grades_read_at) "
+        f"SELECT id, '2026-11-16', 'no_weak_topics', grades_read_at FROM users "
+        f"WHERE id = '{STUDENT}'",
+        f"UPDATE users SET grades_read_at = '2026-11-17T08:00Z' WHERE id = '{STUDENT}'",
+    )
+    (plan,) = sql("SELECT grades_read_at FROM study_plans")
+    assert plan["grades_read_at"].isoformat() == "2026-11-13T08:00:00+00:00"
 
 
 def test_one_study_plan_for_each_student_and_week(alembic_config, sql) -> None:

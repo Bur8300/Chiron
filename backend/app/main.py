@@ -1,14 +1,16 @@
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from app.ai.gateway import load_settings
-from app.api import auth, jobs, me
+from app.api import admin, auth, jobs, me
 from app.api.problems import ProblemError, http_problem, problem_response, validation_problem
 from app.services.auth.passwords import dummy_hash
 from app.services.auth.rate_limit import TooManyAttempts
@@ -38,6 +40,19 @@ def add_cors(api: FastAPI) -> None:
     )
 
 
+def add_web_app(api: FastAPI, directory: str | None) -> None:
+    """Serve the built web application at `/` (deployment design, section 3).
+
+    The web application and the API then have one origin, so the browser sends the refresh
+    cookie. Call it after all routes: the routes come first, the files only after them. A page
+    address like `/giris` is not a file, so `http_problem` returns `index.html` for it.
+    """
+    if not directory or not (Path(directory) / "index.html").is_file():
+        return  # Tests and local runs without a built web application.
+    api.state.web_index = Path(directory) / "index.html"
+    api.mount("/", StaticFiles(directory=directory), name="web")
+
+
 app = FastAPI(title="Chiron", lifespan=lifespan)
 add_cors(app)
 # Contract: all errors use the Problem schema, also the errors that FastAPI makes.
@@ -45,6 +60,7 @@ app.add_exception_handler(ProblemError, problem_response)
 app.add_exception_handler(HTTPException, http_problem)
 app.add_exception_handler(RequestValidationError, validation_problem)
 app.add_exception_handler(TooManyAttempts, auth.too_many_attempts)
+app.include_router(admin.router)
 app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(jobs.router)
@@ -53,3 +69,7 @@ app.include_router(jobs.router)
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# The image sets CHIRON_WEB_DIR to the built web application (infra/Dockerfile).
+add_web_app(app, os.environ.get("CHIRON_WEB_DIR"))

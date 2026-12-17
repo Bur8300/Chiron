@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi.routing import APIRoute
 from openapi_spec_validator import validate
 
 from app.db.models import MAX_SOURCE_BYTES
@@ -84,12 +83,14 @@ def test_api_paths_use_version_prefix(contract: dict) -> None:
 
 
 def test_every_backend_route_is_in_contract(contract: dict) -> None:
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        assert route.path in contract["paths"], route.path
-        for method in route.methods:
-            assert method.lower() in contract["paths"][route.path], f"{method} {route.path}"
+    # The OpenAPI of the app, not `app.routes`: in FastAPI 0.162 `app.routes` does not list the
+    # routes of the included routers, so the test checked only /health.
+    routes = app.openapi()["paths"]
+    assert "/api/v1/me" in routes  # A guard against an empty list of routes.
+    for path, item in routes.items():
+        assert path in contract["paths"], path
+        for method in item:
+            assert method in contract["paths"][path], f"{method.upper()} {path}"
 
 
 # ---------------------------------------------------------------- access design (WBS-2.1)
@@ -132,3 +133,124 @@ def test_contract_and_database_use_the_same_source_limit(contract: dict) -> None
     """The contract and the CHECK constraint of sources give the same limit (FR-13)."""
     size = contract["components"]["schemas"]["Source"]["properties"]["size_bytes"]
     assert size["maximum"] == MAX_SOURCE_BYTES
+
+
+# ---------------------------------------------------------------- study plan design (WBS-6.1)
+
+
+def test_study_plan_contract_matches_planner_design(contract: dict) -> None:
+    op = operation(contract, "getCurrentStudyPlan")
+    assert op["x-roles"] == ["student"]
+    assert op["x-access"] == "self"
+    assert "200" in op["responses"]
+    assert "404" in op["responses"]
+
+    schemas = contract["components"]["schemas"]
+    plan = schemas["StudyPlan"]["properties"]
+    assert plan["status"]["enum"] == ["ready", "no_weak_topics", "no_grades"]
+
+    item = schemas["StudyPlanItem"]["properties"]
+    assert item["reason"]["enum"] == ["below_threshold", "below_class_average"]
+    assert item["hours"]["minimum"] == 1
+    assert item["hours"]["maximum"] == 4
+    assert item["success_rate"]["minimum"] == 0
+    assert item["success_rate"]["maximum"] == 100
+    assert "null" in item["class_average"]["type"]
+
+    step = schemas["StudyStep"]["properties"]
+    assert step["kind"]["enum"] == ["review_topic", "practice_questions"]
+
+
+def test_study_plan_has_the_date_of_the_grades(contract: dict) -> None:
+    """UC-12 A1: the plan notes the date of its grades, also when the portal did not answer."""
+    plan = contract["components"]["schemas"]["StudyPlan"]
+    assert "grades_read_at" in plan["required"]
+    date = plan["properties"]["grades_read_at"]
+    assert date["type"] == ["string", "null"]
+    assert date["format"] == "date-time"
+
+
+# ---------------------------------------------------------------- mobile design (WBS-12.1)
+
+
+def test_mobile_auth_contract_supports_body_refresh_token(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+    client_type = schemas["ClientType"]
+    assert "mobile" in client_type["enum"]
+    assert client_type["default"] == "mobile"
+
+    for schema_name in ("ActivateRequest", "LoginRequest"):
+        assert "client" in schemas[schema_name]["properties"], schema_name
+
+    assert "refresh_token" in schemas["TokenPair"]["properties"]
+    assert schemas["RefreshRequest"]["required"] == ["refresh_token"]
+
+    for operation_id in ("refreshTokens", "logout"):
+        body_schema = operation(contract, operation_id)["requestBody"]["content"][
+            "application/json"
+        ]["schema"]
+        assert body_schema == {"$ref": "#/components/schemas/RefreshRequest"}, operation_id
+
+
+def test_mobile_upload_and_pdf_download_contracts(contract: dict) -> None:
+    upload = operation(contract, "uploadSource")
+    assert "multipart/form-data" in upload["requestBody"]["content"]
+    assert "202" in upload["responses"]
+    assert upload["x-roles"] == ["student"]
+
+    pdf = operation(contract, "downloadSummaryPdf")
+    assert pdf.get("security") != []
+    assert "application/pdf" in pdf["responses"]["200"]["content"]
+    assert "401" in pdf["responses"]
+    assert "403" in pdf["responses"]
+    assert pdf["x-roles"] == ["student"]
+
+
+# ---------------------------------------------------------------- summary and quiz design (WBS-5.1)
+
+
+def test_summary_and_quiz_job_contracts_match_design(contract: dict) -> None:
+    for operation_id in ("createSummary", "createQuiz"):
+        op = operation(contract, operation_id)
+        assert op["x-roles"] == ["student"], operation_id
+        assert op["x-access"] == "own", operation_id
+        for status in ("202", "409", "429"):
+            assert status in op["responses"], (operation_id, status)
+
+    retry = operation(contract, "retryJob")
+    assert retry["x-roles"] == ["student"]
+    assert retry["x-access"] == "own"
+    for status in ("202", "409", "429"):
+        assert status in retry["responses"], status
+
+    pdf = operation(contract, "downloadSummaryPdf")
+    assert "application/pdf" in pdf["responses"]["200"]["content"]
+    assert "409" in pdf["responses"]
+
+    schemas = contract["components"]["schemas"]
+    assert schemas["JobStatus"]["enum"] == ["waiting", "running", "done", "failed"]
+
+
+def test_quiz_contract_hides_answers_before_submit_and_scores_after(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+
+    option_props = schemas["QuizOption"]["properties"]
+    assert "is_correct" not in option_props
+    assert schemas["QuizOption"]["required"] == ["id", "text"]
+
+    question = schemas["QuizQuestion"]
+    assert set(question["required"]) == {"id", "text", "topic", "options"}
+
+    quiz_ext = schemas["Quiz"]["allOf"][1]["properties"]
+    assert quiz_ext["questions"]["maxItems"] == 10
+
+    submit = operation(contract, "submitQuiz")
+    assert submit["x-roles"] == ["student"]
+    assert submit["x-access"] == "own"
+    assert "200" in submit["responses"]
+    assert "409" in submit["responses"]
+
+    result = schemas["QuizResult"]
+    assert set(result["required"]) == {"score", "questions", "topic_scores"}
+    q_result_req = set(result["properties"]["questions"]["items"]["required"])
+    assert {"correct_option_id", "is_correct", "citation"} <= q_result_req
