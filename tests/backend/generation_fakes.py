@@ -48,16 +48,19 @@ OTHER_STUDENT = "00000000-0000-0000-0000-000000000011"
 SOURCE_A = "00000000-0000-0000-0000-0000000000a1"
 SOURCE_B = "00000000-0000-0000-0000-0000000000a2"
 
+# 8 passages: the quiz target is min(10, max(5, passage count)) = 8 (summary-quiz.md, 4.1).
 PASSAGES = {
     SOURCE_A: [
         "Atom, çekirdek ve çevresindeki elektronlardan oluşur.",
         "Proton sayısı elementin atom numarasını belirler.",
         "İzotop atomların proton sayısı aynı, nötron sayısı farklıdır.",
+        "Elektronlar çekirdeğin çevresindeki katmanlarda bulunur.",
     ],
     SOURCE_B: [
         "İyonik bağ, elektron alışverişi ile oluşur.",
         "Kovalent bağ, elektronların ortaklaşa kullanılması ile oluşur.",
         "Metalik bağ, metal katyonları ile serbest elektronlar arasındadır.",
+        "Bağ oluşurken atomlar kararlı yapıya ulaşır.",
     ],
 }
 
@@ -134,7 +137,8 @@ def use_fake_gateway(monkeypatch, fake_llm, monthly_limit: int = MONTHLY_LIMIT) 
         return _gateway(fake_llm, monthly_limit)
 
     monkeypatch.setattr(gateway_module, "get_gateway", make)
-    app.dependency_overrides[get_gateway] = make
+    # monkeypatch removes the override after the test, also when the test fails.
+    monkeypatch.setitem(app.dependency_overrides, get_gateway, make)
 
 
 def headers(student: str = STUDENT) -> dict[str, str]:

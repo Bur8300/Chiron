@@ -68,7 +68,6 @@ def client(db, fake_llm, monkeypatch):
     use_fake_gateway(monkeypatch, fake_llm)
     with TestClient(app) as client:
         yield client
-    app.dependency_overrides.clear()
 
 
 def start_quiz(client, source_ids=(SOURCE_A, SOURCE_B)) -> dict:
@@ -179,8 +178,8 @@ def test_the_answers_are_hidden_before_the_submission(client, fake_llm):
 
     body = get_quiz(client, quiz["id"]).json()
 
-    assert (body["submitted"], body["score"]) == (False, None)
-    assert "result" not in body
+    # `score` and `result` are not required in the contract: absent or null.
+    assert (body["submitted"], body.get("score"), body.get("result")) == (False, None, None)
     for question in body["questions"]:
         assert {"id", "text", "topic", "options"} <= question.keys()
         assert all(set(option) == {"id", "text"} for option in question["options"])
