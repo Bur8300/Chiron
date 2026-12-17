@@ -1,0 +1,13 @@
+# Build context of infra/Dockerfile. Send only what the image needs.
+*
+!backend/
+!frontend/
+backend/.venv/
+backend/htmlcov/
+backend/.coverage
+backend/**/__pycache__/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+**/.env

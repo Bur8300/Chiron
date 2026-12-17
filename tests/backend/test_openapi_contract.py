@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi.routing import APIRoute
 from openapi_spec_validator import validate
 
 from app.db.models import MAX_SOURCE_BYTES
@@ -84,12 +83,14 @@ def test_api_paths_use_version_prefix(contract: dict) -> None:
 
 
 def test_every_backend_route_is_in_contract(contract: dict) -> None:
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        assert route.path in contract["paths"], route.path
-        for method in route.methods:
-            assert method.lower() in contract["paths"][route.path], f"{method} {route.path}"
+    # The OpenAPI of the app, not `app.routes`: in FastAPI 0.162 `app.routes` does not list the
+    # routes of the included routers, so the test checked only /health.
+    routes = app.openapi()["paths"]
+    assert "/api/v1/me" in routes  # A guard against an empty list of routes.
+    for path, item in routes.items():
+        assert path in contract["paths"], path
+        for method in item:
+            assert method in contract["paths"][path], f"{method.upper()} {path}"
 
 
 # ---------------------------------------------------------------- access design (WBS-2.1)
