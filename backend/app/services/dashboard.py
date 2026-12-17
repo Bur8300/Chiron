@@ -4,7 +4,7 @@ See docs/design/dashboard.md. All operations are read-only.
 """
 
 import uuid
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -34,7 +34,14 @@ def date_range_window(from_date: date, to_date: date) -> tuple[datetime, datetim
     if from_date > to_date:
         raise ValueError("from_date must not be after to_date")
     start = datetime.combine(from_date, time(0), tzinfo=ISTANBUL)
-    end = datetime.combine(to_date + timedelta(days=1), time(0), tzinfo=ISTANBUL)
+    if to_date == date.max:
+        # 9999-12-31 23:59:59.999999+03:00 is 9999-12-31 20:59:59.999999Z; adding 1 us in UTC
+        # yields the exact exclusive upper bound (10000-01-01 00:00:00+03:00) without overflow.
+        end = datetime.combine(date.max, time.max, tzinfo=ISTANBUL).astimezone(UTC) + timedelta(
+            microseconds=1
+        )
+    else:
+        end = datetime.combine(to_date + timedelta(days=1), time(0), tzinfo=ISTANBUL)
     return start, end
 
 

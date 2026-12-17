@@ -307,6 +307,45 @@ def test_token_usage_uses_inclusive_istanbul_dates_and_zero_totals(client: TestC
     assert empty_teacher.json() == []
 
 
+def test_token_usage_handles_max_date_and_rejects_non_iso_dates(db, client: TestClient) -> None:
+    # Seed rows on the final Istanbul microsecond of 9999-12-31 (included) and the first
+    # microsecond of 10000-01-01 Istanbul (excluded).
+    db(
+        f"""
+        INSERT INTO token_usage
+            (id, student_id, purpose, provider, model, prompt_tokens, completion_tokens, cost_usd,
+             created_at)
+        VALUES
+            ('{uid(406)}', '{ELIF}', 'question', 'evren', 'deepseek', 100, 50, 0,
+             '9999-12-31T20:59:59.999999Z'),
+            ('{uid(407)}', '{ELIF}', 'question', 'evren', 'deepseek', 900, 100, 0,
+             '9999-12-31T21:00:00Z');
+        """
+    )
+
+    max_resp = client.get(
+        "/api/v1/dashboard/token-usage?from=2026-11-10&to=9999-12-31",
+        headers=bearer(AYSE, "administrator"),
+    )
+    assert max_resp.status_code == 200
+    # Elif gets rows 402 (2500) + 403 (5000) + 404 (3600) + 406 (150) = 11250 across 4 requests.
+    assert [
+        (r["student"]["id"], r["total_tokens"], r["request_count"]) for r in max_resp.json()
+    ] == [
+        (DERYA, 0, 0),
+        (ELIF, 11250, 4),
+        (IRMAK, 0, 0),
+    ]
+
+    for bad_url in (
+        "/api/v1/dashboard/token-usage?from=0&to=2026-11-10",
+        "/api/v1/dashboard/token-usage?from=2026-11-10&to=2026-11-10T00:00:00",
+    ):
+        resp = client.get(bad_url, headers=bearer(AYSE, "administrator"))
+        assert resp.status_code == 422, bad_url
+        assert resp.json()["code"] == "validation_error"
+
+
 def test_student_gets_403_on_all_dashboard_endpoints(client: TestClient) -> None:
     for url in (
         "/api/v1/dashboard/students",

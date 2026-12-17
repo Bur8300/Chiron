@@ -46,6 +46,13 @@ def test_date_range_window_is_inclusive_in_istanbul() -> None:
     assert one_start == datetime(2026, 11, 10, 0, 0, tzinfo=ISTANBUL)
     assert one_end == datetime(2026, 11, 11, 0, 0, tzinfo=ISTANBUL)
 
+    # Final Python date (9999-12-31) does not overflow and keeps that Istanbul day inclusive.
+    max_start, max_end = dashboard_service.date_range_window(date(2026, 11, 10), date.max)
+    assert max_start == datetime(2026, 11, 10, 0, 0, tzinfo=ISTANBUL)
+    assert max_end == datetime(9999, 12, 31, 21, 0, 0, tzinfo=UTC)
+    assert datetime(9999, 12, 31, 20, 59, 59, 999999, tzinfo=UTC) < max_end
+    assert datetime(9999, 12, 31, 21, 0, 0, tzinfo=UTC) == max_end
+
 
 def test_date_range_window_rejects_inverted_range() -> None:
     with pytest.raises(ValueError, match="from_date"):
@@ -142,6 +149,15 @@ def test_token_usage_rejects_inverted_or_missing_dates() -> None:
             assert bad_date.status_code == 422
             assert bad_date.json()["code"] == "validation_error"
 
+            for bad_url in (
+                "/api/v1/dashboard/token-usage?from=0&to=2026-11-10",
+                "/api/v1/dashboard/token-usage?from=2026-11-10&to=2026-11-10T00:00:00",
+                "/api/v1/dashboard/token-usage?from=2026-02-30&to=2026-11-10",
+            ):
+                bad_resp = client.get(bad_url)
+                assert bad_resp.status_code == 422, bad_url
+                assert bad_resp.json()["code"] == "validation_error"
+
             bad_class = client.get(
                 "/api/v1/dashboard/token-usage?from=2026-11-10&to=2026-11-12&class_id=not-a-uuid"
             )
@@ -225,6 +241,9 @@ def test_dashboard_endpoints_delegate_and_serialize(monkeypatch: pytest.MonkeyPa
                     "request_count": 3,
                 }
             ]
+
+            r_tok_max = client.get("/api/v1/dashboard/token-usage?from=2026-11-10&to=9999-12-31")
+            assert r_tok_max.status_code == 200
     finally:
         app.dependency_overrides.clear()
 

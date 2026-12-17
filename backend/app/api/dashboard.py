@@ -1,5 +1,6 @@
 """Teacher and administrator dashboard endpoints (WBS-7.2, FR-07, FR-32 to FR-34)."""
 
+import re
 import uuid
 from datetime import date
 from typing import Annotated
@@ -16,6 +17,22 @@ from app.services import dashboard as dashboard_service
 router = APIRouter(prefix="/api/v1/dashboard", tags=["dashboard"])
 
 Staff = Annotated[User, Depends(require_role("teacher", "administrator"))]
+
+_ISO_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _parse_iso_date(raw: str, field_name: str) -> date:
+    """Require strict YYYY-MM-DD syntax so ints or datetimes are rejected with 422."""
+    if not _ISO_DATE_RE.fullmatch(raw):
+        raise ProblemError(
+            422, "validation_error", f"'{field_name}' alanı YYYY-AA-GG biçiminde olmalıdır."
+        )
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ProblemError(
+            422, "validation_error", f"'{field_name}' geçerli bir tarih olmalıdır."
+        ) from exc
 
 
 class StudentRef(BaseModel):
@@ -77,10 +94,12 @@ async def get_dashboard_student(
 async def get_dashboard_token_usage(
     staff: Staff,
     session: Session,
-    from_date: Annotated[date, Query(alias="from")],
-    to_date: Annotated[date, Query(alias="to")],
+    from_raw: Annotated[str, Query(alias="from")],
+    to_raw: Annotated[str, Query(alias="to")],
     class_id: uuid.UUID | None = None,
 ) -> list[dict]:
+    from_date = _parse_iso_date(from_raw, "from")
+    to_date = _parse_iso_date(to_raw, "to")
     if from_date > to_date:
         raise ProblemError(
             422, "validation_error", "Başlangıç tarihi bitiş tarihinden sonra olamaz."

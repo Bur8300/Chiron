@@ -52,7 +52,7 @@ $$\text{success\_rate}(s, t) = \text{round}\left(100 \times \frac{\sum_{a} \text
 
 - `from` and `to` are required `YYYY-MM-DD` calendar dates interpreted in `Europe/Istanbul` (matching `app/ai/gateway/usage.py`).
 - Both endpoints are inclusive: rows with `start <= token_usage.created_at < end` count, where `start = from 00:00:00 Europe/Istanbul` and `end = (to + 1 day) 00:00:00 Europe/Istanbul`.
-- If `from > to`, the API returns `422 validation_error` (`Problem`).
+- If `from` or `to` is not a valid `YYYY-MM-DD` calendar date, or `from > to`, the API returns `422 validation_error` (`Problem`).
 - `total_tokens = SUM(prompt_tokens + completion_tokens)` and `request_count = COUNT(token_usage.id)`.
 - Every assigned student matching the optional `class_id` filter is returned even when they made zero AI requests in the period (`total_tokens: 0, request_count: 0`, `UC-10 A1`).
 
