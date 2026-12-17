@@ -63,11 +63,14 @@ def test_activation_reads_the_grades(client, db, monkeypatch):
 
     send(client, "activate", "OGR-1001")
 
-    assert db(
-        "SELECT count(*) FROM grades g JOIN users u ON u.id = g.student_id "
-        "JOIN assessments a ON a.id = g.assessment_id "
-        "WHERE u.portal_id = 'OGR-1001' AND a.portal_assessment_id = 'FIZ10-10A-KS2'"
-    )[0][0] == 1
+    assert (
+        db(
+            "SELECT count(*) FROM grades g JOIN users u ON u.id = g.student_id "
+            "JOIN assessments a ON a.id = g.assessment_id "
+            "WHERE u.portal_id = 'OGR-1001' AND a.portal_assessment_id = 'FIZ10-10A-KS2'"
+        )[0][0]
+        == 1
+    )
     assert db(READ_AT.format("OGR-1001"))[0][0] > before
 
 
@@ -103,3 +106,62 @@ def test_a_teacher_login_does_not_read_grades(client, db, monkeypatch):
     send(client, "activate", "OGT-2001")
 
     assert calls == []
+
+
+class BadQuiz(MockPortal):
+    """The new quiz of the updated portal has a topic with 0 points. The database refuses it."""
+
+    async def get_student_grades(self, student_id):
+        grades = await super().get_student_grades(student_id)
+        for assessment in grades["assessments"]:
+            if assessment["assessment_id"] == "FIZ10-10A-KS2":
+                assessment["topics"][0]["max_points"] = 0
+        return grades
+
+
+def test_a_failed_grade_read_does_not_stop_the_login(client, db, monkeypatch):
+    """UC-01 E3: the student is logged in with the last grades, also for an error that is not
+    an unreachable portal."""
+    count = (
+        "SELECT count(*) FROM grades g JOIN users u ON u.id = g.student_id "
+        "WHERE u.portal_id = 'OGR-1001'"
+    )
+    grades = db(count)[0][0]
+    read_at = db(READ_AT.format("OGR-1001"))[0][0]
+    monkeypatch.setattr(setup, "get_portal", lambda: BadQuiz(snapshot="updated"))
+
+    send(client, "activate", "OGR-1001")
+
+    assert db(count)[0][0] == grades
+    assert db(READ_AT.format("OGR-1001"))[0][0] == read_at
+    assert db("SELECT activated_at FROM users WHERE portal_id = 'OGR-1001'")[0][0] is not None
+
+
+class HigherMaximum(MockPortal):
+    """The portal raises the maximum of an existing topic and gives more points than before."""
+
+    async def get_student_grades(self, student_id):
+        grades = await super().get_student_grades(student_id)
+        for assessment in grades["assessments"]:
+            for topic in assessment["topics"]:
+                topic["max_points"] = 1000
+        for grade in grades["grades"]:
+            grade["points"] = 500
+        return grades
+
+
+def test_points_are_checked_against_the_stored_maximum(client, db, monkeypatch):
+    """Database design, section 4. The import does not change the maximum of an existing
+    assessment topic, so the points must not be more than the stored maximum."""
+    monkeypatch.setattr(setup, "get_portal", lambda: HigherMaximum())
+
+    send(client, "activate", "OGR-1016")
+
+    assert (
+        db(
+            "SELECT count(*) FROM grades g JOIN assessment_topics t "
+            "ON t.assessment_id = g.assessment_id AND t.topic_id = g.topic_id "
+            "WHERE g.points > t.max_points"
+        )[0][0]
+        == 0
+    )

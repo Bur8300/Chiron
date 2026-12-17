@@ -47,10 +47,15 @@ async def _insert_new(session: AsyncSession, model: type[m.Base], rows: list[dic
         await session.execute(insert(model).values(rows).on_conflict_do_nothing())
 
 
-async def _ids(session: AsyncSession, key: Any) -> dict[str, uuid.UUID]:
-    """Portal ID (or subject name) -> Chiron ID, for all rows of the table of `key`."""
-    model = key.class_
-    return dict((await session.execute(select(key, model.id))).all())
+async def _ids(session: AsyncSession, key: Any, only: set | None = None) -> dict[str, uuid.UUID]:
+    """Portal ID (or subject name) -> Chiron ID, for the rows of the table of `key`.
+
+    With `only`, read only these portal IDs, not the whole table.
+    """
+    query = select(key, key.class_.id)
+    if only is not None:
+        query = query.where(key.in_(list(only)))
+    return dict((await session.execute(query)).all())
 
 
 async def import_portal(session: AsyncSession, portal: PortalAdapter) -> int:
@@ -227,14 +232,25 @@ async def _store_grades(
     An assessment of a course, class or topic that Chiron does not have yet is skipped with its
     grades. A later import adds the course (portal data design, section 4).
     """
-    course_ids = await _ids(session, m.Course.portal_course_id)
-    class_ids = await _ids(session, m.SchoolClass.portal_class_id)
-    topic_ids = await _ids(session, m.Topic.portal_topic_id)
-    user_ids = await _ids(session, m.User.portal_id)
+    portal_assessments = [a for grades in portal_grades for a in grades["assessments"]]
+    # Read only the IDs that the assessments use, not the whole tables.
+    course_ids = await _ids(
+        session, m.Course.portal_course_id, {a["course_id"] for a in portal_assessments}
+    )
+    class_ids = await _ids(
+        session, m.SchoolClass.portal_class_id, {a["class_id"] for a in portal_assessments}
+    )
+    topic_ids = await _ids(
+        session,
+        m.Topic.portal_topic_id,
+        {t["topic_id"] for a in portal_assessments for t in a["topics"]},
+    )
+    user_ids = await _ids(
+        session, m.User.portal_id, {a["teacher_id"] for a in portal_assessments if a["teacher_id"]}
+    )
     assessments = [
         a
-        for grades in portal_grades
-        for a in grades["assessments"]
+        for a in portal_assessments
         if a["course_id"] in course_ids
         and a["class_id"] in class_ids
         and all(t["topic_id"] in topic_ids for t in a["topics"])
@@ -255,7 +271,9 @@ async def _store_grades(
             for a in assessments
         ],
     )
-    assessment_ids = await _ids(session, m.Assessment.portal_assessment_id)
+    assessment_ids = await _ids(
+        session, m.Assessment.portal_assessment_id, {a["assessment_id"] for a in assessments}
+    )
     max_points = {
         (a["assessment_id"], t["topic_id"]): t["max_points"]
         for a in assessments
@@ -273,19 +291,37 @@ async def _store_grades(
             for (assessment, topic), points in max_points.items()
         ],
     )
+    # Check the points against the stored maximum. The insert above does not change the
+    # maximum of an existing assessment topic (database design, section 4).
+    limits = {
+        (assessment, topic): points
+        for assessment, topic, points in await session.execute(
+            select(
+                m.AssessmentTopic.assessment_id,
+                m.AssessmentTopic.topic_id,
+                m.AssessmentTopic.max_points,
+            ).where(
+                m.AssessmentTopic.assessment_id.in_(
+                    [assessment_ids[a["assessment_id"]] for a in assessments]
+                )
+            )
+        )
+    }
     rows, rejected = [], 0
     for grade in (g for grades in portal_grades for g in grades["grades"]):
-        limit = max_points.get((grade["assessment_id"], grade["topic_id"]))
-        if grade["student_id"] not in students or limit is None:
+        if grade["student_id"] not in students:
             continue
-        # The database does not check this rule (database design, section 4).
+        key = (assessment_ids.get(grade["assessment_id"]), topic_ids.get(grade["topic_id"]))
+        limit = limits.get(key)
+        if limit is None:
+            continue  # The assessment was skipped above.
         if not 0 <= grade["points"] <= limit:
             rejected += 1
             continue
         rows.append(
             {
-                "assessment_id": assessment_ids[grade["assessment_id"]],
-                "topic_id": topic_ids[grade["topic_id"]],
+                "assessment_id": key[0],
+                "topic_id": key[1],
                 "student_id": students[grade["student_id"]],
                 "points": grade["points"],
             }
@@ -299,8 +335,8 @@ async def read_student_grades(session: AsyncSession, student: m.User) -> None:
     """The grade read at activation and login, then commit (FR-11, UC-01 step 4).
 
     The grades of the portal replace the stored grades (portal data design, section 4, rule 6).
-    If the portal is not reachable, the student keeps the last grades and the time of the last
-    read (UC-01 E3, rule 7).
+    If the portal is not reachable or the read fails, the student keeps the last grades and the
+    time of the last read (UC-01 E3, rule 7).
     """
     # ponytail: no time-out. The mock portal answers at once. Add one with a real portal.
     try:
@@ -308,11 +344,18 @@ async def read_student_grades(session: AsyncSession, student: m.User) -> None:
     except PortalUnavailableError:
         log.warning("The portal is not reachable. The student keeps the last grades (UC-01 E3).")
         return
-    await session.execute(delete(m.Grade).where(m.Grade.student_id == student.id))
-    await _store_grades(session, [grades], {student.portal_id: student.id})
-    await session.execute(
-        update(m.User).where(m.User.id == student.id).values(grades_read_at=datetime.now(UTC))
-    )
+    try:
+        # A savepoint: an error undoes only the grade read, not the activation or the login.
+        async with session.begin_nested():
+            await session.execute(delete(m.Grade).where(m.Grade.student_id == student.id))
+            await _store_grades(session, [grades], {student.portal_id: student.id})
+            await session.execute(
+                update(m.User)
+                .where(m.User.id == student.id)
+                .values(grades_read_at=datetime.now(UTC))
+            )
+    except Exception:  # UC-01 E3: the login continues with the last grades.
+        log.exception("The grade read failed. The student keeps the last grades.")
     await session.commit()
 
 
