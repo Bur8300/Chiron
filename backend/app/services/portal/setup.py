@@ -1,0 +1,283 @@
+"""Import the portal data into the database: `python -m app.services.portal.setup` (WBS-3.3).
+
+The setup import (FR-12, portal data design section 4) runs it once on an empty database.
+A second run adds only what is new, so it is safe to run again:
+
+- School data (subjects, classes, courses, units, topics, assessments) is added when the
+  portal ID is new.
+- Users are added when the portal ID is new. A deleted user comes back as a new account
+  that is not active (database design, section 1).
+- Assignments and grades are added only for the new users. The assignments of existing users
+  do not change, because administrators keep them up to date in Chiron (FR-08).
+
+The import reads all portal data first, then writes it in one transaction. If the portal is
+not reachable, `PortalUnavailableError` stops the import and nothing changes.
+"""
+
+import asyncio
+import logging
+import uuid
+from collections import defaultdict
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import models as m
+from app.db.session import session_factory
+from app.services.portal.adapter import MockPortal, PortalAdapter
+
+log = logging.getLogger(__name__)
+
+
+async def _insert_new(session: AsyncSession, model: type[m.Base], rows: list[dict]) -> None:
+    """Insert the rows. Skip a row that already exists (same primary key or unique key)."""
+    if rows:
+        await session.execute(insert(model).values(rows).on_conflict_do_nothing())
+
+
+async def _ids(session: AsyncSession, key: Any) -> dict[str, uuid.UUID]:
+    """Portal ID (or subject name) -> Chiron ID, for all rows of the table of `key`."""
+    model = key.class_
+    return dict((await session.execute(select(key, model.id))).tuples().all())
+
+
+async def import_portal(session: AsyncSession, portal: PortalAdapter) -> int:
+    """Import the portal data and commit. Return the number of new users."""
+    school = await portal.get_school()
+    users = await portal.list_users()
+    assignments = await portal.list_assignments()
+    curriculum = await portal.get_curriculum()
+    class_grades = [await portal.get_class_grades(c["class_id"]) for c in school["classes"]]
+
+    courses = curriculum["courses"]
+    await _insert_new(session, m.Subject, [{"name": s} for s in {c["subject"] for c in courses}])
+    subject_ids = await _ids(session, m.Subject.name)
+    await _insert_new(
+        session,
+        m.SchoolClass,
+        [
+            {
+                "portal_class_id": c["class_id"],
+                "name": c["name"],
+                "grade_level": c["grade_level"],
+                "section": c["section"],
+            }
+            for c in school["classes"]
+        ],
+    )
+    class_ids = await _ids(session, m.SchoolClass.portal_class_id)
+    await _insert_new(
+        session,
+        m.Course,
+        [
+            {
+                "portal_course_id": c["course_id"],
+                "name": c["name"],
+                "subject_id": subject_ids[c["subject"]],
+                "grade_level": c["grade_level"],
+            }
+            for c in courses
+        ],
+    )
+    course_ids = await _ids(session, m.Course.portal_course_id)
+    await _insert_new(
+        session,
+        m.Unit,
+        [
+            {
+                "portal_unit_id": u["unit_id"],
+                "course_id": course_ids[u["course_id"]],
+                "position": u["position"],
+                "name": u["name"],
+            }
+            for u in curriculum["units"]
+        ],
+    )
+    unit_ids = await _ids(session, m.Unit.portal_unit_id)
+    await _insert_new(
+        session,
+        m.Topic,
+        [
+            {
+                "portal_topic_id": t["topic_id"],
+                "unit_id": unit_ids[t["unit_id"]],
+                "position": t["position"],
+                "name": t["name"],
+            }
+            for t in curriculum["topics"]
+        ],
+    )
+    topic_ids = await _ids(session, m.Topic.portal_topic_id)
+
+    new_users = await _insert_users(session, users, assignments, courses, subject_ids, class_ids)
+    user_ids = await _ids(session, m.User.portal_id)
+    await _insert_assignments(session, assignments, new_users, user_ids, course_ids, class_ids)
+    await _insert_grades(
+        session, class_grades, new_users, user_ids, course_ids, class_ids, topic_ids
+    )
+    await session.execute(
+        update(m.User)
+        .where(m.User.portal_id.in_(list(new_users)), m.User.role == "student")
+        .values(grades_read_at=datetime.now(UTC))
+    )
+    await session.commit()
+    return len(new_users)
+
+
+async def _insert_users(session, users, assignments, courses, subject_ids, class_ids) -> set[str]:
+    """Insert the users with a new portal ID. Return their portal IDs."""
+    # users.json has no subject. A teacher gets the subject of the courses they teach.
+    course_subject = {c["course_id"]: c["subject"] for c in courses}
+    taught: dict[str, set[str]] = defaultdict(set)
+    for row in assignments["teaching"]:
+        taught[row["teacher_id"]].add(course_subject[row["course_id"]])
+
+    rows, skipped = [], 0
+    for user in users:
+        subject_id = None
+        if user["role"] == "teacher":
+            subjects = taught[user["portal_id"]]
+            if len(subjects) != 1:  # Each teacher has one subject (migration 0006).
+                skipped += 1
+                continue
+            subject_id = subject_ids[subjects.pop()]
+        rows.append(
+            {
+                "portal_id": user["portal_id"],
+                "role": user["role"],
+                "first_name": user["first_name"],
+                "last_name": user["last_name"],
+                "class_id": class_ids.get(user["class_id"]) if user["role"] == "student" else None,
+                "subject_id": subject_id,
+            }
+        )
+    if skipped:  # The log does not show portal IDs (session.py).
+        log.warning(
+            "%d teachers with no subject or more than one subject are not imported.", skipped
+        )
+    if not rows:
+        return set()
+    result = await session.execute(
+        insert(m.User).values(rows).on_conflict_do_nothing().returning(m.User.portal_id)
+    )
+    return set(result.scalars())
+
+
+async def _insert_assignments(session, assignments, new_users, user_ids, course_ids, class_ids):
+    await _insert_new(
+        session,
+        m.TeachingAssignment,
+        [
+            {
+                "course_id": course_ids[t["course_id"]],
+                "class_id": class_ids[t["class_id"]],
+                "teacher_id": user_ids.get(t["teacher_id"]),
+            }
+            for t in assignments["teaching"]
+        ],
+    )
+    await _insert_new(
+        session,
+        m.StudentTeacher,
+        [
+            {
+                "student_id": user_ids[a["student_id"]],
+                "course_id": course_ids[a["course_id"]],
+                "teacher_id": user_ids[a["teacher_id"]],
+            }
+            for a in assignments["student_teacher"]
+            if a["student_id"] in new_users and a["teacher_id"] in user_ids
+        ],
+    )
+    await _insert_new(
+        session,
+        m.TeacherAdministrator,
+        [
+            {"teacher_id": user_ids[a["teacher_id"]], "administrator_id": user_ids[a["admin_id"]]}
+            for a in assignments["teacher_admin"]
+            if a["teacher_id"] in new_users and a["admin_id"] in user_ids
+        ],
+    )
+    await _insert_new(
+        session,
+        m.StudentAdministrator,
+        [
+            {"student_id": user_ids[a["student_id"]], "administrator_id": user_ids[a["admin_id"]]}
+            for a in assignments["student_admin"]
+            if a["student_id"] in new_users and a["admin_id"] in user_ids
+        ],
+    )
+
+
+async def _insert_grades(
+    session, class_grades, new_users, user_ids, course_ids, class_ids, topic_ids
+):
+    assessments = [a for grades in class_grades for a in grades["assessments"]]
+    await _insert_new(
+        session,
+        m.Assessment,
+        [
+            {
+                "portal_assessment_id": a["assessment_id"],
+                "course_id": course_ids[a["course_id"]],
+                "class_id": class_ids[a["class_id"]],
+                "teacher_id": user_ids.get(a["teacher_id"]),
+                "title": a["title"],
+                "type": a["type"],
+                "date": date.fromisoformat(a["date"]),
+            }
+            for a in assessments
+        ],
+    )
+    assessment_ids = await _ids(session, m.Assessment.portal_assessment_id)
+    max_points = {
+        (a["assessment_id"], t["topic_id"]): t["max_points"]
+        for a in assessments
+        for t in a["topics"]
+    }
+    await _insert_new(
+        session,
+        m.AssessmentTopic,
+        [
+            {
+                "assessment_id": assessment_ids[assessment],
+                "topic_id": topic_ids[topic],
+                "max_points": points,
+            }
+            for (assessment, topic), points in max_points.items()
+        ],
+    )
+    rows, rejected = [], 0
+    for grade in (g for grades in class_grades for g in grades["grades"]):
+        if grade["student_id"] not in new_users:
+            continue  # The grades of existing students come with the grade read (FR-11).
+        # The database does not check this rule (database design, section 4).
+        if not 0 <= grade["points"] <= max_points[(grade["assessment_id"], grade["topic_id"])]:
+            rejected += 1
+            continue
+        rows.append(
+            {
+                "assessment_id": assessment_ids[grade["assessment_id"]],
+                "topic_id": topic_ids[grade["topic_id"]],
+                "student_id": user_ids[grade["student_id"]],
+                "points": grade["points"],
+            }
+        )
+    if rejected:
+        log.warning("%d grades outside 0 to max_points are not imported.", rejected)
+    await _insert_new(session, m.Grade, rows)
+
+
+async def main() -> None:
+    # ponytail: the mock portal is the only portal. A real adapter replaces MockPortal here.
+    async with session_factory()() as session:
+        new_users = await import_portal(session, MockPortal())
+    log.info("Portal import done: %d new users.", new_users)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(main())
