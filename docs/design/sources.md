@@ -268,13 +268,13 @@ The worst file uses about 20% of the 2-minute limit. The runs were outside the p
 | `rag.md` section 5 | "Counted with the tokenizer of the embedding model" becomes "the number of characters divided by 2.7". The token values of section 3 of this note. | Metin, in this PR |
 | `rag.md` section 10 | 2.79 characters per token for `qwen3-embedding-8b` (the 4.4 is for bge-m3). | Metin, in this PR |
 | `rag.md` section 12 | Close the open points that section 3 decides: passage sizes, paragraph rule, `no_readable_text`, failure codes, the 2-minute limit of `source_processing`. | Metin, in this PR |
+| `contracts/openapi.yaml` | `uploadSource` and `downloadSourceFile` have the response `503 storage_unavailable`. | Metin, in this PR |
 | README | The new environment variables: `EVREN_API_KEY`, `EVREN_BASE_URL`, `GCS_BUCKET`, `STORAGE_DIR`, `EMBEDDING_BATCH_SIZE`, `EMBEDDING_CONCURRENCY`, `CHIRON_BOOKS_DIR` | Metin, in this PR |
 
 ## 11. Open points
 
 | Question | Proposal | Who decides |
 |---|---|---|
-| The contract does not list `503 storage_unavailable` for `uploadSource` and `downloadSourceFile`. | Add it to the contract in a small PR. | Burak (WBS-1.1) |
 | Two parallel uploads can pass the limit of 20 sources (section 5.1). | Accept it. Metin agrees. | Review |
 | The age of a `storage_deletions` row before the cleanup (section 4.4) | 45 minutes (Metin). Burak proposed 1 hour. | Review |
 | Many uploads at the same time: 5 jobs share the 4 EVREN requests of a worker. A job can then take longer than in section 9. | The load test measures it (WBS-10.3). | WBS-10.3 |

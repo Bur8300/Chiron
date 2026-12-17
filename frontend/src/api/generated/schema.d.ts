@@ -1209,6 +1209,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description The file storage does not answer (`storage_unavailable`). The user can try again. */
+        StorageUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description The student reached the monthly token limit (`token_limit_reached`, FR-37). `resets_at` shows when the limit resets. */
         TokenLimitReached: {
             headers: {
@@ -1579,6 +1588,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getSource: {
@@ -1652,6 +1662,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getPassage: {

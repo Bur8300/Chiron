@@ -134,6 +134,14 @@ def test_contract_and_database_use_the_same_source_limit(contract: dict) -> None
     assert size["maximum"] == MAX_SOURCE_BYTES
 
 
+def test_source_file_operations_document_storage_errors(contract: dict) -> None:
+    """The upload and the download give 503 if the storage fails (sources.md, section 5)."""
+    for operation_id in ("uploadSource", "downloadSourceFile"):
+        response = operation(contract, operation_id)["responses"].get("503")
+        assert response == {"$ref": "#/components/responses/StorageUnavailable"}, operation_id
+    assert "StorageUnavailable" in contract["components"]["responses"]
+
+
 # ---------------------------------------------------------------- study plan design (WBS-6.1)
 
 
