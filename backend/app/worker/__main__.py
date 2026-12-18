@@ -7,6 +7,8 @@ import asyncio
 import logging
 import signal
 
+from app.services.planner import service as planner_service
+from app.services.planner import worker as _planner_worker  # noqa: F401 - registers weekly_planning
 from app.worker import queue, runner
 
 
@@ -26,7 +28,22 @@ async def main() -> None:
     except NotImplementedError:  # Windows has no signal handlers in asyncio (local runs only).
         pass
     async with queue.connect() as redis:
-        await runner.work(redis, stop)
+        scheduler = asyncio.create_task(_schedule_weekly_planning(redis, stop))
+        try:
+            await runner.work(redis, stop)
+        finally:
+            scheduler.cancel()
+            await asyncio.gather(scheduler, return_exceptions=True)
+
+
+async def _schedule_weekly_planning(redis, stop: asyncio.Event) -> None:
+    """Check once per minute whether Monday 06:00 TR weekly planning needs a job (deployment §8)."""
+    while not stop.is_set():
+        try:
+            await planner_service.ensure_weekly_job(redis)
+        except Exception:
+            logging.getLogger(__name__).exception("Weekly planning schedule check failed.")
+        await asyncio.sleep(60)
 
 
 if __name__ == "__main__":
