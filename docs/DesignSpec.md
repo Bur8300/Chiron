@@ -186,12 +186,12 @@ The diagram does not show the data stores. All backend components use PostgreSQL
 |---|---|---|---|---|---|---|---|
 | CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built | `design/sessions.md` |
 | CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
-| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter is built, the import is not |
+| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter is built, the import is in PR #143 and PR #144 |
 | CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF file | Passages, source status | FR-13, FR-15 to FR-17; FR-14 is not in v1.0 | Built | `design/rag.md`, `design/sources.md` |
 | CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
 | CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
 | CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Designed | `design/study-planner.md` |
-| CMP-08 | Dashboard Service | Success rates and token usage of assigned students | Filters, period | Tables for teachers and administrators | FR-32 to FR-34 | Planned | Contract only |
+| CMP-08 | Dashboard Service | Success rates and token usage of assigned students | Filters, period | Tables for teachers and administrators | FR-32 to FR-34 | Built | `design/dashboard.md` |
 | CMP-09 | LLM Gateway | Model fallback, token records, limits | Prompt, student, purpose | Answer, token record | FR-35 to FR-37 | Built | `design/gateway.md` |
 | CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker`; `design/deployment.md` section 5 |
 | CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Designed | `design/frontend-foundation.md`, `design/mobile.md`, code in PR #122 |
@@ -335,9 +335,80 @@ The three assignment tables are independent. So a teacher can move to another ad
 
 #### 3.1.3 CMP-03 — Portal Service
 
-> **To write** — Metin, with Berkay. Class diagram and text.
-> Classes: `PortalAdapter` (interface), `MockPortalAdapter`, the import; `Course`, `Unit`, `Topic`, `Assessment`, `Grade`.
-> Source: `design/portal-data.md` section 5.
+```mermaid
+classDiagram
+    class PortalAdapter {
+        <<interface>>
+        +get_school() SchoolInfo
+        +list_users() User[]
+        +list_assignments() Assignments
+        +get_curriculum() Curriculum
+        +get_student_grades(student_id: str) Grades
+        +get_class_grades(class_id: str) Grades
+    }
+    class MockPortal {
+        +snapshot: str
+        +unavailable: bool
+    }
+    class PortalUnavailableError
+    class Setup {
+        <<module>>
+        +import_portal(session, portal: PortalAdapter) int
+        +read_student_grades(session, student: User) None
+        +run_import_job(job: Job, deadline: datetime?) None
+        +get_portal() PortalAdapter
+    }
+    class Course {
+        +id: UUID
+        +portal_course_id: str
+        +name: str
+        +subject_id: UUID
+        +grade_level: int
+    }
+    class Unit {
+        +position: int
+        +name: str
+    }
+    class Topic {
+        +position: int
+        +name: str
+    }
+    class Assessment {
+        +portal_assessment_id: str
+        +class_id: UUID
+        +title: str
+        +type: str
+        +date: date
+    }
+    class AssessmentTopic {
+        +topic_id: UUID
+        +max_points: int
+    }
+    class Grade {
+        +student_id: UUID
+        +topic_id: UUID
+        +points: int
+    }
+    PortalAdapter <|.. MockPortal
+    PortalAdapter ..> PortalUnavailableError
+    Setup ..> PortalAdapter
+    Setup ..> Course
+    Setup ..> Assessment
+    Setup ..> Grade
+    Course "1" *-- "0..*" Unit
+    Unit "1" *-- "0..*" Topic
+    Course "1" *-- "0..*" Assessment
+    Assessment "1" *-- "1..*" AssessmentTopic
+    AssessmentTopic "1" *-- "0..*" Grade
+```
+
+`PortalAdapter` is the only connection to the school portal. The other components do not know which portal is behind it. `MockPortal` reads JSON files with mock data (NFR-05). A real adapter can replace it. Each operation raises `PortalUnavailableError` when the portal is not reachable.
+
+`import_portal` reads all portal data first. Then it writes the data in one transaction, so a failed import changes nothing. A second import adds only new accounts with their assignments, and new courses, units and topics. It does not change the assignments of existing users, because administrators change them in Chiron (FR-08). `run_import_job` runs the import in the worker (CMP-10).
+
+`read_student_grades` runs at activation and at login (FR-11). It replaces the stored grades of the student and saves the time of the read. If the portal is not reachable, the student keeps the last grades, and the login continues (UC-01 E3). The weekly run of CMP-07 reads the grades of each class.
+
+Status: The adapter is built. The import and the grade read are in review (PR #143, PR #144). Note: `design/portal-data.md`.
 
 #### 3.1.4 CMP-04 — Source Service
 
@@ -639,9 +710,63 @@ The run has two phases. Phase 1 saves a plan with default steps for every studen
 
 #### 3.1.8 CMP-08 — Dashboard Service
 
-> **To write** — Metin, with Hasan. Class diagram and text.
-> Classes: Success rates and token totals; uses `Grade`, `TokenUsage` and the assignment tables.
-> Source: Contract, `dashboard` paths.
+```mermaid
+classDiagram
+    class DashboardApi {
+        <<module>>
+        +list_dashboard_students(staff: User, subject_id: UUID?, class_id: UUID?) StudentPerformance[]
+        +get_dashboard_student(staff: User, student_id: UUID) StudentPerformance
+        +get_dashboard_token_usage(staff: User, from: date, to: date, class_id: UUID?) StudentTokenUsage[]
+    }
+    class Dashboard {
+        <<module>>
+        +list_student_performances(staff: User, subject_id: UUID?, class_id: UUID?) StudentPerformance[]
+        +get_student_performance(staff: User, student_id: UUID) StudentPerformance?
+        +list_token_usage(staff: User, from_date: date, to_date: date, class_id: UUID?) StudentTokenUsage[]
+        +compute_success_rate(earned: int, maximum: int) float
+        +date_range_window(from_date: date, to_date: date) datetime[]
+        -assigned_students_query(staff: User) Query
+    }
+    class StudentRef {
+        +id: UUID
+        +full_name: str
+        +class_name: str
+    }
+    class StudentPerformance {
+        +student: StudentRef
+        +topics: TopicPerformance[]
+    }
+    class TopicPerformance {
+        +topic: Topic
+        +subject: Subject
+        +success_rate: float
+    }
+    class StudentTokenUsage {
+        +student: StudentRef
+        +total_tokens: int
+        +request_count: int
+    }
+    class StudentTeacher
+    class StudentAdministrator
+    class Grade
+    class TokenUsage
+    DashboardApi ..> Dashboard
+    Dashboard ..> StudentTeacher
+    Dashboard ..> StudentAdministrator
+    Dashboard ..> Grade
+    Dashboard ..> TokenUsage
+    Dashboard ..> StudentPerformance
+    Dashboard ..> StudentTokenUsage
+    StudentPerformance "1" *-- "1" StudentRef
+    StudentPerformance "1" *-- "0..*" TopicPerformance
+    StudentTokenUsage "1" *-- "1" StudentRef
+```
+
+The service only reads data. Every query starts with `assigned_students_query`. For a teacher, it gives the students in `StudentTeacher` for the subject of the teacher. For an administrator, it gives the students in `StudentAdministrator`. So no query can return a student of another person (FR-07, NFR-03).
+
+The success rate of a topic is the sum of the points divided by the sum of the maximum points, in percent (FR-27). An assessment without a grade of the student does not count. A topic without grades is not in the list. A student without grades is in the list with no topics.
+
+The token usage is the sum of the prompt and completion tokens in the period (FR-34). Both dates are included, in Turkish time. The usage is for the whole student, not for one subject. A student with no requests has 0. Status: Built. Note: `design/dashboard.md`.
 
 #### 3.1.9 CMP-09 — LLM Gateway
 
@@ -1440,15 +1565,70 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Metin. Success rates and token usage of the assigned students in one subject. Branch: student who is not assigned. **No design note exists.** Source: contract, `dashboard` paths.
+```mermaid
+sequenceDiagram
+    actor U as Teacher
+    participant C as Client (CMP-11)
+    participant X as Access check (CMP-01)
+    participant A as DashboardApi
+    participant S as Dashboard
+    participant D as PostgreSQL
+    U->>C: Open the dashboard
+    C->>X: GET /dashboard/students
+    X->>D: Read the user and the role
+    X->>A: list_dashboard_students(staff)
+    A->>S: list_student_performances
+    S->>D: Read the assigned students in the subject
+    alt No assigned students
+        A-->>C: 200 with an empty list
+        C-->>U: No students yet, contact the administrator
+    else Students found
+        S->>D: Sum the points of each student and topic
+        A-->>C: 200 with the success rates
+        C-->>U: Students with topic success rates
+    end
+    U->>C: Choose a period
+    C->>X: GET /dashboard/token-usage with from and to
+    X->>A: get_dashboard_token_usage(staff)
+    alt Period is not valid
+        A-->>C: 422 validation_error
+        C-->>U: Error message
+    else Period is valid
+        A->>S: list_token_usage
+        S->>D: Sum the tokens of the assigned students
+        A-->>C: 200 with tokens and requests
+        C-->>U: Token usage of each student
+    end
+    U->>C: Open one student
+    C->>X: GET /dashboard/students/{id}
+    X->>A: get_dashboard_student(staff)
+    A->>S: get_student_performance
+    S->>D: Read the student, only if assigned
+    alt Student is not assigned
+        A-->>C: 404 not_found
+        C-->>U: This student is not available
+    else Student is assigned
+        A-->>C: 200 with the success rates
+        C-->>U: Details of the student
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Metin.
+1. The teacher opens the dashboard. CMP-01 reads the role from the database.
+2. The service finds the students that are assigned to the teacher in the subject of the teacher. It returns their success rate in each topic of this subject.
+3. The teacher chooses a period. The client asks for the token usage with the two dates.
+4. The API returns the tokens and the number of AI requests of each assigned student. The numbers include the use in all subjects.
+5. The teacher can open one student. The service checks the assignment again.
 
 **Alternative / exception flows:**
 
-> **To write** — Metin.
+- **A1, no assigned students:** the API returns an empty list. The client shows "Henüz öğrenci atanmamış. Okul yöneticinle iletişime geç."
+- **E1, student of another teacher:** `404 not_found`, the same answer as for an unknown ID. So the API does not tell which students exist.
+- **Another subject:** if a teacher sends the ID of another subject, the API returns `403 forbidden`.
+- **Student without grades:** the student is in the list, and the client shows that there is no success data. It does not show 0%.
+- **Invalid period:** `422 validation_error` if a date is not valid or the start is after the end.
+- **Student role:** a student gets `403 forbidden` for all dashboard requests.
 
 #### 3.2.11 UC-10 — Monitor students across subjects
 
@@ -1465,15 +1645,50 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Metin. The same as UC-09 for all subjects, with the class and subject filters. Say what is different, and do not repeat UC-09.
+This use case has the same requests and checks as UC-09. The diagram shows only the differences.
+
+```mermaid
+sequenceDiagram
+    actor U as Administrator
+    participant C as Client (CMP-11)
+    participant A as DashboardApi
+    participant S as Dashboard
+    participant D as PostgreSQL
+    U->>C: Open the dashboard
+    C->>A: GET /dashboard/students
+    A->>S: list_student_performances
+    S->>D: Read the students of the administrator
+    S->>D: Sum the points in all subjects
+    A-->>C: 200 with the success rates
+    C-->>U: Students with the topics of all subjects
+    U->>C: Choose a subject and a class
+    C-->>U: Only the rows that fit
+    U->>C: Choose a period
+    C->>A: GET /dashboard/token-usage with from and to
+    A->>S: list_token_usage
+    S->>D: Sum the tokens of the students
+    alt No AI requests in the period
+        A-->>C: 200, each student has 0 tokens
+        C-->>U: Zero usage
+    else Requests found
+        A-->>C: 200 with tokens and requests
+        C-->>U: Token usage of each student
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Metin.
+1. The administrator opens the dashboard. The service finds the students that are assigned to this administrator.
+2. The API returns the success rates in all subjects. For a teacher, it returns only one subject.
+3. The administrator filters by subject and class. The client shows only the rows that fit. The API accepts the same two filters.
+4. The administrator chooses a period. The API returns the token usage of each student.
 
 **Alternative / exception flows:**
 
-> **To write** — Metin.
+- **A1, no data for the period:** the API still returns every student, with 0 tokens and 0 requests. The client shows zero usage.
+- **No student fits the filters:** the client shows "Seçilen filtrelere uygun öğrenci yok."
+- **Student of another administrator:** `404 not_found`, as in UC-09 E1.
+- **No assigned students and invalid period:** the same as in UC-09.
 
 #### 3.2.12 UC-11 — Answer an AI request within the limits
 
@@ -1622,15 +1837,69 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Metin. Show only what is different from the web: token in secure storage, file selection, PDF. **Waits for:** PR #120.
+The mobile application uses the same pages and the same API as the web application. The diagram shows only the differences.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant C as Mobile app (CMP-11)
+    participant K as Secure storage
+    participant A as API (CMP-01, CMP-04, CMP-06)
+    participant P as Phone (file picker, PDF viewer)
+    U->>C: Open the app
+    C->>K: Read the refresh token
+    alt No internet connection
+        C-->>U: Offline message, the token stays
+    else Token found
+        C->>A: POST /auth/refresh with the token
+        alt Token is valid
+            A-->>C: 200 with a new token pair
+            C->>K: Replace the refresh token
+            C-->>U: Start page of the role
+        else Token is not valid
+            A-->>C: 401 unauthorized
+            C->>K: Delete the token
+            C-->>U: Login page
+        end
+    else No token
+        C-->>U: Login page (UC-01)
+        U->>C: Portal ID and password
+        C->>A: POST /auth/login with client mobile
+        A-->>C: 200 with the token pair
+        C->>K: Save the refresh token
+        C-->>U: Start page of the role
+    end
+    U->>C: Add a source
+    C->>P: Open the file picker
+    P-->>C: PDF file
+    C->>A: POST /courses/{id}/sources (UC-04)
+    A-->>C: 202 with status processing
+    U->>C: Open a summary
+    C->>A: GET /summaries/{id}/pdf with the access token
+    A-->>C: PDF file
+    C->>P: Save the file and open the viewer
+    P-->>U: Summary PDF
+```
 
 **Main success flow:**
 
-> **To write** — Metin.
+1. The user opens the app. The app reads the refresh token from the secure storage of the phone (Keychain or Keystore).
+2. The app asks for a new token pair and saves the new refresh token at once. The access token stays only in memory. Without a token, the app shows the login page (UC-01).
+3. The student selects a PDF with the file picker of the phone.
+4. The app uploads the file. The next steps are the same as in UC-04.
+5. The student opens a summary. The viewer of the phone cannot send the access token. So the app downloads the PDF itself.
+6. The app saves the PDF in its own storage and opens it in the viewer of the phone.
+
+On the web, the refresh token is in a cookie that JavaScript cannot read. The mobile app sends the token in the request body. Status: Designed. Note: `design/mobile.md`.
 
 **Alternative / exception flows:**
 
-> **To write** — Metin.
+- **A1, back button (Android):** the button closes an open menu or dialog. If there is none, it goes to the previous screen. After a logout, it does not open a protected page.
+- **E1, no internet connection:** the app shows a message with a retry button and keeps the refresh token.
+- **Connection lost during an upload:** the API can have the file already. So the app reads the list of sources again before the student uploads the file again.
+- **File picker cancelled:** the app returns to the sources page and shows no error.
+- **No PDF viewer:** the app shows a message in Turkish.
+- **Logout:** the app deletes the refresh token and the saved PDF files from the phone.
 
 ### 3.3 Data Flow Diagram
 
