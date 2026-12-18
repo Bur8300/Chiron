@@ -39,17 +39,30 @@ def log_text(caplog: pytest.LogCaptureFixture) -> str:
     return "\n".join(lines)
 
 
-def test_the_auth_flows_log_no_password_and_no_token(client, logs) -> None:
+def test_the_auth_flows_log_no_password_and_no_token(client, db, logs) -> None:
     pair = client.post(f"{AUTH}/activate", json={"portal_id": "OGR-1002", "password": PASSWORD})
     assert pair.status_code == 200, pair.text
     login = client.post(f"{AUTH}/login", json={"portal_id": "OGR-1002", "password": PASSWORD})
     refresh_token = login.json()["refresh_token"]
     refreshed = client.post(f"{AUTH}/refresh", json={"refresh_token": refresh_token})
     assert refreshed.status_code == 200, refreshed.text
-    # A wrong password, a used refresh token (reuse detection) and a logout.
-    client.post(f"{AUTH}/login", json={"portal_id": "OGR-1003", "password": PASSWORD + "x"})
-    client.post(f"{AUTH}/refresh", json={"refresh_token": pair.json()["refresh_token"]})
-    client.post(f"{AUTH}/logout", json={"refresh_token": refreshed.json()["refresh_token"]})
+    # A wrong password of an active account and a logout of the first session.
+    wrong = client.post(f"{AUTH}/login", json={"portal_id": "OGR-1002", "password": PASSWORD + "x"})
+    assert wrong.status_code == 401
+    logout = client.post(f"{AUTH}/logout", json={"refresh_token": pair.json()["refresh_token"]})
+    assert logout.status_code == 204
+    # Reuse detection: the rotated token comes again after the tolerance of 10 seconds.
+    db(
+        "UPDATE refresh_tokens SET revoked_at = now() - interval '1 minute' "
+        "WHERE revoked_at IS NOT NULL"
+    )
+    reused = client.post(f"{AUTH}/refresh", json={"refresh_token": refresh_token})
+    assert reused.status_code == 401
+    # The API ended all sessions of the user, also the one with the new token.
+    after = client.post(
+        f"{AUTH}/refresh", json={"refresh_token": refreshed.json()["refresh_token"]}
+    )
+    assert after.status_code == 401
 
     logged = log_text(logs)
     secrets = [

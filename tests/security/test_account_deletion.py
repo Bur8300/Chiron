@@ -6,13 +6,14 @@ the file storage". The access and privacy design, section 7.4, gives the steps:
 1. The API deletes the user and all rows of the user in one transaction.
 2. In the same transaction, it writes the storage keys of the user's files to
    `storage_deletions`.
-3. A loop of the worker deletes these files (WBS-4.3).
+3. A loop of the worker deletes these files (WBS-4.3, `app/worker/cleanup.py`).
 """
 
 import asyncio
 
-import pytest
-
+from app.db.session import session_factory
+from app.services.storage import LocalStorage
+from app.worker.cleanup import cleanup_once
 from security_db import (
     AUTH,
     AYSE,
@@ -185,15 +186,7 @@ def test_the_deleted_account_cannot_log_in_or_refresh(client, db) -> None:
     assert client.post(f"{AUTH}/activate", json=body).status_code == 400
 
 
-@pytest.mark.xfail(
-    raises=ImportError, strict=True, reason="WBS-4.3 (PR #138) adds the storage cleanup."
-)
 def test_the_worker_deletes_the_files_from_the_storage(client, db, tmp_path) -> None:
-    from app.services.storage import LocalStorage
-    from app.worker.cleanup import cleanup_once
-
-    from app.db.session import session_factory
-
     storage = LocalStorage(tmp_path)
     elif_keys = add_student_data(db, ELIF, 100)
     irmak_keys = add_student_data(db, IRMAK, 200)
@@ -207,6 +200,6 @@ def test_the_worker_deletes_the_files_from_the_storage(client, db, tmp_path) -> 
     session_factory.cache_clear()
     assert asyncio.run(cleanup_once(storage)) == len(elif_keys)
 
-    left = {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if path.is_file()}
+    left = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert left == set(irmak_keys)
     assert db("SELECT count(*) AS n FROM storage_deletions")[0]["n"] == 0

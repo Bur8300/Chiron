@@ -4,10 +4,10 @@
 |---|---|
 | Activity | WBS-10.3; issue #89 |
 | Owner / reviewer | Burak Emre Polat / Metin Furkan Amarat |
-| Date / status | Part 1 on 18 December 2026. Parts 2 and 3 wait for other activities (see section 5). |
+| Date / status | Part 1 on 18 December 2026, updated on 19 December 2026 after the review of Metin. Parts 2 and 3 wait for other activities (see section 5). |
 | Requirements | NFR-01, NFR-04, NFR-05, NFR-06 (part 1); NFR-07 (part 2); NFR-08, NFR-09, NFR-10 (part 3) |
 | Inputs | `docs/RequirementsSpec.md` section 3.2, [access and privacy design](../design/access-privacy.md) sections 2 and 7 |
-| Base | Main `c19c985` |
+| Base | Main `4a08459` (with WBS-4.3, PR #138) |
 | Environment | macOS, Python 3.12, PostgreSQL 17 with pgvector and Redis 7 from `infra/docker-compose.yml` |
 
 ## 1. Scope
@@ -40,11 +40,11 @@ All tests use the mock portal data. Each database test runs on a new empty datab
 | NFR-01 | `test_password_storage.py` | After activation, login, refresh and a failed login, no text column has the password. The hash is Argon2id with the parameters of the design (m=19456, t=2, p=1). Two accounts with the same password have different salts. No refresh token is stored in plain text. Only `users.password_hash` keeps a password. | 5 passed |
 | NFR-04 | `test_personal_data.py` | The columns of `users` are the columns of section 7.1. No table has a column for an e-mail address, a national ID number, a birth date, a phone number, an address or a gender. | 2 passed |
 | NFR-05 | `test_personal_data.py` | The mock portal says that its data is fake. Mock users have only the 5 listed fields and only made-up portal IDs (`OGR-`, `OGT-`, `YON-` and 4 digits). No file of the mock portal or of `tests/` has a valid national ID number, an e-mail address outside the example domains or a Turkish mobile phone number. | 5 passed |
-| NFR-04 (logs) | `test_logs.py` | Activation, login, refresh, a failed login, a reused refresh token, logout and an account deletion write no password, no token, no name, no portal ID and no question to the logs. A failed database query does not list the values of the query (`hide_parameters`). | 3 passed |
+| NFR-04 (logs) | `test_logs.py` | Activation, login, refresh, a wrong password of an active account, a logout and an account deletion write no password, no token, no name, no portal ID and no question to the logs. The test also reuses a rotated refresh token after the tolerance of 10 seconds: the API returns `401` and ends all sessions of the user. A failed database query does not list the values of the query (`hide_parameters`). | 3 passed |
 | NFR-06 | `test_account_deletion.py` | The test data has a row of the student in each of the 20 tables of student data. After the deletion, all these rows are gone, and the rows of another student stay the same. No value of the student (ID, portal ID, last name, file name, question) is left. The storage keys of all files of the student are in `storage_deletions`. The deleted account cannot log in, refresh or use its access token. | 5 passed |
-| NFR-06 | `test_account_deletion.py` | The worker deletes the files of the deleted student from the storage and keeps the files of another student. | Expected failure until WBS-4.3 (PR #138) is merged. With PR #138 merged locally, the test passed. |
+| NFR-06 | `test_account_deletion.py` | The worker (`cleanup_once` of WBS-4.3) deletes the files of the deleted student from the storage and keeps the files of another student. | 1 passed |
 
-Full run on this branch (`uv run pytest --cov` in `backend/`, with `tests/backend` and `tests/security`): 475 passed, 1 skipped, 43 expected failures. Coverage 96.59%.
+Full run on this branch after the merge of main `4a08459` (`uv run pytest --cov` in `backend/`, with `tests/backend` and `tests/security`): 668 passed, 5 skipped, 42 expected failures. Coverage 96.69%. The skipped tests are not part of this PR: 4 authorization cases of teachers and 1 test that needs the real books on a local machine.
 
 ### Check of the tests
 
@@ -57,6 +57,7 @@ A test that cannot fail checks nothing. So each check was broken on purpose, and
 | An e-mail address in a test file | The file scan of NFR-05 |
 | The login writes the password to a log | The log test of the authentication flows |
 | `hide_parameters=False` for the database engine | The log test of the database error |
+| The reuse tolerance of refresh tokens is 1 day | The log test of the authentication flows (the reused token gets `200`) |
 
 After each change, the code was restored.
 
@@ -77,7 +78,7 @@ The table compares the schema on main (migrations 0001 to 0007) with section 7.1
 | Refresh token hashes | `refresh_tokens` | Partly | See finding F-1. |
 | Assignments | `student_teachers`, `student_administrators`, `teacher_administrators`, `teaching_assignments` | Yes | |
 | Grades and the time of the last grade read | `grades`, `users.grades_read_at`, `study_plans.grades_read_at` | Yes | |
-| Uploaded files, passages and embeddings | `sources`, `passages`, `source_toc_entries`, files in the storage | Yes | The files are deleted by the worker after WBS-4.3. |
+| Uploaded files, passages and embeddings | `sources`, `passages`, `source_toc_entries`, files in the storage | Yes | The cleanup loop of the worker deletes the files (WBS-4.3). Tested in section 2. |
 | Questions and answers | `questions`, `question_sources`, `question_citations` | Yes | |
 | Summaries, quizzes, quiz answers and scores | `summaries`, `summary_sources`, `quizzes`, `quiz_sources`, `quiz_questions`, `quiz_options`, `quiz_answers` | Yes | |
 | Study plans | `study_plans`, `study_plan_items`, `study_plan_steps` | Yes | |
