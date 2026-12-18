@@ -1,11 +1,15 @@
 """Error responses in the contract format `Problem` (RFC 9457, application/problem+json)."""
 
 from http import HTTPStatus
+from typing import TYPE_CHECKING
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
+
+if TYPE_CHECKING:
+    from app.ai.gateway import Gateway
 
 # Codes and Turkish messages for the errors that FastAPI makes itself.
 HTTP_ERRORS = {
@@ -18,13 +22,31 @@ class ProblemError(Exception):
     """Raise it in an endpoint. `detail` is a Turkish message that the client can show."""
 
     def __init__(
-        self, status: int, code: str, detail: str, headers: dict[str, str] | None = None
+        self,
+        status: int,
+        code: str,
+        detail: str,
+        headers: dict[str, str] | None = None,
+        **extra,
     ) -> None:
         super().__init__(code)
         self.status = status
         self.code = code
         self.detail = detail
         self.headers = headers
+        self.extra = extra  # More `Problem` fields, for example `resets_at`.
+
+
+def problem_body(status: int, code: str, detail: str, **extra) -> dict:
+    """The `Problem` schema. The `error` event of a stream also uses it."""
+    return {
+        "type": "about:blank",
+        "title": HTTPStatus(status).phrase,
+        "status": status,
+        "code": code,
+        "detail": detail,
+        **extra,
+    }
 
 
 def _problem(status: int, code: str, detail: str, headers=None, **extra) -> JSONResponse:
@@ -32,19 +54,12 @@ def _problem(status: int, code: str, detail: str, headers=None, **extra) -> JSON
         status_code=status,
         media_type="application/problem+json",
         headers=headers,
-        content={
-            "type": "about:blank",
-            "title": HTTPStatus(status).phrase,
-            "status": status,
-            "code": code,
-            "detail": detail,
-            **extra,
-        },
+        content=problem_body(status, code, detail, **extra),
     )
 
 
 async def problem_response(request: Request, error: ProblemError) -> JSONResponse:
-    return _problem(error.status, error.code, error.detail, error.headers)
+    return _problem(error.status, error.code, error.detail, error.headers, **error.extra)
 
 
 def _is_page(request: Request) -> bool:
@@ -78,3 +93,18 @@ async def validation_problem(request: Request, error: RequestValidationError) ->
         for e in error.errors()
     ]
     return _problem(422, "validation_error", "İstek geçerli değil.", errors=errors)
+
+
+TOKEN_LIMIT_DETAIL = "Aylık yapay zeka kullanım sınırına ulaştın."
+
+
+async def check_token_limit(gateway: "Gateway", user) -> None:
+    """`429 token_limit_reached` with `resets_at` before a job starts (contract, FR-37)."""
+    from app.ai.gateway import TokenLimitReached
+
+    try:
+        await gateway.check_limits(user.id)
+    except TokenLimitReached as error:
+        raise ProblemError(
+            429, error.code, TOKEN_LIMIT_DETAIL, resets_at=error.resets_at.isoformat()
+        ) from error

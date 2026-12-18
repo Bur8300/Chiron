@@ -309,6 +309,14 @@ class Gateway:
 
     # ------------------------------------------------------------ limits and quota
 
+    async def check_limits(self, student_id: uuid.UUID) -> None:
+        """Raise `TokenLimitReached` if the student is at a limit. No request is sent.
+
+        The API calls it before the answer stream starts (contract `askQuestion`, FR-37).
+        `stream` and `complete` check the limits again.
+        """
+        await self._check_limits(student_id)
+
     async def _check_limits(self, student_id: uuid.UUID) -> None:
         """Section 5.2: the monthly and the daily limit of the student, before the request."""
         now = self._clock()

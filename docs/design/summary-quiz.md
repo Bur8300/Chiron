@@ -5,7 +5,7 @@
 | WBS activity | WBS-5.1 Summary and quiz design (task T-05, deliverables D-02, D-03, D-05, issue #61) |
 | Owner | Hasan Yalçın Arıkanoğlu |
 | Reviewer | Abdullah Faruk Özbek |
-| Used by | WBS-5.2 summary and quiz tests (Metin), WBS-5.3 summary generation (Metin), WBS-5.4 quiz generation (Hasan), WBS-5.5 summary and quiz pages (Faruk) |
+| Used by | WBS-5.2 summary and quiz tests (Metin), WBS-5.3 summary generation (Burak), WBS-5.4 quiz generation (Hasan), WBS-5.5 summary and quiz pages (Faruk) |
 | Status | Draft, 16.12.2026 (updated after Faruk and Berkay review) |
 
 **Sources:**
@@ -21,7 +21,7 @@
 **Dependencies and limits:**
 
 - Dependencies `WBS-4.1` (`docs/design/rag.md`, PR #111) and the RAG schema (`passages.is_short`, `source_toc_entries`, PR #113) are merged on `main`.
-- No summary LaTeX compilation or quiz generation code has run yet. Compile rate (`NFR-21`, ≥ 95%) will be measured in WBS-5.2 and WBS-10.2.
+- WBS-5.3 built the summary job (`backend/app/ai/summary.py`). The quiz generation code (WBS-5.4) does not exist yet. WBS-10.2 measures the compile rate (`NFR-21`, ≥ 95%).
 - Flashcards (`FR-26`, Could) are out of the Must baseline for WBS-5.3 and WBS-5.4.
 
 ---
@@ -83,6 +83,7 @@ sequenceDiagram
 
 1. Allowed only when `job.status == "failed"` (`409 job_not_failed`) and `job.type in ("summary", "quiz")` (`409 job_not_retryable`).
 2. Re-verifies that **every originally selected source** still exists and has `status == "ready"` (`409 source_not_ready` if **any** selected source was deleted under `FR-17` or is not ready). Because `summary_sources` and `quiz_sources` use `ON DELETE CASCADE`, deleting one source A from a two-source `{A, B}` job removes A's join row while leaving B intact — checking only non-empty remaining rows would wrongly permit retrying with B alone. Implementation (`WBS-5.3`/`WBS-5.4`) must therefore either store the original selection snapshot (`expected_source_count` or original `source_ids` on the job/summary/quiz record) and verify `len(ready_linked_sources) == expected_source_count`, or mark affected failed summary/quiz jobs non-retryable when a selected source is deleted.
+   **Decided (Burak, 18.12.2026, WBS-5.3):** `summaries` and `quizzes` have the column `source_count` (migration 0008). The retry compares the ready linked sources with it. The summary job does the same check when it starts.
 3. Re-checks monthly token limit (`429 token_limit_reached`).
 4. Resets `status = "waiting"`, clears `error_code`/`error_message`, increments `attempts`, and re-enqueues the job.
 
@@ -134,6 +135,7 @@ To satisfy both **NFR-21** (≥ 95% PDF compilation rate) and **NFR-07** (no LaT
 
 - **Engine (aligned with `Charter.md`, `ProjectPlan.md` WBS-5.3, and `deployment.md` §12):** **`Tectonic`** (native XeTeX/UTF-8 engine in a single small binary, keeping the worker Docker image much smaller than TeX Live). Use `\usepackage{fontspec}` with a bundled UTF-8 font supporting all Turkish glyphs (`ç, ğ, ı, İ, ö, ş, ü`, for example `DejaVu Sans` / `Noto Sans`) and `\usepackage[turkish]{babel}` (with `shorthands=off` so `=` and `:` never break macros).
 - **Offline package bundle in Docker (`WBS-9.2`):** compile a warm-up template during the Docker image build so Tectonic's TeX bundle cache is baked into the image and worker jobs never download packages at runtime.
+  **WBS-5.3:** the warm-up command is `python -m app.ai.latex`. CI runs it before the tests. The font is TeX Gyre Heros from the Tectonic bundle, so the repository has no font file.
 - **Page setup:** A4 portrait, 18 mm margins, clean `11pt` readable typography so the PDF opens comfortably on both desktop and phone screens (`FR-21`, `FR-39`).
 - **Structure:** header block (course name, summary title, generation date, list of source file names), short overview paragraph, numbered summary sections with bullet points and key-term definitions, and a brief footer noting the summary is generated from the student's selected sources.
 - **Security sandbox:** run `tectonic --untrusted --only-cached` (disables shell-escape and network access) in an isolated temporary directory with a 20-second process timeout. Delete the temp directory after uploading the compiled PDF to Cloud Storage (`summaries.pdf_storage_key`).
@@ -209,16 +211,16 @@ WBS-5.2, WBS-5.3 and WBS-5.4 write the following tests **before** implementing `
 
 | Test ID | Target file | Requirement | Case | Expected result |
 |---|---|---|---|---|
-| SUM-01 | `tests/backend/test_summary_generation.py` | FR-21, NFR-11 | Valid Turkish JSON from mocked gateway | LaTeX renders, compiles with `tectonic --untrusted --only-cached`, PDF uploaded, job `done`, `GET /summaries/{id}/pdf` returns `application/pdf` |
-| SUM-02 | `tests/backend/test_summary_generation.py` | NFR-07, NFR-21 | Source text contains LaTeX metacharacters (`\write18`, `$`, `%`, `_`, `{}`) and prompt-injection text | Characters escaped cleanly; PDF compiles without executing commands |
-| SUM-03 | `tests/backend/test_summary_generation.py` | FR-01, FR-25, NFR-18 | Compiler fails or runtime exceeds 120 s | Job marked `failed` with `pdf_compile_failed` or `timeout` and Turkish `error_message` |
-| SUM-04 | `tests/backend/test_summary_generation.py` | FR-25, FR-17 | `POST /jobs/{id}/retry` on failed job (all ready, single-source deleted, and two-source `{A, B}` with `A` deleted while `B` stays ready) | Re-enqueues as `waiting` only when all originally selected sources are ready; returns `409 source_not_ready` if any selected source (including 1 of 2) was deleted |
-| QUZ-01 | `tests/backend/test_quiz_generation.py` | FR-22 | Valid 8-question JSON from mocked gateway | 8 questions saved, each with 4 options (1 correct), valid `topic_id` and `passage_id`, job `done` |
-| QUZ-02 | `tests/backend/test_quiz_generation.py` | FR-22, FR-25 | Gateway returns 3 questions or invalid `passage_ref` / `topic_ref` | Rejected; job marked `failed` with `invalid_ai_output` |
-| QUZ-03 | `tests/backend/test_quiz_generation.py` | FR-23 | `GET /quizzes/{id}` before submission | `submitted=false`, `score=null`, no `result`, no `is_correct` field in options |
-| QUZ-04 | `tests/backend/test_quiz_generation.py` | FR-23, FR-24 | `POST /quizzes/{id}/submission` (full and partial answers) | Returns exact `score`, `correct_option_id`, `citation` and `topic_scores`; unanswered counts as wrong; second submit returns `409 quiz_already_submitted` |
-| QUZ-05 | `tests/backend/test_quiz_generation.py` | FR-24 | `GET /quizzes/{id}` after submission | Returns saved `submitted=true`, `score`, and full `result` |
-| QUZ-06 | `tests/backend/test_quiz_generation.py` | FR-37, NFR-03 | Student over token limit or accessing another student's quiz | `429 token_limit_reached` / `403 Forbidden` |
+| SUM-01 | `tests/backend/db/test_summary_generation.py` | FR-21, NFR-11 | Valid Turkish JSON from mocked gateway | LaTeX renders, compiles with `tectonic --untrusted --only-cached`, PDF uploaded, job `done`, `GET /summaries/{id}/pdf` returns `application/pdf` |
+| SUM-02 | `tests/backend/db/test_summary_generation.py` | NFR-07, NFR-21 | Source text contains LaTeX metacharacters (`\write18`, `$`, `%`, `_`, `{}`) and prompt-injection text | Characters escaped cleanly; PDF compiles without executing commands |
+| SUM-03 | `tests/backend/db/test_summary_generation.py` | FR-01, FR-25, NFR-18 | Compiler fails or runtime exceeds 120 s | Job marked `failed` with `pdf_compile_failed` or `timeout` and Turkish `error_message` |
+| SUM-04 | `tests/backend/db/test_summary_generation.py` | FR-25, FR-17 | `POST /jobs/{id}/retry` on failed job (all ready, single-source deleted, and two-source `{A, B}` with `A` deleted while `B` stays ready) | Re-enqueues as `waiting` only when all originally selected sources are ready; returns `409 source_not_ready` if any selected source (including 1 of 2) was deleted |
+| QUZ-01 | `tests/backend/db/test_quiz_generation.py` | FR-22 | Valid 8-question JSON from mocked gateway | 8 questions saved, each with 4 options (1 correct), valid `topic_id` and `passage_id`, job `done` |
+| QUZ-02 | `tests/backend/db/test_quiz_generation.py` | FR-22, FR-25 | Gateway returns 3 questions or invalid `passage_ref` / `topic_ref` | Rejected; job marked `failed` with `invalid_ai_output` |
+| QUZ-03 | `tests/backend/db/test_quiz_generation.py` | FR-23 | `GET /quizzes/{id}` before submission | `submitted=false`, `score=null`, no `result`, no `is_correct` field in options |
+| QUZ-04 | `tests/backend/db/test_quiz_generation.py` | FR-23, FR-24 | `POST /quizzes/{id}/submission` (full and partial answers) | Returns exact `score`, `correct_option_id`, `citation` and `topic_scores`; unanswered counts as wrong; second submit returns `409 quiz_already_submitted` |
+| QUZ-05 | `tests/backend/db/test_quiz_generation.py` | FR-24 | `GET /quizzes/{id}` after submission | Returns saved `submitted=true`, `score`, and full `result` |
+| QUZ-06 | `tests/backend/db/test_quiz_generation.py` | FR-37, NFR-03 | Student over token limit or accessing another student's quiz | `429 token_limit_reached` / `404` (the contract does not tell which IDs exist, access design 6.1) |
 
 ---
 

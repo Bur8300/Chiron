@@ -58,6 +58,16 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      # The summary PDF needs Tectonic (WBS-5.3, summary-quiz.md 3.2). The warm-up compiles a
+      # sample with network access. Then the tests compile with --only-cached, like the worker.
+      - name: Install Tectonic
+        env:
+          TECTONIC: "0.17.0"
+        run: |
+          curl -fsSL "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC}/tectonic-${TECTONIC}-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin tectonic
+          tectonic --version
+      - run: uv run python -m app.ai.latex
       - run: uv run ruff check . ../tests/backend
       - run: uv run ruff format --check . ../tests/backend
       # Coverage of app/: a table in the log and an HTML report. The run fails below 80% (NFR-22, D-05).
