@@ -135,7 +135,7 @@ The architecture is client-server with layers. The client has the pages. The API
 - A person who knows a portal ID can activate that account first (FR-02). This is acceptable with mock data. A one-time code is necessary before real use.
 - An access token works until it expires, also after a logout. This is at most 15 minutes.
 - Both models run on EVREN. If EVREN stops, no AI function works, but the rest of Chiron works.
-- The second model is slow. A question that uses it can start after the 10 seconds of NFR-09.
+- The second model is slow. A question that uses it can start after the 20 seconds of NFR-09.
 
 ### 2.2 Component (Package) Diagram
 
@@ -187,7 +187,7 @@ The diagram does not show the data stores. All backend components use PostgreSQL
 | CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built | `design/sessions.md` |
 | CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
 | CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter is built, the import is not |
-| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Designed | `design/rag.md`, `design/sources.md` (PR #138) |
+| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF file | Passages, source status | FR-13, FR-15 to FR-17; FR-14 is not in v1.0 | Built | `design/rag.md`, `design/sources.md` |
 | CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
 | CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
 | CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Designed | `design/study-planner.md` |
@@ -436,7 +436,7 @@ A passage is a paragraph of at most 512 tokens with its page. `TocFinder` reads 
 
 `Storage` is an interface. `GcsStorage` uses Cloud Storage. `LocalStorage` uses a folder for development and tests. `Cleanup` is a loop in the worker. Every 5 minutes it deletes the files in `StorageDeletion` that are older than 45 minutes. Status: Built (PR #138). Notes: `design/sources.md`, `design/rag.md`.
 
-> **To confirm** — team. Version 1.0 accepts only PDF. DOCX and PPTX (FR-14, "Should") are not built. Delete this block after the team agrees.
+Version 1.0 accepts only PDF. DOCX and PPTX (FR-14, "Should") are not in version 1.0.
 
 #### 3.1.5 CMP-05 — Question Service
 
@@ -519,8 +519,6 @@ classDiagram
 The LLM request goes through the gateway (CMP-09). The embedder and the reranker call EVREN directly. They do not count for the token limit of the student. Status: Designed, the code is in a draft PR (PR #126). Note: `design/rag.md` sections 7 to 9.
 
 `top_k` is 8 and `rerank_threshold` is 0.1.
-
-> **To confirm** — Berkay. The AI evaluation (WBS-10.2) checks the value 0.1 with all files (`design/rag.md` section 12). Delete this block after the check.
 
 #### 3.1.6 CMP-06 — Summary and Quiz Service
 
@@ -718,9 +716,63 @@ classDiagram
 
 #### 3.1.10 CMP-10 — Job Queue and Worker
 
-> **To write** — Metin. Class diagram and text.
-> Classes: `queue` and `runner` as modules, `Handler`, `JobError`, `Job`.
-> Source: Code in `main`.
+```mermaid
+classDiagram
+    class JobsApi {
+        <<module>>
+        +get_job(job_id: UUID, user: User) Job
+        +retry_job(job_id: UUID, user: User) Job
+    }
+    class Queue {
+        <<module>>
+        +connect() Redis
+        +enqueue(redis: Redis, job_id: UUID) bool
+    }
+    class Runner {
+        <<module>>
+        +HANDLERS: dict
+        +work(redis: Redis, stop: Event) None
+        +run_job(job_id: UUID) None
+        +sweep(redis: Redis) None
+        -claim(job_id: UUID) Job?
+        -finish(job: Job, error: JobError?) None
+    }
+    class Handler {
+        <<interface>>
+        +call(job: Job, deadline: datetime?) None
+    }
+    class JobError {
+        +code: str
+        +message: str
+    }
+    class Job {
+        +id: UUID
+        +user_id: UUID?
+        +type: str
+        +status: str
+        +error_code: str?
+        +error_message: str?
+        +attempts: int
+        +started_at: datetime?
+        +finished_at: datetime?
+        +updated_at: datetime
+    }
+    JobsApi ..> Queue
+    JobsApi ..> Job
+    Runner ..> Queue
+    Runner ..> Job
+    Runner o-- "0..*" Handler
+    Handler ..> JobError
+    Runner ..> JobError
+```
+
+A service saves a `Job` in PostgreSQL and then calls `enqueue`. Redis has only the ID of the job. If Redis does not answer, the job is still saved. `Runner` is the worker process. It runs 5 jobs at the same time.
+
+`claim` changes a job from `waiting` to `running` in one statement. So two workers never run the same job. Then `run_job` calls the `Handler` of the job type. Each component registers its handler in `HANDLERS`, for example `process_source` (CMP-04). A handler raises `JobError` for a known failure. `finish` saves `done` or `failed`, but only if this attempt still owns the job.
+
+Source processing, summary and quiz jobs have 2 minutes (NFR-18). After that, the job fails with `timeout`. Every 30 seconds, `sweep` does two things. It fails the `running` jobs of a stopped worker. It also adds each job that waits for more than 1 minute to the queue again.
+
+`JobsApi` shows a job only to its owner. `retry_job` accepts only failed summary and quiz jobs (FR-25). Status: Built. Note: `design/deployment.md` section 5.
 
 #### 3.1.11 CMP-11 — Client Application
 
@@ -942,15 +994,56 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Metin. List the courses and open one course. Branch: student with no class (UC-03 A1). Source: `design/portal-data.md`.
+```mermaid
+sequenceDiagram
+    actor U as Student
+    participant C as Client (CMP-11)
+    participant X as Access check (CMP-01)
+    participant A as CoursesApi
+    participant S as SourcesApi (CMP-04)
+    participant D as PostgreSQL
+    U->>C: Open the courses page
+    C->>X: GET /courses
+    X->>A: list_courses(user)
+    A->>D: Read the courses of the class of the student
+    A-->>C: 200 with the list
+    alt List is empty
+        C-->>U: No courses yet, contact the administrator
+    else List has courses
+        C-->>U: Courses with subject and class
+        U->>C: Open a course
+        C->>X: GET /courses/{id}
+        X->>D: get_own_course
+        alt Not a course of the student
+            X-->>C: 404 not_found
+            C-->>U: Error message
+        else Course of the student
+            X->>A: get_course(course)
+            A->>D: Read the units and topics in order
+            A-->>C: 200 with units and topics
+            C->>S: GET /courses/{id}/sources
+            S->>D: Read the sources of the student in this course
+            S-->>C: 200 with the sources
+            C-->>U: Units, topics and sources
+        end
+    end
+```
 
 **Main success flow:**
 
-> **To write** — Metin.
+1. The student opens the courses page. The API reads the class of the student from the database. It returns the courses that this class takes.
+2. The client shows each course with its subject and class. The student does not type any course data.
+3. The student opens a course. CMP-01 checks that the class of the student takes this course.
+4. The API returns the units and topics in the order of the curriculum. The client also asks for the sources of the student in this course and shows them.
+
+The courses, units and topics come from the portal import (CMP-03). The API reads only PostgreSQL in this use case. So the page also works when the portal is not reachable. The course endpoints are in a draft PR (PR #154).
 
 **Alternative / exception flows:**
 
-> **To write** — Metin.
+- **A1, no courses yet:** the student has no class, or the class has no courses. The API returns `200` with an empty list. The client shows "Henüz ders atanmamış. Okul yöneticinle iletişime geç."
+- **Course of another class:** `404 not_found`, the same answer as for an unknown ID. So the API does not tell which courses exist.
+- **Course without units:** the list of units is empty. The client shows a message, and the student can still upload sources.
+- **Teacher or administrator:** `403 forbidden`. These roles use the dashboards (UC-09, UC-10).
 
 #### 3.2.5 UC-04 — Upload a source (critical)
 
@@ -1141,9 +1234,7 @@ sequenceDiagram
 5. The client gets the citations. The API saves the question, the answer and the citations, and sends `answer.done`.
 6. The student clicks a citation. The client shows the passage and its page.
 
-The answer must start in 10 seconds (NFR-09). The embedding, the reranker and the first checked text share this time.
-
-> **To confirm** — team. Our measurements do not meet the 10 seconds. Issue #158 proposes 20 seconds for at least 90% of the answers. Change the number here after the decision, and delete this block.
+At least 90% of the answers must start in 20 seconds (NFR-09, changed from 10 seconds, issue #158). The embedding, the reranker and the first checked text share this time.
 
 **Alternative / exception flows:**
 
