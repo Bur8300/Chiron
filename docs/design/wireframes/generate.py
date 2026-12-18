@@ -26,7 +26,7 @@ SCREENS = {
     ], 'Ders yoksa boş durum. Portal hatasında son veri ve tarihi göster.'),
     'sources': ('Kaynaklarım', 'UC-04 · FR-13–FR-17', [
         ('Ders seç', 'Kaynaklar bir derse bağlıdır.'),
-        ('PDF yükle', 'En fazla 20 MB / dosya ve 20 kaynak / ders.'),
+        ('PDF yükle', 'En fazla 32 MB / dosya ve 20 kaynak / ders.'),
         ('Kaynak listesi', 'Dosya adı · işleniyor / hazır / başarısız · sil.'),
         ('Çalışmada kullan', 'Yalnızca hazır kaynaklar seçilebilir.'),
     ], 'Tür, boyut, okunabilir metin ve sayı sınırı için ayrı mesajlar. Silme onayı.'),
@@ -80,7 +80,7 @@ def detailed_screen(key, x, y, w, phone):
         parts += [field(x, y, w if phone else 380, 'Ders', 'Kimya 10  ▾')]
         y += 84
         parts += [control(x, y, 150, '+ PDF yükle'),
-                  text(x, y+68, 'En fazla 20 MB / dosya · 20 kaynak / ders', 13)]
+                  text(x, y+68, 'En fazla 32 MB / dosya · 20 kaynak / ders', 13)]
         y += 92
         parts += [text(x, y, 'Kaynaklar · örnek durumlar', 16, weight=700)]
         y += 18

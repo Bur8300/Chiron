@@ -9,58 +9,58 @@ export type PageRoute = {
   icon: "book" | "folder" | "chat" | "file" | "quiz" | "calendar" | "users";
 };
 
-// These routes contain public empty previews, never authenticated student data.
+// Every workspace route requires a verified session and the matching role.
 export const pageRoutes: PageRoute[] = [
   {
-    path: "/onizleme/ogrenci/dersler",
+    path: "/ogrenci/dersler",
     page: "courses",
     role: "student",
     icon: "book",
   },
   {
-    path: "/onizleme/ogrenci/kaynaklar",
+    path: "/ogrenci/kaynaklar",
     page: "sources",
     role: "student",
     icon: "folder",
   },
   {
-    path: "/onizleme/ogrenci/soru-cevap",
+    path: "/ogrenci/soru-cevap",
     page: "questions",
     role: "student",
     icon: "chat",
   },
   {
-    path: "/onizleme/ogrenci/ozetler",
+    path: "/ogrenci/ozetler",
     page: "summaries",
     role: "student",
     icon: "file",
   },
   {
-    path: "/onizleme/ogrenci/sinavlar",
+    path: "/ogrenci/sinavlar",
     page: "quizzes",
     role: "student",
     icon: "quiz",
   },
   {
-    path: "/onizleme/ogrenci/calisma-plani",
+    path: "/ogrenci/calisma-plani",
     page: "planner",
     role: "student",
     icon: "calendar",
   },
   {
-    path: "/onizleme/ogretmen/ogrenciler",
+    path: "/ogretmen/ogrenciler",
     page: "teacher",
     role: "teacher",
     icon: "users",
   },
   {
-    path: "/onizleme/yonetici/ogrenciler",
+    path: "/yonetici/ogrenciler",
     page: "admin",
     role: "admin",
     icon: "users",
   },
   {
-    path: "/onizleme/yonetici/hesaplar",
+    path: "/yonetici/hesaplar",
     page: "accounts",
     role: "admin",
     icon: "users",
@@ -68,7 +68,7 @@ export const pageRoutes: PageRoute[] = [
 ];
 
 export const roleHome: Record<Role, string> = {
-  student: "/onizleme/ogrenci/dersler",
-  teacher: "/onizleme/ogretmen/ogrenciler",
-  admin: "/onizleme/yonetici/ogrenciler",
+  student: "/ogrenci/dersler",
+  teacher: "/ogretmen/ogrenciler",
+  admin: "/yonetici/ogrenciler",
 };

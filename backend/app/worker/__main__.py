@@ -7,9 +7,11 @@ import asyncio
 import logging
 import signal
 
+import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
 from app.services.planner import service as planner_service
 from app.services.planner import worker as _planner_worker  # noqa: F401 - registers weekly_planning
-from app.worker import queue, runner
+from app.services.storage import get_storage
+from app.worker import cleanup, queue, runner
 
 
 def stop_on_sigterm(stop: asyncio.Event) -> None:
@@ -29,11 +31,13 @@ async def main() -> None:
         pass
     async with queue.connect() as redis:
         scheduler = asyncio.create_task(_schedule_weekly_planning(redis, stop))
+        cleaner = asyncio.create_task(cleanup.cleanup_forever(get_storage()))
         try:
             await runner.work(redis, stop)
         finally:
             scheduler.cancel()
-            await asyncio.gather(scheduler, return_exceptions=True)
+            cleaner.cancel()
+            await asyncio.gather(scheduler, cleaner, return_exceptions=True)
 
 
 async def _schedule_weekly_planning(redis, stop: asyncio.Event) -> None:
