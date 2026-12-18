@@ -196,6 +196,11 @@ async def ask_question(
 ) -> StreamingResponse:
     deadline = datetime.now(UTC) + timedelta(seconds=ANSWER_START_SECONDS)
     await _check_sources(session, user, course.id, request.source_ids)
+    # Give the connection back to the pool before the limit check and the stream. Both use their
+    # own short sessions. FastAPI closes `session` only after the stream, so without this commit
+    # each question holds one connection and waits for a second one (deployment.md, section 4).
+    # Do not use `session` below this line.
+    await session.commit()
     try:
         await gateway.check_limits(user.id)
     except TokenLimitReached as error:

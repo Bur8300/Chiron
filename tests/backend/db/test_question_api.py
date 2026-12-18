@@ -18,13 +18,16 @@ The retrieval is not tested here: WBS-4.2 of Berkay tests it. These tests replac
 The LLM is the fake provider of WBS-1.5 on localhost. The real gateway sends the requests.
 """
 
+import asyncio
 import json
 import uuid
 from datetime import time
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.ai.gateway import AiUnavailable, Gateway, GatewaySettings, get_gateway
 from app.ai.gateway.client import RouterClient
@@ -588,3 +591,65 @@ def test_passage_of_another_student_is_not_found(client, other_data):
 
 def test_unknown_passage_is_not_found(client):
     assert get_passage(client, uuid.uuid4()).status_code == 404
+
+
+# ---------------------------------------------------------------- database connections
+
+
+class DatabaseRetriever(FakeRetriever):
+    """Uses its own short session, like the real retriever. Notes the connections in use."""
+
+    def __init__(self, *names: str) -> None:
+        super().__init__(*names)
+        self.in_use: list[int] = []
+
+    async def find(self, student_id, source_ids, question):
+        self.in_use.append(session_factory().kw["bind"].pool.checkedout())
+        async with session_factory()() as session:
+            await session.execute(select(1))
+        return await super().find(student_id, source_ids, question)
+
+
+def test_the_request_holds_no_connection_during_the_answer(client, fake_llm):
+    """An answer takes many seconds. The pool has only 6 connections (deployment.md, 4)."""
+    retriever = DatabaseRetriever("tenasup")
+    app.dependency_overrides[get_retriever] = lambda: retriever
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].")
+
+    assert done(ask(client))["has_answer"] is True
+
+    assert retriever.in_use == [0]
+
+
+def test_twenty_questions_at_the_same_time_get_an_answer(client, fake_llm):
+    """NFR-08: 20 users at the same time, with the default pool of 6 connections.
+
+    The limit check needs a second connection. If the request still holds its first one,
+    6 questions block each other until the pool time-out, and all 20 fail.
+    """
+    retriever = DatabaseRetriever("tenasup")
+    app.dependency_overrides[get_retriever] = lambda: retriever
+    for _ in range(20):
+        fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].")
+    token = create_access_token(User(id=uuid.UUID(STUDENT), role="student"))
+
+    async def ask_all() -> list[httpx.Response]:
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            responses = await asyncio.gather(
+                *(
+                    http.post(
+                        f"/api/v1/courses/{COURSE}/questions",
+                        json={"source_ids": [SOURCE], "question": QUESTION},
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                    for _ in range(20)
+                )
+            )
+        await session_factory().kw["bind"].dispose()
+        return responses
+
+    responses = asyncio.run(ask_all())
+
+    assert [response.status_code for response in responses] == [200] * 20
+    assert all("event: answer.done" in response.text for response in responses)
