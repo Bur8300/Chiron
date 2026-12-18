@@ -74,7 +74,7 @@ export const tr = {
       description:
         "Ders notların, sorularının ve çalışmalarının başlangıç noktası.",
       empty: "İlk kaynağınla bir adım at",
-      hint: "Her ders için en fazla 20 PDF kaynak, dosya başına en fazla 20 MB. Hazır olan kaynaklarını çalışmalarında seçebileceksin.",
+      hint: "Her ders için en fazla 20 PDF kaynak, dosya başına en fazla 32 MB. Hazır olan kaynaklarını çalışmalarında seçebileceksin.",
     },
     questions: {
       label: "Soru sor",
