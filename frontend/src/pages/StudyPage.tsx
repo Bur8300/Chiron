@@ -3,6 +3,7 @@ import { CoursesPage } from "./CoursesPage";
 import { Link } from "react-router";
 import { pageRoutes, type PageRoute } from "../app/routes";
 import { EmptyState } from "../components/EmptyState";
+import { MaterialsPage } from "./MaterialsPage";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
 
@@ -12,6 +13,9 @@ export function StudyPage({ route }: { route: PageRoute }) {
     return <CoursesPage page={route.page} />;
   }
   const copy = tr.pages[route.page];
+  if (route.page === "summaries" || route.page === "quizzes") {
+    return <MaterialsPage page={route.page} />;
+  }
   const shortcuts = pageRoutes
     .filter((item) => item.role === route.role && item.page !== route.page)
     .slice(0, 3);
