@@ -21,7 +21,7 @@
 **Dependencies and limits:**
 
 - Dependencies `WBS-4.1` (`docs/design/rag.md`, PR #111) and the RAG schema (`passages.is_short`, `source_toc_entries`, PR #113) are merged on `main`.
-- WBS-5.3 built the summary job (`backend/app/ai/summary.py`). The quiz generation code (WBS-5.4) does not exist yet. WBS-10.2 measures the compile rate (`NFR-21`, ≥ 95%).
+- WBS-5.3 built the summary job (`backend/app/ai/summary.py`). WBS-5.4 built the quiz job (`backend/app/ai/quiz.py`, `backend/app/ai/prompts/quiz.py`) and quiz API (`backend/app/api/quizzes.py`). WBS-10.2 measures the compile rate (`NFR-21`, ≥ 95%).
 - Flashcards (`FR-26`, Could) are out of the Must baseline for WBS-5.3 and WBS-5.4.
 
 ---

@@ -7,6 +7,7 @@ import asyncio
 import logging
 import signal
 
+import app.ai.quiz  # noqa: F401  (registers the quiz handler)
 import app.ai.summary  # noqa: F401  (registers the summary handler)
 import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
 from app.services.storage import get_storage
