@@ -615,7 +615,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the teachers and students assigned to the administrator */
+        /**
+         * Get the teachers and students assigned to the administrator
+         * @description Each student of the administrator is in `students` of a teacher, in `unassigned_students`, or in both (FR-08).
+         */
         get: operations["getAssignments"];
         put?: never;
         post?: never;
@@ -1053,6 +1056,12 @@ export interface components {
              */
             status: "ready" | "no_weak_topics" | "no_grades";
             items: components["schemas"]["StudyPlanItem"][];
+            /**
+             * Format: date-time
+             * @description When Chiron read the grades of this plan from the portal (UC-12 A1). A later grade read does not change it.
+             *     `null`: Chiron has not read the grades of the student yet.
+             */
+            grades_read_at: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1098,15 +1107,35 @@ export interface components {
             request_count: number;
         };
         AssignmentTree: {
+            /** @description The other administrators. The administrator can move a teacher or a student to them. */
+            administrators: {
+                /** Format: uuid */
+                id: string;
+                full_name: string;
+            }[];
             teachers: {
                 /** Format: uuid */
                 id: string;
                 full_name: string;
                 subject: components["schemas"]["Subject"];
+                /** @description Only the students of the administrator. The teacher can have other students. */
                 students: components["schemas"]["StudentRef"][];
             }[];
-            /** @description Students of the administrator who have no teacher in a subject. */
-            unassigned_students: components["schemas"]["StudentRef"][];
+            /**
+             * @description Students of the administrator who have no teacher of this administrator in one or more subjects.
+             *     A student with no class is also here. Then `subjects` is empty and `class_name` is an empty string.
+             *     A student of a class with no courses is also here. Then `subjects` is empty.
+             */
+            unassigned_students: (components["schemas"]["StudentRef"] & {
+                subjects: {
+                    subject: components["schemas"]["Subject"];
+                    /**
+                     * @description The teacher of the student, if this teacher has another administrator. Not present if the student has no teacher.
+                     *     If the subject has more than one course, this is the teacher of one of these courses.
+                     */
+                    teacher_name?: string;
+                }[];
+            })[];
         };
     };
     responses: {
@@ -1179,6 +1208,15 @@ export interface components {
         };
         /** @description A selected source is not ready (`source_not_ready`, FR-16). */
         SourceNotReady: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The file storage does not answer (`storage_unavailable`). The user can try again. */
+        StorageUnavailable: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1556,6 +1594,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getSource: {
@@ -1629,6 +1668,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getPassage: {

@@ -14,6 +14,9 @@ The models are in `backend/app/db/models.py`. The migrations are in `backend/ale
 - `0002_rag_passages_and_toc.py` adds `passages.is_short` and the table `source_toc_entries` for the [processing and retrieval design](rag.md) (WBS-4.1).
 - `0003_source_limit_32_mb.py` changes the size limit of a source to 32,000,000 bytes (team decision, 06.12.2026).
 - `0004_refresh_token_family.py` adds `refresh_tokens.family_id` for the [sessions](sessions.md) (WBS-2.3).
+- `0005_storage_deletions.py` adds the table `storage_deletions` for the [account deletion](assignments.md) (WBS-2.3).
+- `0006_teacher_has_subject.py` adds the rule that each teacher has a subject (WBS-2.3).
+- `0007_study_plan_grades_date.py` adds `study_plans.grades_read_at` (WBS-6.1).
 
 Sources: Requirements Specification v1.0, Project Plan v1.1 (WBS-1.2), the [architecture note](architecture.md), the [API contract](../../contracts/openapi.yaml), the [portal data design](portal-data.md) and the [processing and retrieval design](rag.md) (sections 4, 5, 7.2 and 11).
 
@@ -76,7 +79,7 @@ erDiagram
 |---|---|---|
 | `subjects` | Subjects, for example Kimya | Unique name |
 | `classes` | Classes, for example 10-A | Unique `portal_class_id` |
-| `users` | All accounts of all roles | Unique `portal_id`. `password_hash` is set only with `activated_at`. Only teachers have `subject_id`. Only students have `class_id`. |
+| `users` | All accounts of all roles | Unique `portal_id`. `password_hash` is set only with `activated_at`. Each teacher has a `subject_id`, and only teachers have it. Only students have `class_id`. |
 | `courses`, `units`, `topics` | Curriculum | Unique portal IDs. Unique `position` in the parent. |
 | `teaching_assignments` | The teacher of a course in a class. A student takes the courses of the class. | Key: course and class |
 | `student_teachers` | The teacher of a student in a course. Administrators change it (FR-08). | Key: student and course. One teacher for each course. |
@@ -90,6 +93,7 @@ erDiagram
 | Table | Content | Key rules |
 |---|---|---|
 | `refresh_tokens` | Hash of each refresh token, its family, its expiry and its revocation time | Unique hash. All tokens of one login have the same `family_id`. Logout sets `revoked_at` for the family. |
+| `storage_deletions` | Keys of the files to delete from Cloud Storage | Key: storage key. No link to a user. |
 | `jobs` | Background jobs and their status | Status: `waiting`, `running`, `done`, `failed`. `user_id` is null for the weekly planning run. |
 
 ### 2.3 Sources and answers (FR-13 to FR-20)
@@ -120,11 +124,12 @@ The score of each topic (FR-24) comes from `quiz_answers` with a query. Chiron d
 
 | Table | Content | Key rules |
 |---|---|---|
-| `study_plans` | The plan of a student for a week | One plan for each student and week. Status: `ready`, `no_weak_topics`, `no_grades`. |
+| `study_plans` | The plan of a student for a week | One plan for each student and week. Status: `ready`, `no_weak_topics`, `no_grades`. `grades_read_at` is the date of the grades. |
 | `study_plan_items` | A weak topic with the reason, the success rate, the class average and the hours | Hours from 1 to 4. Reason: `below_threshold` or `below_class_average`. |
 | `study_plan_steps` | The steps of a topic | Kind: `review_topic` or `practice_questions` |
 
 The plan keeps the success rate and the class average of the planning run. Later grade changes do not change the plan of the week (FR-30 note).
+The planning run copies `users.grades_read_at` to the plan (UC-12 A1). A later login reads the grades again and changes the date of the user, but not the date of the plan.
 
 ### 2.6 AI usage (FR-34, FR-35, FR-37)
 
@@ -138,7 +143,7 @@ The plan keeps the success rate and the class average of the planning run. Later
 - **An administrator is deleted.** The database refuses the deletion while teachers or students are assigned to the administrator (`ON DELETE RESTRICT` on `teacher_administrators.administrator_id` and `student_administrators.administrator_id`). First move the teachers and the students to another administrator. Then each teacher and each student always has one administrator (section 1). The API does not let an administrator delete an administrator account (`deleteUser` in the contract), so only a person who manages the school setup can do this. The test `test_administrator_with_assignments_cannot_be_deleted` checks this.
 - **A teacher is deleted.** The students stay. Their `student_teachers` rows are deleted, so they have no teacher in that course. In `teaching_assignments` and `assessments`, the teacher becomes null.
 - **A source is deleted.** Its passages, its table of contents entries, its citations and its links to summaries and quizzes are deleted. A quiz question keeps its text, but its citation becomes null.
-- **Files in Cloud Storage.** The database does not delete files. The service that deletes a user or a source must also delete the files (`storage_key`, `pdf_storage_key`). WBS-2.3 and WBS-4.3 must test this.
+- **Files in Cloud Storage.** The database does not delete files. The service that deletes a user or a source writes the keys (`storage_key`, `pdf_storage_key`) to `storage_deletions` in the same transaction. A job of WBS-4.3 deletes the files ([assignments note](assignments.md), section 3). WBS-2.3 and WBS-4.3 must test this.
 
 ## 4. Rules that the database does not check
 
