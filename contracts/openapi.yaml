@@ -387,6 +387,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /api/v1/sources/{source_id}:
     parameters:
@@ -451,6 +453,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /api/v1/passages/{passage_id}:
     parameters:
@@ -1298,6 +1302,12 @@ components:
             $ref: "#/components/schemas/Problem"
     SourceNotReady:
       description: A selected source is not ready (`source_not_ready`, FR-16).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    StorageUnavailable:
+      description: The file storage does not answer (`storage_unavailable`). The user can try again.
       content:
         application/problem+json:
           schema:
