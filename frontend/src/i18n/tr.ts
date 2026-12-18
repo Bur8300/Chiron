@@ -293,6 +293,7 @@ export const tr = {
     importNote: "Yalnızca yeni hesaplar eklenir. Mevcut atamalar değişmez.",
     importStatus: {waiting:"Sırada",running:"İçe aktarılıyor",done:"İçe aktarma tamamlandı",failed:"İçe aktarma başarısız"},
     none: "Atanmamış", importError: "İçe aktarma başlatılamadı. Servisin hazır olduğunu kontrol et.",
+  },
   dashboard: {
     subject: "Ders",
     subjects: "Tüm dersler",
