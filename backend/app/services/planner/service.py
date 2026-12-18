@@ -7,15 +7,17 @@ import asyncio
 import logging
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from redis.asyncio import Redis
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, or_, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.gateway.core import JOB_MIN_LEFT
 from app.db.models import (
     Assessment,
     AssessmentTopic,
@@ -39,9 +41,13 @@ from app.services.planner.rules import (
     is_weekly_run_due,
     week_bounds_istanbul,
 )
-from app.services.planner.steps_ai import CompleteGateway, generate_ai_steps
+from app.services.planner.steps_ai import (
+    AI_STEP_DEADLINE_SECONDS,
+    CompleteGateway,
+    generate_ai_steps,
+)
 from app.services.portal.adapter import Grades, PortalAdapter, PortalUnavailableError
-from app.worker import queue
+from app.worker import queue, runner
 
 log = logging.getLogger(__name__)
 
@@ -136,8 +142,29 @@ async def refresh_grades_from_portal(portal: PortalAdapter, *, now: datetime) ->
         refreshed_class_ids: list[uuid.UUID] = []
         for school_class, cls_grades in fetched:
             refreshed_class_ids.append(school_class.id)
-            assessment_ids_by_portal: dict[str, uuid.UUID] = {}
+            class_assessment_ids = select(Assessment.id).where(
+                Assessment.class_id == school_class.id
+            )
+            # Replace stored grades for the entire refreshed class scope (including removed exams).
+            await session.execute(
+                delete(Grade).where(Grade.assessment_id.in_(class_assessment_ids))
+            )
 
+            returned_portal_ids = {a_rec["assessment_id"] for a_rec in cls_grades["assessments"]}
+            removed_query = delete(Assessment).where(Assessment.class_id == school_class.id)
+            if returned_portal_ids:
+                removed_query = removed_query.where(
+                    Assessment.portal_assessment_id.not_in(returned_portal_ids)
+                )
+            await session.execute(removed_query)
+            for pid in list(existing_assessments):
+                if (
+                    existing_assessments[pid].class_id == school_class.id
+                    and pid not in returned_portal_ids
+                ):
+                    del existing_assessments[pid]
+
+            assessment_ids_by_portal: dict[str, uuid.UUID] = {}
             for a_rec in cls_grades["assessments"]:
                 course_id = courses_by_portal.get(a_rec["course_id"])
                 if course_id is None:
@@ -169,12 +196,25 @@ async def refresh_grades_from_portal(portal: PortalAdapter, *, now: datetime) ->
                 aid = assessment_ids_by_portal.get(a_rec["assessment_id"])
                 if aid is None:
                     continue
+                returned_topic_ids = {
+                    topics_by_portal[atp_rec["topic_id"]]
+                    for atp_rec in a_rec["topics"]
+                    if atp_rec["topic_id"] in topics_by_portal
+                }
                 existing_atps = {
                     atp.topic_id: atp
                     for atp in await session.scalars(
                         select(AssessmentTopic).where(AssessmentTopic.assessment_id == aid)
                     )
                 }
+                removed_tids = [tid for tid in existing_atps if tid not in returned_topic_ids]
+                if removed_tids:
+                    await session.execute(
+                        delete(AssessmentTopic).where(
+                            AssessmentTopic.assessment_id == aid,
+                            AssessmentTopic.topic_id.in_(removed_tids),
+                        )
+                    )
                 for atp_rec in a_rec["topics"]:
                     tid = topics_by_portal.get(atp_rec["topic_id"])
                     if tid is None:
@@ -191,23 +231,20 @@ async def refresh_grades_from_portal(portal: PortalAdapter, *, now: datetime) ->
 
             await session.flush()
 
-            touched_aids = list(assessment_ids_by_portal.values())
-            if touched_aids:
-                await session.execute(delete(Grade).where(Grade.assessment_id.in_(touched_aids)))
-                for g_rec in cls_grades["grades"]:
-                    aid = assessment_ids_by_portal.get(g_rec["assessment_id"])
-                    tid = topics_by_portal.get(g_rec["topic_id"])
-                    sid = users_by_portal.get(g_rec["student_id"])
-                    if aid is None or tid is None or sid is None:
-                        continue
-                    session.add(
-                        Grade(
-                            assessment_id=aid,
-                            topic_id=tid,
-                            student_id=sid,
-                            points=g_rec["points"],
-                        )
+            for g_rec in cls_grades["grades"]:
+                aid = assessment_ids_by_portal.get(g_rec["assessment_id"])
+                tid = topics_by_portal.get(g_rec["topic_id"])
+                sid = users_by_portal.get(g_rec["student_id"])
+                if aid is None or tid is None or sid is None:
+                    continue
+                session.add(
+                    Grade(
+                        assessment_id=aid,
+                        topic_id=tid,
+                        student_id=sid,
+                        points=g_rec["points"],
                     )
+                )
 
         if refreshed_class_ids:
             await session.execute(
@@ -329,11 +366,15 @@ async def run_weekly_planning(
     portal: PortalAdapter | None = None,
     gateway: CompleteGateway | None = None,
     now: datetime | None = None,
+    deadline: datetime | None = None,
+    clock: Callable[[], datetime] | None = None,
     student_ids: Sequence[uuid.UUID] | None = None,
 ) -> list[uuid.UUID]:
     """Run the two-phase study planner for all students (or a target subset)."""
-    current = now or _utcnow()
+    now_fn = clock or _utcnow
+    current = now or now_fn()
     week_start = current_week_start(current)
+    overall_deadline = deadline or (current + runner.LOST_WORKER_LIMIT)
 
     if portal is not None:
         await refresh_grades_from_portal(portal, now=current)
@@ -377,7 +418,20 @@ async def run_weekly_planning(
             items: list[PlannedItem],
         ) -> None:
             async with semaphore:
-                ai_steps = await generate_ai_steps(gateway, sid, items, job_id=job_id, now=current)
+                call_now = now_fn()
+                call_deadline = min(
+                    call_now + timedelta(seconds=AI_STEP_DEADLINE_SECONDS),
+                    overall_deadline,
+                )
+                if (call_deadline - call_now).total_seconds() < JOB_MIN_LEFT:
+                    return
+                ai_steps = await generate_ai_steps(
+                    gateway,
+                    sid,
+                    items,
+                    job_id=job_id,
+                    deadline=call_deadline,
+                )
                 if ai_steps is not None:
                     await _replace_plan_steps(pid, item_map, ai_steps)
 
@@ -409,7 +463,7 @@ async def generate_plans_for_missing_students(
 
 
 async def ensure_weekly_job(redis: Redis, *, now: datetime | None = None) -> uuid.UUID | None:
-    """Create and enqueue this week's `weekly_planning` job at or after Monday 06:00 TR."""
+    """Create and enqueue at most one `weekly_planning` job per Istanbul week (deployment.md §8)."""
     current = now or _utcnow()
     if not is_weekly_run_due(current):
         return None
@@ -420,8 +474,10 @@ async def ensure_weekly_job(redis: Redis, *, now: datetime | None = None) -> uui
         existing = await session.scalar(
             select(Job.id).where(
                 Job.type == "weekly_planning",
-                Job.created_at >= start,
-                Job.created_at < end,
+                or_(
+                    Job.week_start == week_start,
+                    (Job.created_at >= start) & (Job.created_at < end),
+                ),
             )
         )
         if existing is not None:
@@ -431,11 +487,16 @@ async def ensure_weekly_job(redis: Redis, *, now: datetime | None = None) -> uui
             user_id=None,
             type="weekly_planning",
             status="waiting",
+            week_start=week_start,
             created_at=current,
             updated_at=current,
         )
         session.add(job)
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            return None
         job_id = job.id
 
     await queue.enqueue(redis, job_id)

@@ -22,11 +22,14 @@ def _default_gateway() -> CompleteGateway | None:
 
 
 async def handle_weekly_planning(job: Job, deadline: datetime | None) -> None:
-    del deadline  # weekly_planning uses LOST_WORKER_MINUTES (30 min), not the 2-minute limit.
+    overall_deadline = deadline or (
+        (job.started_at + runner.LOST_WORKER_LIMIT) if job.started_at else None
+    )
     await run_weekly_planning(
         job_id=job.id,
         portal=_default_portal(),
         gateway=_default_gateway(),
+        deadline=overall_deadline,
     )
 
 

@@ -250,9 +250,33 @@ def test_ai_prompt_omits_personal_data_and_validates_output() -> None:
             {"kind": "review_topic", "text": "satır\x00bozuk"},
             {"kind": "practice_questions", "text": "B"},
         ],
+        # Non-Turkish (English or non-Latin) steps must be rejected (study-planner.md §4.1).
+        [
+            {"kind": "review_topic", "text": "Read the textbook."},
+            {"kind": "practice_questions", "text": "Solve ten practice questions."},
+        ],
+        [
+            {"kind": "review_topic", "text": "Книга по химии"},
+            {"kind": "practice_questions", "text": "Решите десять задач"},
+        ],
     ):
         payload = json.dumps({str(_uid(101)): bad_steps, str(_uid(102)): bad_steps})
         assert steps_ai.parse_ai_steps(payload, items) is None
+
+    # Valid Turkish without diacritics still passes.
+    ascii_tr = json.dumps(
+        {
+            str(_uid(101)): [
+                {"kind": "review_topic", "text": "Mol kavramini tekrar et."},
+                {"kind": "practice_questions", "text": "Ornek soru ve test coz."},
+            ],
+            str(_uid(102)): [
+                {"kind": "review_topic", "text": "Temel kanunlari notlardan oku."},
+                {"kind": "practice_questions", "text": "Kisa sinav icin pratik yap."},
+            ],
+        }
+    )
+    assert steps_ai.parse_ai_steps(ascii_tr, items) is not None
 
 
 @pytest.mark.anyio

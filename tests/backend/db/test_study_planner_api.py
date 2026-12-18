@@ -3,13 +3,13 @@
 import asyncio
 import json
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.ai.gateway.core import Answer
 from app.ai.gateway.errors import AiUnavailable, TokenLimitReached
@@ -684,3 +684,285 @@ def test_worker_weekly_planning_job_schedule_and_post_import_missing_students(
             assert p2 is not None and p2["status"] == "no_grades"
 
     _run(verify_job_and_post_import())
+
+
+def test_concurrent_ensure_weekly_job_creates_and_enqueues_only_one_job(
+    app_database, redis_url, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two workers racing on an empty schedule create only one DB job and one Redis entry."""
+
+    async def run_race():
+        redis = Redis.from_url(redis_url, decode_responses=True)
+        barrier = asyncio.Barrier(2)
+        orig_factory = planner_service.session_factory()
+
+        class SyncSession:
+            def __init__(self, inner):
+                self._inner = inner
+
+            async def __aenter__(self):
+                self._s = await self._inner.__aenter__()
+                return self
+
+            async def __aexit__(self, *exc):
+                return await self._inner.__aexit__(*exc)
+
+            async def scalar(self, *args, **kwargs):
+                res = await self._s.scalar(*args, **kwargs)
+                # Hold both workers after reading empty schedule so both race on INSERT.
+                await barrier.wait()
+                return res
+
+            def add(self, obj):
+                return self._s.add(obj)
+
+            async def commit(self):
+                return await self._s.commit()
+
+            async def rollback(self):
+                return await self._s.rollback()
+
+        monkeypatch.setattr(
+            planner_service,
+            "session_factory",
+            lambda: lambda: SyncSession(orig_factory()),
+        )
+        try:
+            r1, r2 = await asyncio.gather(
+                planner_service.ensure_weekly_job(redis, now=MONDAY),
+                planner_service.ensure_weekly_job(redis, now=MONDAY),
+            )
+            winners = [r for r in (r1, r2) if r is not None]
+            assert len(winners) == 1
+            assert await redis.llen(queue.QUEUE_KEY) == 1
+        finally:
+            await redis.aclose()
+
+        async with orig_factory() as session:
+            count = await session.scalar(
+                select(func.count(Job.id)).where(Job.type == "weekly_planning")
+            )
+            assert count == 1
+
+    _run(run_race())
+
+
+def test_portal_refresh_replaces_removed_assessments_and_empty_snapshot(app_database) -> None:
+    """Refresh deletes removed assessments and empty snapshots while outages keep prior grades."""
+    setup_portal = MockPortal("setup")
+    _run(_seed_mock_portal_data(setup_portal))
+
+    async def grade_count() -> int:
+        async with session_factory()() as session:
+            return int(await session.scalar(select(func.count()).select_from(Grade)))
+
+    initial_grades = _run(grade_count())
+    assert initial_grades > 0
+
+    # 1. Outage preserves all stored grades.
+    assert (
+        _run(
+            planner_service.refresh_grades_from_portal(
+                MockPortal("setup", unavailable=True), now=MONDAY
+            )
+        )
+        is False
+    )
+    assert _run(grade_count()) == initial_grades
+
+    # 2. Removing one assessment from portal response deletes its assessment & grades.
+    class DroppedAssessmentPortal(MockPortal):
+        async def get_class_grades(self, class_id: str):
+            data = await super().get_class_grades(class_id)
+            if class_id == "10-A":
+                dropped = data["assessments"][0]["assessment_id"]
+                data["assessments"] = [
+                    a for a in data["assessments"] if a["assessment_id"] != dropped
+                ]
+                data["grades"] = [g for g in data["grades"] if g["assessment_id"] != dropped]
+            return data
+
+    assert _run(planner_service.refresh_grades_from_portal(DroppedAssessmentPortal(), now=MONDAY))
+    after_drop = _run(grade_count())
+    assert 0 < after_drop < initial_grades
+
+    # 3. Successful empty snapshot clears all grades for refreshed classes -> no_grades plans.
+    class EmptyPortal(MockPortal):
+        async def get_class_grades(self, class_id: str):
+            del class_id
+            return {"assessments": [], "grades": []}
+
+    _run(
+        planner_service.run_weekly_planning(
+            job_id=None, portal=EmptyPortal(), gateway=FakeGateway(), now=MONDAY
+        )
+    )
+    assert _run(grade_count()) == 0
+
+    async def all_no_grades() -> bool:
+        async with session_factory()() as session:
+            statuses = list(
+                await session.scalars(
+                    select(StudyPlan.status).where(StudyPlan.week_start == MONDAY_DATE)
+                )
+            )
+            return bool(statuses) and all(st == "no_grades" for st in statuses)
+
+    assert _run(all_no_grades())
+
+
+def test_phase2_deadline_uses_post_semaphore_clock_and_rejects_english_steps(
+    app_database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Delayed batch gets a fresh 90s deadline capped by worker limit; English falls back."""
+    sub_id, cls_id, crs_id, unit_id, topic_id, assess_id = (
+        _uid(301),
+        _uid(302),
+        _uid(303),
+        _uid(304),
+        _uid(305),
+        _uid(306),
+    )
+    s1, s2, s3 = _uid(311), _uid(312), _uid(313)
+
+    async def seed_three():
+        async with session_factory()() as session:
+            session.add(Subject(id=sub_id, name="Kimya"))
+            session.add(
+                SchoolClass(
+                    id=cls_id, portal_class_id="10-A", name="10-A", grade_level=10, section="A"
+                )
+            )
+            await session.flush()
+            session.add(
+                Course(
+                    id=crs_id,
+                    portal_course_id="KIM10",
+                    name="Kimya 10",
+                    subject_id=sub_id,
+                    grade_level=10,
+                )
+            )
+            await session.flush()
+            session.add(
+                Unit(id=unit_id, portal_unit_id="KIM10-U1", course_id=crs_id, position=1, name="U1")
+            )
+            await session.flush()
+            session.add(
+                Topic(id=topic_id, portal_topic_id="T1", unit_id=unit_id, position=1, name="Mol")
+            )
+            for idx, sid in enumerate((s1, s2, s3), start=1):
+                session.add(
+                    User(
+                        id=sid,
+                        portal_id=f"OGR-D{idx}",
+                        role="student",
+                        first_name=f"S{idx}",
+                        last_name="Test",
+                        class_id=cls_id,
+                    )
+                )
+            await session.flush()
+            session.add(
+                Assessment(
+                    id=assess_id,
+                    portal_assessment_id="AD1",
+                    course_id=crs_id,
+                    class_id=cls_id,
+                    teacher_id=None,
+                    title="Sınav",
+                    type="exam",
+                    date=date(2026, 11, 1),
+                )
+            )
+            await session.flush()
+            session.add(AssessmentTopic(assessment_id=assess_id, topic_id=topic_id, max_points=100))
+            await session.flush()
+            for sid in (s1, s2, s3):
+                session.add(
+                    Grade(assessment_id=assess_id, topic_id=topic_id, student_id=sid, points=40)
+                )
+            await session.commit()
+
+    _run(seed_three())
+
+    # Controlled clock: student 1 takes 85s; student 2 takes until 5s before overall deadline
+    # so student 3 skips the gateway (< 10s left) and keeps default Turkish steps.
+    clock_state = {"now": MONDAY}
+    overall_deadline = MONDAY + timedelta(seconds=200)
+    recorded_deadlines: list[tuple[uuid.UUID, datetime, datetime]] = []
+
+    class DelayedEnglishAndTurkishGateway:
+        async def complete(self, student_id, purpose, messages, deadline, job_id):
+            del purpose, messages, job_id
+            recorded_deadlines.append((student_id, clock_state["now"], deadline))
+            if student_id == s1:
+                clock_state["now"] += timedelta(seconds=85)
+                # Return English steps -> must be rejected and keep Turkish defaults.
+                return Answer(
+                    text=json.dumps(
+                        {
+                            str(topic_id): [
+                                {"kind": "review_topic", "text": "Read the textbook."},
+                                {
+                                    "kind": "practice_questions",
+                                    "text": "Solve ten practice questions.",
+                                },
+                            ]
+                        }
+                    ),
+                    provider="evren",
+                    model="deepseek",
+                    prompt_tokens=10,
+                    completion_tokens=10,
+                )
+            # Student 2: advance clock so only 5s remain before overall_deadline.
+            clock_state["now"] = overall_deadline - timedelta(seconds=5)
+            return Answer(
+                text=json.dumps(
+                    {
+                        str(topic_id): [
+                            {"kind": "review_topic", "text": "Mol konusunu tekrar et."},
+                            {"kind": "practice_questions", "text": "Mol testi çöz."},
+                        ]
+                    }
+                ),
+                provider="evren",
+                model="deepseek",
+                prompt_tokens=10,
+                completion_tokens=10,
+            )
+
+    monkeypatch.setattr(planner_service, "AI_CONCURRENCY", 1)
+    monkeypatch.setattr(planner_service, "_utcnow", lambda: MONDAY)
+    _run(
+        planner_service.run_weekly_planning(
+            job_id=None,
+            portal=None,
+            gateway=DelayedEnglishAndTurkishGateway(),
+            now=MONDAY,
+            deadline=overall_deadline,
+            clock=lambda: clock_state["now"],
+        )
+    )
+
+    # Student 1 called at T+0 with deadline T+90s; student 2 called at T+85s with deadline T+175s;
+    # student 3 skipped because only 5s (< JOB_MIN_LEFT) remained before overall_deadline.
+    assert len(recorded_deadlines) == 2
+    assert recorded_deadlines[0] == (s1, MONDAY, MONDAY + timedelta(seconds=90))
+    assert recorded_deadlines[1] == (
+        s2,
+        MONDAY + timedelta(seconds=85),
+        MONDAY + timedelta(seconds=175),
+    )
+
+    with TestClient(app) as client:
+        # s1 rejected English steps -> kept Turkish defaults.
+        p1 = client.get("/api/v1/study-plans/current", headers=bearer(s1, "student")).json()
+        assert "2 saatlik planın ilk bölümü" in p1["items"][0]["steps"][0]["text"]
+        # s2 upgraded to valid Turkish AI steps.
+        p2 = client.get("/api/v1/study-plans/current", headers=bearer(s2, "student")).json()
+        assert p2["items"][0]["steps"][0]["text"] == "Mol konusunu tekrar et."
+        # s3 skipped gateway due to overall deadline -> kept Turkish defaults.
+        p3 = client.get("/api/v1/study-plans/current", headers=bearer(s3, "student")).json()
+        assert "2 saatlik planın ilk bölümü" in p3["items"][0]["steps"][0]["text"]
