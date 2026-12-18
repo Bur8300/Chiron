@@ -7,7 +7,7 @@ import type { components } from "../api/generated/schema";
 type Schema = components["schemas"];
 type Answer = Schema["QuestionAnswer"];
 const t = tr.qa;
-const panel = "rounded-2xl border border-(--border) bg-white p-4 sm:p-6";
+const panel = "question-sheet p-4 sm:p-6";
 const field = "w-full rounded-xl border border-(--input-border) bg-white p-3";
 
 function Citation({ item }: { item: Schema["Citation"] }) {
@@ -61,7 +61,7 @@ function Citation({ item }: { item: Schema["Citation"] }) {
         <blockquote
           role="status"
           aria-label={t.passage}
-          className="whitespace-pre-wrap border-l-4 border-(--primary) bg-(--soft) p-3"
+          className="whitespace-pre-wrap rounded-lg bg-(--soft) p-3"
         >
           {text || t.loading}
         </blockquote>
@@ -348,7 +348,7 @@ export function QuestionsPage() {
         <h1 tabIndex={-1}>{tr.pages.questions.title}</h1>
         <p className="page-description">{tr.pages.questions.description}</p>
       </div>
-      <div className="grid min-w-0 max-w-3xl gap-5">
+      <div className="mt-7 grid min-w-0 gap-5">
         {failed ? (
           <p role="alert">
             {t.loadError}{" "}

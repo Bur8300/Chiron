@@ -6,7 +6,7 @@ type Tree = components["schemas"]["AssignmentTree"];
 type Person = { id: string; full_name: string };
 const c = tr.assignments;
 const select =
-  "min-h-11 w-full min-w-0 rounded-lg bg-(--surface) border border-(--input-border) p-2";
+  "min-h-11 w-full min-w-0 study-control border border-(--input-border) p-2";
 
 export function AssignmentsPage() {
   const { api } = useAuth();
@@ -85,7 +85,7 @@ export function AssignmentsPage() {
   tree?.teachers.forEach((t) => t.students.forEach((s) => people.set(s.id, s)));
   tree?.unassigned_students.forEach((s) => people.set(s.id, s));
   const panel =
-    "grid min-w-0 gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5";
+    "grid min-w-0 gap-4 study-panel p-5";
   return (
     <div className="page-content wrap-anywhere">
       <div className="page-heading">
@@ -160,7 +160,7 @@ export function AssignmentsPage() {
             </div>
             {teachers && <p>{c.warning}</p>}
             {(teachers ? tree.teachers : [...people.values()]).map((person) => (
-              <section className="border-t border-(--border) grid min-w-0 gap-4 py-5" key={person.id}>
+              <section className="person-row grid min-w-0 gap-4 py-5" key={person.id}>
                 <h2 className="text-xl font-bold">{person.full_name}</h2>
                 {!teachers &&
                   [

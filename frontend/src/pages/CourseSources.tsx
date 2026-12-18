@@ -175,7 +175,7 @@ export function CourseSources({
   }
 
   return (
-    <section className="grid min-w-0 gap-5 rounded-2xl border border-(--border) bg-(--surface) p-4 sm:p-6">
+    <section className="grid min-w-0 gap-5 study-panel p-4 sm:p-6">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{copy.files}</h2>
         {sources && (
@@ -201,7 +201,7 @@ export function CourseSources({
       ) : (
         <>
           {manage && (
-            <div className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-(--input-border) bg-(--canvas) p-4">
+            <div className="upload-band flex flex-wrap items-center gap-4 p-5">
               <div className="grid min-w-0 flex-1 basis-48 gap-1">
                 <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-lg font-bold text-(--primary-dark) focus-within:outline-2 focus-within:outline-offset-4">
                   <Icon name="file" />

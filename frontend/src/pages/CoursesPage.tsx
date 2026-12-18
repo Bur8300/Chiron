@@ -1,3 +1,4 @@
+import { Print } from "../components/Print";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAuth } from "../app/auth-context";
@@ -64,7 +65,7 @@ function Curriculum({ id }: { id: string }) {
     [api, id],
   );
   return (
-    <section className="min-w-0 rounded-2xl border border-(--border) bg-(--surface) p-5">
+    <section className="min-w-0 study-panel p-5">
       <h2 className="mb-4 text-xl font-bold">{copy.curriculum}</h2>
       <Load load={load}>
         {(course) =>
@@ -124,7 +125,7 @@ export function CoursesPage({ page }: { page: "courses" | "sources" }) {
                   <label className="grid max-w-md gap-2 font-semibold">
                     {copy.course}
                     <select
-                      className="min-w-0 rounded-lg border border-(--input-border) bg-(--surface) p-3"
+                      className="min-w-0 study-control border border-(--input-border) p-3"
                       value={current.id}
                       onChange={(e) => select(e.target.value)}
                     >
@@ -136,31 +137,22 @@ export function CoursesPage({ page }: { page: "courses" | "sources" }) {
                     </select>
                   </label>
                 ) : (
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {courses.map((c) => (
-                      <button
-                        key={c.id}
-                        aria-pressed={current.id === c.id}
-                        onClick={() => select(c.id)}
-                        className="flex cursor-pointer items-center gap-4 rounded-xl border border-(--border) bg-(--surface) p-4 text-left hover:border-(--primary) aria-pressed:border-(--primary) aria-pressed:bg-(--soft) aria-pressed:ring-1 aria-pressed:ring-(--primary)"
-                      >
-                        <span className="text-(--primary)">
-                          <Icon name="book" />
-                        </span>
-                        <span>
-                          <strong className="block text-lg">{c.name}</strong>
-                          <span className="text-sm text-(--muted)">
-                            {c.class_name}
-                          </span>
-                        </span>
+                  <div className="covers">
+                    {courses.map((c,i) => (
+                      <button key={c.id} aria-pressed={current.id===c.id} onClick={()=>select(c.id)} className="cover">
+                        <Print variant={i}/>
+                        <span className="cover-code">{c.class_name}</span>
+                        <strong>{c.name}</strong>
+                        <span className="cover-indicator" aria-hidden="true">{current.id===c.id?"✓":"↗"}</span>
                       </button>
                     ))}
                   </div>
                 )}
+                {!manage&&<h2 className="course-line">{current.name}</h2>}
                 <div
                   key={current.id}
                   className={
-                    manage ? "" : "grid items-start gap-5 lg:grid-cols-2"
+                    manage ? "" : "course-spread grid items-start gap-8 lg:grid-cols-[1.3fr_1fr]"
                   }
                 >
                   {!manage && <Curriculum id={current.id} />}
@@ -168,7 +160,7 @@ export function CoursesPage({ page }: { page: "courses" | "sources" }) {
                     <CourseSources courseId={current.id} manage={manage} />
                     {!manage && (
                       <Link
-                        className="primary-button"
+                        className="manage-link"
                         to={
                           "/ogrenci/kaynaklar?course=" +
                           encodeURIComponent(current.id)

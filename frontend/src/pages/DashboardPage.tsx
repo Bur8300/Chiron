@@ -9,15 +9,15 @@ type Student = components["schemas"]["StudentPerformance"];
 const copy = tr.dashboard;
 const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
 const control =
-  "min-h-11 min-w-0 rounded-lg border border-(--input-border) bg-(--surface) px-3 font-normal";
+  "min-h-11 min-w-0 study-control border border-(--input-border) px-3 font-normal";
 const panel =
-  "min-w-0 rounded-2xl border border-(--border) bg-(--surface) p-4 sm:p-6";
+  "min-w-0 study-panel p-4 sm:p-6";
 
 function Topics({ topics }: { topics: Student["topics"] }) {
   if (!topics.length)
     return <span className="text-(--muted)">{copy.noGrades}</span>;
   return (
-    <ul className="grid gap-3">
+    <ul className="grid gap-4">
       {topics.map(({ topic, subject, success_rate }) => (
         <li
           key={topic.id}
@@ -30,14 +30,14 @@ function Topics({ topics }: { topics: Student["topics"] }) {
           <span className="flex items-center gap-2">
             <span
               aria-hidden="true"
-              className="h-2 flex-1 overflow-hidden rounded-full bg-(--soft)"
+              className="rate-strip h-2 flex-1 overflow-hidden bg-(--soft)"
             >
               <span
-                className="block h-full rounded-full bg-(--primary)"
+                className="block h-full bg-(--primary)"
                 style={{ width: success_rate + "%" }}
               />
             </span>
-            <strong className="w-20 text-right tabular-nums">
+            <strong className="w-16 text-right tabular-nums">
               %{number.format(success_rate)}
             </strong>
           </span>
@@ -193,7 +193,7 @@ export function DashboardPage() {
     }))
     .filter((row) => teacher || !filter || row.topics.length);
   return (
-    <div className="mt-7 grid min-w-0 gap-6 wrap-anywhere">
+    <div className="register mt-10 grid min-w-0 items-start gap-9 wrap-anywhere">
       {active && (
         <Detail
           id={active}
@@ -202,7 +202,7 @@ export function DashboardPage() {
         />
       )}
       {!active && (
-        <section className={panel}>
+        <section className="min-w-0">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="text-xl font-bold">{copy.performance}</h2>
@@ -246,7 +246,7 @@ export function DashboardPage() {
           </div>
           {rows.length ? (
             <table
-              className="w-full table-fixed text-left text-sm"
+              className="roster w-full table-fixed text-left text-sm"
               aria-label={copy.performance}
             >
               <thead className="bg-(--canvas) text-(--muted)">
@@ -264,7 +264,7 @@ export function DashboardPage() {
                   <tr key={student.id}>
                     <th scope="row" className="py-3 pr-2 sm:p-3">
                       <button
-                        className="min-h-11 cursor-pointer text-left font-semibold text-(--primary-dark) hover:underline"
+                        className="min-h-11 cursor-pointer text-left font-bold text-(--primary-dark) hover:underline"
                         ref={(button) => {
                           if (button && returnTo.current === student.id) {
                             button.focus();
@@ -284,7 +284,7 @@ export function DashboardPage() {
                         {student.class_name || copy.unclassified}
                       </span>
                     </th>
-                    <td className="p-2 sm:p-3">
+                    <td className="px-2 py-5 sm:px-3">
                       <Topics topics={topics} />
                     </td>
                   </tr>
@@ -296,7 +296,7 @@ export function DashboardPage() {
           )}
         </section>
       )}
-      <div hidden={!!active}>
+      <div className="usage-column min-w-0" hidden={!!active}>
         <TokenTable members={members.map((r) => r.student)} />
       </div>
     </div>
