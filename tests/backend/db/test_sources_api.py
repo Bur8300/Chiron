@@ -429,3 +429,49 @@ def test_source_of_a_classmate_is_not_found(client, db, tmp_path, method, path):
     assert_problem(client.request(method, path.format(source=source_id)), 404, "not_found")
     assert_problem(client.request(method, path.format(source=uuid.uuid4())), 404, "not_found")
     assert len(db("SELECT id FROM sources")) == 1
+
+
+def test_courses_only_show_current_class_and_ordered_curriculum(client, db):
+    db(f"""
+        INSERT INTO units (id, portal_unit_id, course_id, position, name) VALUES
+        ('{uuid.UUID(int=90)}', 'u2', '{COURSE}', 2, 'Empty'),
+        ('{uuid.UUID(int=91)}', 'u1', '{COURSE}', 1, 'Motion');
+        INSERT INTO topics (id, portal_topic_id, unit_id, position, name) VALUES
+        ('{uuid.UUID(int=92)}', 't2', '{uuid.UUID(int=91)}', 2, 'Speed'),
+        ('{uuid.UUID(int=93)}', 't1', '{uuid.UUID(int=91)}', 1, 'Distance');
+    """)
+    courses = client.get("/api/v1/courses")
+    assert courses.status_code == 200
+    assert {row["id"] for row in courses.json()} == {COURSE, OTHER_COURSE}
+    summary = next(row for row in courses.json() if row["id"] == COURSE)
+    assert summary == {
+        "id": COURSE,
+        "name": "Fizik 10",
+        "class_name": "10-A",
+        "subject": {"id": SUBJECT, "name": "Fizik"},
+    }
+    detail = client.get(f"/api/v1/courses/{COURSE}").json()
+    units = detail.pop("units")
+    assert detail == summary
+    assert [unit["name"] for unit in units] == ["Motion", "Empty"]
+    assert [topic["name"] for topic in units[0]["topics"]] == ["Distance", "Speed"]
+    assert units[1]["topics"] == []
+    assert client.get(f"/api/v1/courses/{NOT_TAKEN}").status_code == 404
+
+
+def test_courses_require_student_and_handle_no_class(client):
+    app.dependency_overrides.clear()
+    paths = ["/api/v1/courses", f"/api/v1/courses/{COURSE}"]
+    for path in paths:
+        assert client.get(path).status_code == 401
+    for role in ("teacher", "administrator"):
+        login(TEACHER, role)
+        for path in paths:
+            assert client.get(path).status_code == 403
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=STUDENT, role="student", class_id=None
+    )
+    response = client.get(paths[0])
+    assert response.status_code == 200
+    assert response.json() == []
+    assert client.get(paths[1]).status_code == 404

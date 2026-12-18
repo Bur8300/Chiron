@@ -20,6 +20,7 @@ async function mockSession(page: Page, initial: Role | null = "student") {
       });
       return;
     }
+    if (path.endsWith("/courses")) return route.fulfill({ json: [] });
     if (path.endsWith("/me"))
       await route.fulfill({
         json: {
@@ -302,6 +303,7 @@ test("session recovery waits for a pending login and retries after rejection", a
 });
 
 test("phone question, source passage and no horizontal overflow", async ({
+test("students upload a PDF at 360 px and see the processing result", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -355,4 +357,126 @@ test("phone question, source passage and no horizontal overflow", async ({
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(results.violations).toEqual([]);
+  const name = "Kimya".repeat(15) + ".pdf";
+  const source = { id: "s", course_id: "a", file_name: name, size_bytes: 4200 };
+  await page.route("**/api/v1/courses", (route) =>
+    route.fulfill({ json: [{ id: "a", name: "Kimya", class_name: "10-A" }] }),
+  );
+  await page.route("**/courses/a/sources", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    expect(route.request().headers()["content-type"]).toContain(
+      "multipart/form-data",
+    );
+    expect(route.request().postDataBuffer()?.toString()).toContain(
+      'name="file"; filename="' + name + '"',
+    );
+    await route.fulfill({
+      status: 202,
+      json: { ...source, status: "processing" },
+    });
+  });
+  await page.route("**/sources/s", (route) =>
+    route.fulfill({ json: { ...source, status: "ready" } }),
+  );
+  await page.goto("/ogrenci/kaynaklar");
+  await page.getByLabel("PDF seç").setInputFiles({
+    name,
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7"),
+  });
+  await page.getByRole("button", { name: "Yükle" }).click();
+  await expect(page.getByText("Hazır")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(result.violations).toEqual([]);
+});
+
+test("course selection carries over to the PDF library", async ({
+  page,
+}, info) => {
+  await mockSession(page);
+  await page.setViewportSize({ width: 1280, height: 840 });
+  const courses = ["Fizik", "Kimya", "Matematik"].map((name, i) => ({
+    name,
+    id: String(i),
+    class_name: "10-A",
+  }));
+  await page.route("**/api/v1/courses", (route) =>
+    route.fulfill({ json: courses }),
+  );
+  await page.route("**/api/v1/courses/*", (route) =>
+    route.fulfill({
+      json: {
+        ...courses[1],
+        units: [
+          {
+            id: "u",
+            name: "Kimyanın Temel Kanunları",
+            topics: [
+              { id: "t1", name: "Kütlenin korunumu" },
+              { id: "t2", name: "Sabit oranlar" },
+            ],
+          },
+          {
+            id: "v",
+            name: "Mol Kavramı",
+            topics: [{ id: "t3", name: "Mol hesaplamaları" }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/courses/*/sources", (route) =>
+    route.fulfill({
+      json: route.request().url().endsWith("/1/sources")
+        ? [
+            {
+              id: "s",
+              course_id: "1",
+              status: "ready",
+              file_name: "Kimya ders notları.pdf",
+              size_bytes: 3200000,
+            },
+          ]
+        : [],
+    }),
+  );
+  await page.goto("/ogrenci/dersler");
+  await page.getByRole("button", { name: /Kimya/ }).click();
+  await expect(page.getByText("Mol hesaplamaları")).toBeVisible();
+  await expect(page.getByText("Kimya ders notları.pdf")).toBeVisible();
+  await page.screenshot({
+    animations: "disabled",
+    path: info.outputPath("courses.png"),
+    fullPage: true,
+  });
+  await page.getByRole("link", { name: "Kaynakları yönet" }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Ders", exact: true }),
+  ).toHaveValue("1");
+  await expect(page.getByText("Hazır")).toBeVisible();
+  await page.screenshot({
+    animations: "disabled",
+    path: info.outputPath("sources.png"),
+    fullPage: true,
+  });
+  await page.route("**/sources/s/file", (route) =>
+    route.fulfill({ contentType: "application/pdf", body: "%PDF-1.7" }),
+  );
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "İndir" }).click();
+  expect((await download).suggestedFilename()).toBe("Kimya ders notları.pdf");
+  await page.getByRole("button", { name: /dosyasını sil/ }).click();
+  await page.getByRole("button", { name: "Vazgeç" }).click();
+  await page
+    .getByRole("combobox", { name: "Ders", exact: true })
+    .selectOption("0");
+  await expect(
+    page.getByText("Bu derse henüz kaynak yüklemedin."),
+  ).toBeVisible();
+  await expect(page.getByText("Kimya ders notları.pdf")).toHaveCount(0);
 });
