@@ -1,0 +1,173 @@
+"""The passages of the selected sources for a summary or quiz prompt (summary-quiz.md 2).
+
+WBS-5.3 (summary) and WBS-5.4 (quiz) use this module:
+
+    passages = await load_passages(session, source_ids)
+    prompt = passages_block(passages)  # "[P1] (kaynak.pdf, s. 3)\n..." inside <source_passages>
+
+The model cites a passage with its short index `[P1]`. `PromptPassage.index` maps it back to
+`passages.id`, so the job can reject a citation of an unknown passage (section 2, step 5).
+"""
+
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass
+
+import litellm
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Passage, Source, SourceTocEntry
+
+# Section 2, step 4 (proposal of WBS-5.1): the passage text of one prompt, in tokens.
+PASSAGE_TOKEN_BUDGET = 12_000
+# Section 2, step 3: a source with fewer normal passages keeps its short passages.
+MIN_NORMAL_PASSAGES = 3
+
+
+@dataclass(frozen=True)
+class PromptPassage:
+    index: int  # The `[P#]` number in the prompt, from 1.
+    id: uuid.UUID
+    source_id: uuid.UUID
+    file_name: str
+    page: int | None
+    slide: int | None
+    unit: str | None  # The level 1 table of contents entry (rag.md 7.2), if the source has one.
+    text: str
+
+    @property
+    def location(self) -> str:
+        """For the prompt and the PDF, for example "Kimya notları.pdf, s. 3"."""
+        if self.page is not None:
+            return f"{self.file_name}, s. {self.page}"
+        if self.slide is not None:
+            return f"{self.file_name}, slayt {self.slide}"
+        return self.file_name
+
+
+def count_tokens(text: str) -> int:
+    """The same count as the gateway when the provider gives no usage."""
+    return litellm.token_counter(text=text) if text else 0
+
+
+async def load_passages(
+    session: AsyncSession, source_ids: list[uuid.UUID], *, budget: int = PASSAGE_TOKEN_BUDGET
+) -> list[PromptPassage]:
+    """The passages of the sources in file order, cut to `budget` tokens of whole passages."""
+    sources = list(
+        await session.scalars(
+            select(Source).where(Source.id.in_(source_ids)).order_by(Source.created_at, Source.id)
+        )
+    )
+    rows = await session.scalars(
+        select(Passage)
+        .where(Passage.source_id.in_(source_ids))
+        .order_by(Passage.source_id, Passage.position)
+    )
+    by_source: dict[uuid.UUID, list[Passage]] = defaultdict(list)
+    for row in rows:
+        by_source[row.source_id].append(row)
+    toc = await session.scalars(
+        select(SourceTocEntry)
+        .where(SourceTocEntry.source_id.in_(source_ids))
+        .order_by(SourceTocEntry.source_id, SourceTocEntry.position)
+    )
+    units: dict[uuid.UUID, list[SourceTocEntry]] = defaultdict(list)
+    for entry in toc:
+        if entry.level == 1:
+            units[entry.source_id].append(entry)
+
+    # A group is one unit of a source, or the whole source. Each item: (passage, tokens, unit).
+    groups: list[list[tuple[Passage, int, str | None]]] = []
+    group_source: list[Source] = []
+    for source in sources:
+        passages = _without_short(by_source[source.id])
+        for group in _group_by_unit(passages, units[source.id]):
+            groups.append([(p, count_tokens(p.text), unit) for p, unit in group])
+            group_source.append(source)
+
+    chosen = _fit(groups, budget)
+    result = []
+    for group, source in zip(chosen, group_source, strict=True):
+        for passage, _, unit in group:
+            result.append(
+                PromptPassage(
+                    index=len(result) + 1,
+                    id=passage.id,
+                    source_id=source.id,
+                    file_name=source.file_name,
+                    page=passage.page,
+                    slide=passage.slide,
+                    unit=unit,
+                    text=passage.text,
+                )
+            )
+    return result
+
+
+def passages_block(passages: list[PromptPassage]) -> str:
+    """The data block of the prompt (section 2, step 2). A new unit gets a title line."""
+    lines = ["<source_passages>"]
+    unit = None
+    for passage in passages:
+        if passage.unit and passage.unit != unit:
+            lines.append(f"## {passage.unit}")
+        unit = passage.unit
+        lines.append(f"[P{passage.index}] ({passage.location})\n{passage.text}")
+    lines.append("</source_passages>")
+    return "\n".join(lines)
+
+
+def _without_short(passages: list[Passage]) -> list[Passage]:
+    normal = [p for p in passages if not p.is_short]
+    return passages if len(normal) < MIN_NORMAL_PASSAGES else normal
+
+
+def _group_by_unit(
+    passages: list[Passage], units: list[SourceTocEntry]
+) -> list[list[tuple[Passage, str | None]]]:
+    """rag.md 7.2: one group for each level 1 entry, by its page range (rag.md 4, step 5).
+
+    Passages before the first unit (for example the cover and the contents) are a group of
+    their own. A source with no level 1 entry is one group.
+    """
+    if not units:
+        return [[(p, None) for p in passages]] if passages else []
+    groups: list[list[tuple[Passage, str | None]]] = [[] for _ in range(len(units) + 1)]
+    for passage in passages:
+        index = 0
+        for number, unit in enumerate(units, start=1):
+            if passage.page is not None and passage.page >= unit.page:
+                index = number
+        title = units[index - 1].title if index else None
+        groups[index].append((passage, title))
+    return [group for group in groups if group]
+
+
+def _fit(groups, budget: int):
+    """Section 2, step 4: all passages if they fit. Otherwise each group gets a share of the
+    budget by its size, and takes whole passages at evenly spaced places."""
+    total = sum(tokens for group in groups for _, tokens, _ in group)
+    if total <= budget:
+        return groups
+    chosen = [_spread(group, budget * sum(t for _, t, _ in group) / total) for group in groups]
+    # Each group keeps at least one passage. With many small groups that can be over the
+    # budget, so take the last passage of the largest groups away until it fits.
+    while sum(t for group in chosen for _, t, _ in group) > budget:
+        largest = max(chosen, key=len)
+        if len(largest) <= 1:
+            chosen[chosen.index(largest)] = []
+        else:
+            largest.pop()
+    return chosen
+
+
+def _spread(group, share: float):
+    """At most `share` tokens of whole passages, evenly spaced over the group, in order."""
+    count = len(group)
+    for k in range(count, 0, -1):
+        picked = [group[int((i + 0.5) * count / k)] for i in range(k)]
+        if sum(t for _, t, _ in picked) <= share or k == 1:
+            return picked
+    return []

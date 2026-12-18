@@ -406,13 +406,18 @@ class QuestionCitation(Base):
 
 class Summary(Base):
     __tablename__ = "summaries"
-    __table_args__ = (Index(None, "student_id", "course_id"),)
+    __table_args__ = (
+        Index(None, "student_id", "course_id"),
+        CheckConstraint("source_count >= 1", name="source_count_positive"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     student_id: Mapped[uuid.UUID] = user_fk()
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
     pdf_storage_key: Mapped[str | None] = mapped_column(String(512))
+    # The links of a deleted source are gone, so the retry compares with this (migration 0008).
+    source_count: Mapped[int] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = created_at()
 
 
@@ -431,6 +436,7 @@ class Quiz(Base):
     __tablename__ = "quizzes"
     __table_args__ = (
         CheckConstraint("score IS NULL OR (score >= 0 AND score <= 100)", name="score_range"),
+        CheckConstraint("source_count >= 1", name="source_count_positive"),
         Index(None, "student_id", "course_id"),
     )
 
@@ -440,6 +446,7 @@ class Quiz(Base):
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    source_count: Mapped[int] = mapped_column(SmallInteger)  # See Summary.source_count.
     created_at: Mapped[datetime] = created_at()
 
 
