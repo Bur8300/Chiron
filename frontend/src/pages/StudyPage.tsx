@@ -1,3 +1,4 @@
+import { AssignmentsPage } from "./AssignmentsPage";
 import { Link } from "react-router";
 import { pageRoutes, type PageRoute } from "../app/routes";
 import { EmptyState } from "../components/EmptyState";
@@ -5,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
 
 export function StudyPage({ route }: { route: PageRoute }) {
+  if (route.page === "accounts") return <AssignmentsPage />;
   const copy = tr.pages[route.page];
   const shortcuts = pageRoutes
     .filter((item) => item.role === route.role && item.page !== route.page)
