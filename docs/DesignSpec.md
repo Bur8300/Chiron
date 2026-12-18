@@ -341,15 +341,186 @@ The three assignment tables are independent. So a teacher can move to another ad
 
 #### 3.1.4 CMP-04 — Source Service
 
-> **To write** — Metin. Class diagram and text.
-> Classes: Upload, parsers for the three formats, passage splitter, embedder; `Source`, `Passage`, `SourceTocEntry`.
-> Source: `design/rag.md`, code of WBS-4.3.
+```mermaid
+classDiagram
+    class SourcesApi {
+        <<module>>
+        +upload_source(course: Course, user: User, request: Request) Source
+        +list_sources(course: Course, user: User) Source[]
+        +get_source(source: Source) Source
+        +delete_source(source_id: UUID, user: User) None
+        +download_source_file(source: Source) bytes
+    }
+    class SourceJob {
+        <<module>>
+        +process_source(job: Job, deadline: datetime) None
+    }
+    class PdfParser {
+        <<module>>
+        +parse_pdf(data: bytes, deadline: datetime) ParsedPdf
+    }
+    class PassageSplitter {
+        <<module>>
+        +make_passages(pages: Page[]) PassageDraft[]
+    }
+    class TocFinder {
+        <<module>>
+        +find_toc(parsed: ParsedPdf) TocEntry[]
+    }
+    class Embedder {
+        <<module>>
+        +embed_texts(texts: str[], deadline: datetime?) Vector[]
+    }
+    class Cleanup {
+        <<module>>
+        +cleanup_once(storage: Storage) int
+        +cleanup_forever(storage: Storage) None
+    }
+    class Storage {
+        <<interface>>
+        +write(key: str, data: bytes) None
+        +read(key: str) bytes
+        +delete(key: str) None
+    }
+    class LocalStorage
+    class GcsStorage
+    class Source {
+        +id: UUID
+        +student_id: UUID
+        +course_id: UUID
+        +file_name: str
+        +size_bytes: int
+        +storage_key: str
+        +status: str
+        +failure_code: str?
+        +job_id: UUID?
+    }
+    class Passage {
+        +id: UUID
+        +position: int
+        +text: str
+        +page: int?
+        +is_short: bool
+        +embedding: Vector?
+    }
+    class SourceTocEntry {
+        +position: int
+        +level: int
+        +title: str
+        +page: int
+    }
+    class StorageDeletion {
+        +storage_key: str
+        +created_at: datetime
+    }
+    SourcesApi ..> Storage
+    SourcesApi ..> Source
+    SourcesApi ..> StorageDeletion
+    SourceJob ..> Storage
+    SourceJob ..> PdfParser
+    SourceJob ..> PassageSplitter
+    SourceJob ..> TocFinder
+    SourceJob ..> Embedder
+    SourceJob ..> Source
+    Cleanup ..> Storage
+    Cleanup ..> StorageDeletion
+    Storage <|.. LocalStorage
+    Storage <|.. GcsStorage
+    Source "1" *-- "0..*" Passage
+    Source "1" *-- "0..*" SourceTocEntry
+```
+
+`SourcesApi` checks and stores a file. `SourceJob` runs in the worker. It calls the parser, the splitter, the table of contents finder and the embedder, and saves their results in one transaction. So a source is `ready` with all its passages, or it has none.
+
+A passage is a paragraph of at most 512 tokens with its page. `TocFinder` reads the table of contents of a PDF with more than 50 pages. `Embedder` sends the texts to EVREN directly, not through the gateway (CMP-09), because it is not a language model request. CMP-05 uses the same embedder for questions.
+
+`Storage` is an interface. `GcsStorage` uses Cloud Storage. `LocalStorage` uses a folder for development and tests. `Cleanup` is a loop in the worker. Every 5 minutes it deletes the files in `StorageDeletion` that are older than 45 minutes. Status: Built (PR #138). Notes: `design/sources.md`, `design/rag.md`.
+
+> **To confirm** — team. Version 1.0 accepts only PDF. DOCX and PPTX (FR-14, "Should") are not built. Delete this block after the team agrees.
 
 #### 3.1.5 CMP-05 — Question Service
 
-> **To write** — Metin. Class diagram and text.
-> Classes: Retriever, reranker, citation check, answer stream; `Question`, `QuestionCitation`.
-> Source: `design/rag.md` sections 7 and 8.
+```mermaid
+classDiagram
+    class QuestionsApi {
+        <<module>>
+        +ask_question(request: QuestionRequest, course: Course, user: User) EventStream
+        +list_questions(course: Course, user: User, limit: int, cursor: str?) QuestionPage
+    }
+    class PassagesApi {
+        <<module>>
+        +get_passage(passage_id: UUID, user: User) Passage
+    }
+    class Retriever {
+        -embed: Embed
+        -rerank: Rerank
+        -settings: RetrievalSettings?
+        +find(student_id: UUID, source_ids: UUID[], question: str) RetrievedPassage[]
+        -nearest(student_id: UUID, source_ids: UUID[], vector: Vector, k: int) RetrievedPassage[]
+    }
+    class RetrievalSettings {
+        +top_k: int
+        +rerank_threshold: float
+    }
+    class Reranker {
+        <<module>>
+        +rerank(query: str, documents: str[], deadline: datetime) float[]
+    }
+    class Answer {
+        <<module>>
+        +build_messages(question: str, passages: RetrievedPassage[]) dict[]
+        +citations(cited: int[], passages: RetrievedPassage[]) Citation[]
+    }
+    class MarkerFilter {
+        +has_answer: bool
+        +cited: int[]
+        +feed(part: str) str
+        +finish() str
+    }
+    class RetrievedPassage {
+        +passage_id: UUID
+        +source_id: UUID
+        +source_file_name: str
+        +text: str
+        +page: int?
+    }
+    class Question {
+        +id: UUID
+        +student_id: UUID
+        +course_id: UUID
+        +question: str
+        +answer: str
+        +has_answer: bool
+        +created_at: datetime
+    }
+    class QuestionSource {
+        +source_id: UUID
+    }
+    class QuestionCitation {
+        +marker: int
+        +passage_id: UUID
+    }
+    QuestionsApi ..> Retriever
+    QuestionsApi ..> Answer
+    QuestionsApi ..> MarkerFilter
+    QuestionsApi ..> Question
+    Retriever --> RetrievalSettings
+    Retriever ..> Reranker
+    Retriever ..> RetrievedPassage
+    Answer ..> RetrievedPassage
+    Question "1" *-- "0..*" QuestionSource
+    Question "1" *-- "0..*" QuestionCitation
+```
+
+`Retriever` finds the passages for a question. It puts the instruction of the embedding model before the question, because the Qwen3 models expect it. Then it embeds this text with the embedder of CMP-04 and reads the nearest `top_k` passages with pgvector. The vector index collects 100 candidates for each search. With the default of 40, it lost passages in our tests. The query uses only the selected `ready` sources of the student. `Reranker` then gives each passage a score. Only passages at or above `rerank_threshold` fit the question. The tests replace the embedder and the reranker.
+
+`build_messages` writes the prompt with numbered passages and escapes their text (NFR-07). `MarkerFilter` checks the citations during the stream. It holds back the text until the first valid marker and removes unknown markers. So the student never sees an answer without a citation (FR-19).
+
+The LLM request goes through the gateway (CMP-09). The embedder and the reranker call EVREN directly. They do not count for the token limit of the student. Status: Designed, the code is in a draft PR (PR #126). Note: `design/rag.md` sections 7 to 9.
+
+`top_k` is 8 and `rerank_threshold` is 0.1.
+
+> **To confirm** — Berkay. The AI evaluation (WBS-10.2) checks the value 0.1 with all files (`design/rag.md` section 12). Delete this block after the check.
 
 #### 3.1.6 CMP-06 — Summary and Quiz Service
 
@@ -796,15 +967,95 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Metin. Key in `storage_deletions`, upload, job, parsing, embedding, status. Branches: wrong format, too large, no readable text. Sources: `design/rag.md` sections 3 to 6, `design/assignments.md` section 3.1 (PR #124).
+Upload:
+
+```mermaid
+sequenceDiagram
+    actor U as Student
+    participant C as Client (CMP-11)
+    participant A as SourcesApi
+    participant D as PostgreSQL
+    participant F as Storage
+    participant Q as Queue (CMP-10)
+    U->>C: Select a file
+    C->>A: POST /courses/{id}/sources
+    A->>D: get_own_course (CMP-01)
+    alt Not a course of the student
+        A-->>C: 404 not_found
+    else File is larger than 32,000,000 bytes
+        A-->>C: 413 file_too_large
+    else File is not a PDF
+        A-->>C: 415 unsupported_format
+    else Course has 20 sources
+        A-->>C: 409 source_limit_reached
+    else File is accepted
+        A->>D: Save the new key in storage_deletions
+        A->>F: write(key, data)
+        alt Storage does not answer
+            A-->>C: 503 storage_unavailable
+        else File is stored
+            A->>D: Add the source and the job, remove the key from storage_deletions
+            A->>Q: enqueue(job_id)
+            A-->>C: 202 with status processing
+        end
+    end
+    C-->>U: Processing, or the reason of the error
+```
+
+Processing:
+
+```mermaid
+sequenceDiagram
+    actor U as Student
+    participant C as Client (CMP-11)
+    participant A as SourcesApi
+    participant W as Worker (CMP-10)
+    participant J as SourceJob
+    participant F as Storage
+    participant E as EVREN
+    participant D as PostgreSQL
+    W->>J: process_source(job, deadline)
+    J->>D: Read the source of the job
+    J->>F: read(key)
+    J->>J: parse_pdf, make_passages, find_toc
+    alt File is broken, encrypted or has no readable text
+        J-->>W: JobError with the code
+        W->>D: Set the job and the source to failed
+    else Text was found
+        J->>E: embed_texts, 32 passages in one request
+        alt EVREN does not answer
+            J-->>W: JobError ai_unavailable
+            W->>D: Set the job and the source to failed
+        else Vectors are complete
+            J->>D: Save passages and table of contents, set the source to ready
+            J-->>W: Done
+            W->>D: Set the job to done
+        end
+    end
+    loop Until the source is ready or failed
+        C->>A: GET /sources/{id}
+        A-->>C: Status, failure code and message
+    end
+    C-->>U: Ready, or failed with the reason
+```
 
 **Main success flow:**
 
-> **To write** — Metin.
+1. The student selects a file. The API checks the course before it reads the file. Then it checks the size, the format and the number of sources.
+2. The API saves the file key in `storage_deletions` and then writes the file. If a later step fails, `Cleanup` finds the key and deletes the file.
+3. One transaction adds the source and its job, and removes the key from `storage_deletions`. The API adds the job to the queue and answers `202`.
+4. The worker parses the PDF, makes the passages, finds the table of contents and gets the vectors from EVREN.
+5. One transaction saves the passages and sets the source to `ready`. The client asks for the status and shows it. The student can now select the source.
 
 **Alternative / exception flows:**
 
-> **To write** — Metin.
+- **A1, delete a source:** one transaction deletes the source and saves its file key. The database deletes the passages and their citations. Old answers stay in the history. If the job still runs, it saves nothing.
+- **E1, invalid file:** `413`, `415` or `409` with a Turkish message. The message for a wrong format lists the accepted format. Nothing is stored.
+- **E2, no readable text:** the source is `failed` with `no_readable_text`. A broken file gives `unreadable_file`, and a file with a password gives `encrypted_file`. The student deletes the source and uploads another file.
+- **Storage not available:** `503 storage_unavailable` at the upload. In the job, the source is `failed` with the same code.
+- **EVREN not available:** each failed request gets up to 2 more attempts. Then the source is `failed` with `ai_unavailable`.
+- **Time limit:** a job that is longer than 2 minutes fails with `timeout` (FR-01).
+- **Queue not available:** the job stays `waiting` in PostgreSQL. The worker finds it again later.
 
 #### 3.2.6 UC-05 — Ask a question about my sources (critical)
 
@@ -821,15 +1072,87 @@ sequenceDiagram
 
 **Sequence diagram:**
 
-> **To write** — Metin. Retrieval, reranker, stream, citations, save. Branches: no passage fits, no valid citation, limit reached. Source: `design/rag.md` sections 7 and 8.
+```mermaid
+sequenceDiagram
+    actor U as Student
+    participant C as Client (CMP-11)
+    participant A as QuestionsApi
+    participant R as Retriever
+    participant E as EVREN
+    participant D as PostgreSQL
+    participant G as Gateway (CMP-09)
+    participant M as MarkerFilter
+    U->>C: Select sources and ask
+    C->>A: POST /courses/{id}/questions
+    A->>D: Check the course and the sources
+    alt Source is unknown
+        A-->>C: 404 source_not_found
+    else Source is not ready
+        A-->>C: 409 source_not_ready
+    else Sources are ready
+        A->>D: Commit, the connection goes back to the pool
+        A->>G: check_limits(student_id)
+        alt Token limit is reached
+            A-->>C: 429 token_limit_reached with resets_at
+        else Request is accepted
+            A-->>C: Start of the event stream
+            A->>R: find(student_id, source_ids, question)
+            R->>E: Embed the question
+            R->>D: Read the nearest top_k passages
+            R->>E: rerank(question, passages)
+            R-->>A: Passages that fit, best first
+            alt No passage fits
+                A->>D: Save the question without an answer
+                A-->>C: answer.done, has_answer false
+            else Passages fit
+                A->>G: stream(prompt with numbered passages)
+                loop Each part of the answer
+                    G-->>A: Text part
+                    A->>M: feed(part)
+                    M-->>A: Checked text, empty before the first valid marker
+                    A-->>C: answer.delta
+                end
+                alt Valid citation found
+                    A-->>C: answer.citations
+                    A->>D: Save the question, answer and citations
+                    A-->>C: answer.done, has_answer true
+                else No valid citation or CEVAP_YOK
+                    A->>D: Save the question without an answer
+                    A-->>C: answer.done, has_answer false
+                end
+            end
+            opt EVREN or the gateway fails
+                A-->>C: error event, nothing is saved
+            end
+        end
+    end
+    C-->>U: Answer with citations, or a message
+    U->>C: Click a citation
+    C->>A: GET /passages/{id} (PassagesApi)
+    A-->>C: Text and page of the passage
+```
 
 **Main success flow:**
 
-> **To write** — Metin.
+1. The student selects sources and asks. The API checks that the sources belong to the student and the course and are `ready`. Then it releases its database connection and checks the token limits. The stream starts after these checks. The request holds no connection while the model writes (NFR-08).
+2. `Retriever` embeds the question, reads the nearest passages of these sources and keeps the passages that the reranker scores high enough.
+3. The API numbers the passages and sends the prompt to the gateway (UC-11). The model writes the marker `[n]` after each statement from passage n.
+4. `MarkerFilter` checks each part. After the first valid marker, the client gets the text in `answer.delta` events.
+5. The client gets the citations. The API saves the question, the answer and the citations, and sends `answer.done`.
+6. The student clicks a citation. The client shows the passage and its page.
+
+The answer must start in 10 seconds (NFR-09). The embedding, the reranker and the first checked text share this time.
+
+> **To confirm** — team. Our measurements do not meet the 10 seconds. Issue #158 proposes 20 seconds for at least 90% of the answers. Change the number here after the decision, and delete this block.
 
 **Alternative / exception flows:**
 
-> **To write** — Metin.
+- **A1, no answer in the sources:** if no passage fits, the API sends no LLM request. The client gets only `answer.done` with `has_answer: false` and shows a Turkish message. The question is in the history.
+- **No valid citation:** the model writes `CEVAP_YOK` or text without a valid marker. The result is the same as in A1. The student never sees the held text.
+- **E1, AI limit reached:** `429 token_limit_reached` with the reset date. If another request uses the last tokens during the search, the same error comes as an `error` event.
+- **E2, no provider answers:** the gateway tries the second model (UC-11). If it also fails, the client gets an `error` event with `ai_unavailable`. Nothing is saved, and the student can ask again.
+- **Source not ready or unknown:** `409 source_not_ready` or `404 source_not_found`. The sources of another student also give `404`.
+- **Instructions in a source:** the prompt treats the passages as data. An answer without a valid citation does not reach the student (NFR-07).
 
 #### 3.2.7 UC-06 — Get a summary PDF
 
