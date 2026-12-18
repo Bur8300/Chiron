@@ -24,6 +24,7 @@
 | 1.0 | 2026-11-29 | Hasan Yalçın Arıkanoğlu, Abdullah Faruk Özbek | 2, 3 | Updated | Shortened to the 7,500-word limit; acceptance scenarios and rationale table removed; IDs unchanged. |
 | 1.0 | 2026-11-29 | Hasan Yalçın Arıkanoğlu, Abdullah Faruk Özbek | 2.1, 3.4 | Updated | Consistency fixes: FR-16 and UC-06 status names aligned with FR-01 and FR-16; FR-34 token usage per student total (keeps FR-07); FR-09 student and teacher accounts only; UC-05 saves before citation click. |
 | 1.0 | 2026-11-29 | Hasan Yalçın Arıkanoğlu, Abdullah Faruk Özbek | 4, 5 | Added | User Interface Model (nine screens) and Flow Diagrams (ER, data exchanges, DFD levels 0-2). |
+| Working copy | 2026-12-16 | Abdullah Faruk Özbek | FR-13, FR-15, UI-03, source upload | Proposed update | Apply the [6 December team decision](design/rag.md#11-changes-needed-in-other-documents) of 32,000,000 bytes per file. Keep the limit of 20 sources per course. |
 
 ---
 
@@ -53,9 +54,9 @@ This document extends our Requirements Specification with screens (Section 4) an
 | FR-10 | T-03 | D-01 | The system shall show a student the courses, units and topics of their classes from the portal. | Must | Matches the mock portal |
 | FR-11 | T-03 | D-01 | The system shall read each student's per-topic grades from the portal at login and before each weekly planning run. | Must | A changed mock grade is used |
 | FR-12 | T-03 | D-01 | The system shall import accounts and assignments at setup; later imports by an administrator shall add only new accounts with their assignments and keep existing assignments. | Must | A later import keeps earlier changes |
-| FR-13 | T-04 | D-01, D-03 | The system shall let a student upload PDFs of up to 20 MB to a course, at most 20 per course. | Must | 19 MB accepted; 21st source refused |
+| FR-13 | T-04 | D-01, D-03 | The system shall let a student upload PDFs of up to 32 MB (32,000,000 bytes) to a course, at most 20 per course. | Must | Accept 32,000,000 bytes. Refuse the 21st source. |
 | FR-14 | T-04 | D-01, D-03 | The system should also accept DOCX and PPTX files with the same limits. | Should | Citations show the heading or slide |
-| FR-15 | T-04 | D-01, D-03 | The system shall reject a file with a wrong format, over 20 MB, without readable text or over the limit, giving the reason and the accepted formats. | Must | Each case has its own message (WBS-4.2) |
+| FR-15 | T-04 | D-01, D-03 | The system shall reject a file with a wrong format, over 32 MB, without readable text or over the limit, giving the reason and the accepted formats. | Must | Reject 32,000,001 bytes. Show a separate message for each error (WBS-4.2). |
 | FR-16 | T-04 | D-01, D-02 | The system shall process an uploaded source in the background and show its status (processing, ready, failed). | Must | Only ready sources can be selected |
 | FR-17 | T-04 | D-01, D-03 | The system shall let students see and delete their own sources; deleted sources are no longer used. | Must | Its content is no longer answered |
 | FR-18 | T-04 | D-02, D-03 | The system shall answer in Turkish only from the selected sources, citing the passage (PDF page, PPTX slide, DOCX heading) behind each part. | Must | 80% correct citations (WBS-10.2) |
@@ -1031,7 +1032,7 @@ The model follows the WBS-1.2 database design. Keys are a UUID `id` or composite
 | Interface or data exchange | Format or mechanism | Reason for choice | Validation or compatibility constraints |
 |---|---|---|---|
 | Apps and backend API | REST, JSON, OpenAPI 3.1; JWT (15 minutes) plus rotated refresh token | One contract for web and mobile (NFR-26); no server session | `application/problem+json` errors; token hashes only; secure storage on phones |
-| Source upload | `multipart/form-data`, answer `202` | Files of up to 20 MB | Format, size, count; text checked in processing |
+| Source upload | `multipart/form-data`, answer `202` | Files of up to 32 MB | Format, size, count; text checked in processing |
 | Cited answer | Server-sent events (`text/event-stream`) | The answer starts early (NFR-09) | Limit checked first; read with `fetch`, as `EventSource` is GET-only |
 | Background jobs and summary PDF | Redis queue; the client polls `GET /jobs/{id}`; PDF as `application/pdf` | Long tasks do not block calls (FR-01) | Failed after 2 minutes, with retry; LaTeX errors fail the job |
 | Portal adapter | Python interface; the mock reads JSON files | A real portal can replace the mock | Matched by portal ID; last grades kept when the portal is down |

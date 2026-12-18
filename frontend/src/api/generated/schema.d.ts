@@ -1056,6 +1056,12 @@ export interface components {
              */
             status: "ready" | "no_weak_topics" | "no_grades";
             items: components["schemas"]["StudyPlanItem"][];
+            /**
+             * Format: date-time
+             * @description When Chiron read the grades of this plan from the portal (UC-12 A1). A later grade read does not change it.
+             *     `null`: Chiron has not read the grades of the student yet.
+             */
+            grades_read_at: string | null;
             /** Format: date-time */
             created_at: string;
         };
