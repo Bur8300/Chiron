@@ -118,9 +118,9 @@ Owner: Metin.
 2. A paragraph longer than the maximum size is split at a sentence end.
 3. A passage never contains text from two pages. In a DOCX, a passage never contains text under two headings. In a PPTX, a passage never contains text from two slides.
 4. A passage that is shorter than the minimum size gets `is_short = true`. Footnotes, notes and reference lists are usually short.
-5. The worker embeds every passage, also the short ones.
+5. The worker embeds every passage that has a letter, also the short ones. A passage without a letter (for example "2." or "45") is not stored. **Change of 14.12.2026** (Metin, [sources design](sources.md), section 3): the first version embedded every passage.
 
-The maximum and minimum sizes are measured in tokens, not characters. The tokens are counted with the tokenizer of the embedding model (`qwen3-embedding-8b`, section 6). The token numbers of section 10 come from the bge-m3 tokenizer, so WBS-4.3 measures them again. Section 12 keeps the values open.
+The maximum and minimum sizes are measured in tokens. **Change of 14.12.2026** (Metin, [sources design](sources.md), section 3): the tokens are the number of characters divided by 2.7, not the count of a tokenizer. The measured value for `qwen3-embedding-8b` is 2.79 characters per token (section 10). The values are 512 tokens at most and 20 tokens for `is_short`.
 
 ## 6. Embedding
 
@@ -282,7 +282,7 @@ Files:
 | Unreadable page | pypdf fails on 1 page of Tarih 9 (a map with 128,665 drawings). The other 262 pages are read. |
 | Clean-up | Tarih 9 has 1,318 soft hyphens. TDE 9 has 1,053 words split at a line end. |
 | File size | Tarih 9 is 59.6 MB, mostly images. Two other MEB books are 21.6 MB and 29.1 MB. All three are above the old 20 MB limit. The two smaller books are under the new 32 MB limit. A student splits Tarih 9. |
-| Tokens | Turkish: about 4.4 characters per token (bge-m3 tokenizer). An average TDE 9 page is about 375 tokens. A paragraph is shorter. |
+| Tokens | Turkish: about 4.4 characters per token (bge-m3 tokenizer). An average TDE 9 page is about 375 tokens. A paragraph is shorter. With `qwen3-embedding-8b` on EVREN: 2.79 characters per token (Metin, 14.12.2026, [sources design](sources.md), section 9). |
 | bge-m3 on a CPU | TDE 9 (499 passages): 552 s on 16 threads. About 18 minutes on 4 threads, estimated from a sample. |
 | bge-m3 on a GPU | TDE 9: 31 s on an RTX 3060. |
 | Retrieval | 10 test questions: the right page was in the top 5 for 8 questions. A Turkish question about an English passage works, but it ranks lower. |
@@ -329,17 +329,17 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 | Question | Proposal | Who decides |
 |---|---|---|
 | The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. | Berkay |
-| The 2-minute limit of `source_processing` (contract `JobStatus`) | Measure the EVREN embedding time for a large book in WBS-4.3. If it is too slow, the team decides. | Metin, then the team |
-| `failure_code` values for a broken and an encrypted file | For example `unreadable_file` and `encrypted_file`. | Metin |
+| The 2-minute limit of `source_processing` (contract `JobStatus`) | **Closed, 14.12.2026.** The slowest file under 32 MB took 24.4 s with the embeddings ([sources design](sources.md), section 9). The limit stays. | Metin |
+| `failure_code` values for a broken and an encrypted file | **Closed, 14.12.2026.** `unreadable_file`, `encrypted_file`, `no_readable_text`, `ai_unavailable`, `storage_unavailable` ([sources design](sources.md), section 3). | Metin |
 | The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
-| Maximum and minimum passage size | Measure on the MEB books in WBS-4.3. | Metin |
-| Paragraph rule for pypdf lines | Section 5, step 1. Test on TDE 9 and Tarih 9. | Metin |
+| Maximum and minimum passage size | **Closed, 14.12.2026.** 512 tokens at most, `is_short` under 20 tokens ([sources design](sources.md), section 3). | Metin |
+| Paragraph rule for pypdf lines | **Closed, 14.12.2026.** An empty line, or a line that ends a sentence and is shorter than 0.8 × the median line of the page ([sources design](sources.md), section 3). | Metin |
 | k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). | Berkay, Metin |
 | How the API finds a question about a specific part (section 7.2) | Keyword list first ("özet", "özetle", "ünite"). | Berkay, Metin |
 | DOCX headings in Turkish Word files (section 3.2) | Test the heading style and the outline level on DOCX files made with Turkish Word. | Metin |
 | Text before the first heading of a DOCX (section 3.2) | The document title, then the file name. | Metin |
 | PPTX speaker notes and short slides (section 3.3) | Do not read the notes at first. Check if most slides get `is_short`. If they do, a summary of the presentation has almost no passages. | Metin |
-| `failure_code` values for a broken DOCX or PPTX | The same codes as a broken PDF. | Metin |
+| `failure_code` values for a broken DOCX or PPTX | Not needed now: Chiron reads only PDF (decision of Metin, 14.12.2026). | Metin |
 | The summary job of a large source (section 7.2) | The summary job summarizes the whole selected sources. The 2-minute limit of `summary` jobs (contract `JobStatus`) and the monthly token limit of the student also apply. A book of 317 pages probably does not fit in either. | WBS-5.1 |
-| Minimum characters for `no_readable_text` | Measure on scanned and real files. | Metin |
+| Minimum characters for `no_readable_text` | **Closed, 14.12.2026.** The source fails if every page has fewer than 50 characters ([sources design](sources.md), section 3). | Metin |
 | EVREN cost against NFR-19 ($20 per month) | The free period of EVREN ended on 01.12.2026. Decided: each member uses their own key in development, and Chiron uses the key of Burak in production (section 6). Open: check the LLM, embedding and reranker cost against $20 per month. If necessary, the team changes to another provider. | Berkay (WBS-9.1) |

@@ -67,9 +67,43 @@ uv sync --locked
 uv run fastapi dev app/main.py
 ```
 
-Open `http://localhost:8000/health`. The skeleton returns `{"status":"ok"}`.
-The backend currently has only a health endpoint. Login, portal data and AI services are not implemented on the main revision inspected on 12 November 2026 (`e7f2398`).
-There is no Docker Compose startup path yet.
+Set the variables below first. Without `JWT_SECRET`, the API does not start.
+Open `http://localhost:8000/health`. The API returns `{"status":"ok"}`.
+Login and the background jobs need PostgreSQL and Redis. Start them from the repository root:
+
+```sh
+docker compose -f infra/docker-compose.yml up -d --wait
+```
+
+Then set these variables, apply the migrations and start the worker in another terminal:
+
+```sh
+cd backend
+export DATABASE_URL=postgresql+asyncpg://chiron:chiron@localhost:5432/chiron
+export REDIS_URL=redis://localhost:6379/0
+export JWT_SECRET="$(openssl rand -hex 32)"
+uv run alembic upgrade head
+uv run python -m app.worker
+```
+
+The API process also needs these variables. A new `JWT_SECRET` ends all access tokens, so keep the same value in a terminal. With the database and Redis variables set, `uv run pytest` also runs the database and job queue tests.
+Without them, these tests are skipped and the coverage check (80%) fails locally. CI always runs them.
+`CORS_ORIGINS` and `TRUSTED_PROXY_COUNT` are optional for the API ([sessions note](docs/design/sessions.md), section 4).
+`WORKER_CONCURRENCY` (default 5) sets the number of parallel jobs in one worker. `LOST_WORKER_MINUTES` (default 30) sets when the worker fails a `portal_import` or `weekly_planning` job of a stopped worker.
+
+Source processing (WBS-4.3, [sources design](docs/design/sources.md)) uses these variables:
+
+| Variable | Use | Default |
+|---|---|---|
+| `EVREN_API_KEY` | Your own EVREN key for the embeddings. Keep it in `.env` (git ignores it). Never commit it. | None. Without it, processing fails with `ai_unavailable`. |
+| `EVREN_BASE_URL` | EVREN API address | `https://evren-llmapi.ssyz.org.tr/v1` |
+| `EMBEDDING_BATCH_SIZE` | Passages in one embedding request | 32 |
+| `EMBEDDING_CONCURRENCY` | Embedding requests at the same time in one worker, for all jobs | 4 |
+| `GCS_BUCKET` | Cloud Storage bucket of the uploaded files. Set only in production. | Not set: the local folder is used. |
+| `STORAGE_DIR` | Local folder of the uploaded files | `storage` (in `backend/`, git ignores it) |
+| `CHIRON_BOOKS_DIR` | Folder of real PDF books for `tests/backend/test_real_books.py`. Local only. | Not set: the test is skipped. |
+
+The tests never use your EVREN key. To measure the real embedding time, run `uv run python ../tests/performance/measure_embedding.py <pdf>` from `backend/`. It uses EVREN tokens.
 
 ## Check a change
 

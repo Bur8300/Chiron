@@ -1,0 +1,80 @@
+"""Error responses in the contract format `Problem` (RFC 9457, application/problem+json)."""
+
+from http import HTTPStatus
+
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException
+
+# Codes and Turkish messages for the errors that FastAPI makes itself.
+HTTP_ERRORS = {
+    404: ("not_found", "Sayfa bulunamadı."),
+    405: ("method_not_allowed", "Bu işlem bu adreste yapılamaz."),
+}
+
+
+class ProblemError(Exception):
+    """Raise it in an endpoint. `detail` is a Turkish message that the client can show."""
+
+    def __init__(
+        self, status: int, code: str, detail: str, headers: dict[str, str] | None = None
+    ) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+        self.detail = detail
+        self.headers = headers
+
+
+def _problem(status: int, code: str, detail: str, headers=None, **extra) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        media_type="application/problem+json",
+        headers=headers,
+        content={
+            "type": "about:blank",
+            "title": HTTPStatus(status).phrase,
+            "status": status,
+            "code": code,
+            "detail": detail,
+            **extra,
+        },
+    )
+
+
+async def problem_response(request: Request, error: ProblemError) -> JSONResponse:
+    return _problem(error.status, error.code, error.detail, error.headers)
+
+
+def _is_page(request: Request) -> bool:
+    """A page address of the web application, like `/giris`: not under `/api`, not a file."""
+    path = request.url.path
+    is_api = path == "/api" or path.startswith("/api/")
+    has_extension = "." in path.rsplit("/", 1)[-1]
+    return request.method in ("GET", "HEAD") and not is_api and not has_extension
+
+
+async def http_problem(request: Request, error: HTTPException) -> JSONResponse | FileResponse:
+    """A path that does not exist (404) or a wrong method (405).
+
+    When the API serves the web application, a page address returns `index.html`, so the
+    React router shows the page (deployment design, section 3). Paths under `/api` stay Problems.
+    """
+    index = getattr(request.app.state, "web_index", None)
+    if error.status_code == 404 and index and _is_page(request):
+        # no-cache: after a deployment, an old index.html asks for JS files that do not exist.
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    code, detail = HTTP_ERRORS.get(error.status_code, ("http_error", str(error.detail)))
+    return _problem(error.status_code, code, detail, error.headers)
+
+
+async def validation_problem(request: Request, error: RequestValidationError) -> JSONResponse:
+    """A bad path parameter is a resource that does not exist (404). Others are 422."""
+    if any(e["loc"][0] == "path" for e in error.errors()):
+        return _problem(404, "not_found", "Kayıt bulunamadı.")
+    errors = [
+        {"field": ".".join(str(part) for part in e["loc"][1:]), "message": e["msg"]}
+        for e in error.errors()
+    ]
+    return _problem(422, "validation_error", "İstek geçerli değil.", errors=errors)

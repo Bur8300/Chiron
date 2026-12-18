@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "grades",
     "refresh_tokens",
     "jobs",
+    "storage_deletions",
     "sources",
     "passages",
     "source_toc_entries",
@@ -154,6 +155,20 @@ def test_downgrade_to_0001_removes_the_rag_changes(alembic_config, sql) -> None:
     assert rows == []
 
 
+def test_old_refresh_tokens_get_their_own_family(alembic_config, sql) -> None:
+    """Migration 0004 (WBS-2.3): each existing token becomes its own family."""
+    command.upgrade(alembic_config, "0003")
+    sql(
+        SEED,
+        "INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES "
+        f"('{STUDENT}', 'a', now()), ('{STUDENT}', 'b', now())",
+    )
+    upgrade(alembic_config)
+    families = [row["family_id"] for row in sql("SELECT family_id FROM refresh_tokens")]
+    assert None not in families
+    assert len(set(families)) == 2
+
+
 def test_models_match_migrations(alembic_config, database_url) -> None:
     upgrade(alembic_config)
 
@@ -203,6 +218,17 @@ def test_only_teachers_have_a_subject(alembic_config, sql) -> None:
         sql,
         "ck_users_subject_only_for_teacher",
         f"UPDATE users SET subject_id = '{SUBJECT}' WHERE id = '{STUDENT}'",
+    )
+
+
+def test_each_teacher_has_a_subject(alembic_config, sql) -> None:
+    """The assignments page and the dashboards need the subject (FR-07, FR-08)."""
+    upgrade(alembic_config)
+    assert_rejected(
+        sql,
+        "ck_users_teacher_has_subject",
+        "INSERT INTO users (portal_id, role, first_name, last_name) "
+        "VALUES ('OGT-2009', 'teacher', 'Ali', 'Can')",
     )
 
 
@@ -346,6 +372,21 @@ def test_study_hours_are_between_1_and_4(alembic_config, sql) -> None:
     )
 
 
+def test_a_plan_keeps_the_date_of_its_grades(alembic_config, sql) -> None:
+    """UC-12 A1: a later grade read of the student does not change the date in the plan."""
+    upgrade(alembic_config)
+    sql(
+        SEED,
+        f"UPDATE users SET grades_read_at = '2026-11-13T08:00Z' WHERE id = '{STUDENT}'",
+        "INSERT INTO study_plans (student_id, week_start, status, grades_read_at) "
+        f"SELECT id, '2026-11-16', 'no_weak_topics', grades_read_at FROM users "
+        f"WHERE id = '{STUDENT}'",
+        f"UPDATE users SET grades_read_at = '2026-11-17T08:00Z' WHERE id = '{STUDENT}'",
+    )
+    (plan,) = sql("SELECT grades_read_at FROM study_plans")
+    assert plan["grades_read_at"].isoformat() == "2026-11-13T08:00:00+00:00"
+
+
 def test_one_study_plan_for_each_student_and_week(alembic_config, sql) -> None:
     upgrade(alembic_config)
     assert_rejected(
@@ -366,8 +407,8 @@ def test_deleting_a_user_deletes_the_personal_data(alembic_config, sql) -> None:
         READY_SOURCE,
         f"INSERT INTO passages (source_id, position, text, page) VALUES ('{SOURCE}', 1, 'x', 1)",
         toc_entry(),
-        f"INSERT INTO refresh_tokens (user_id, token_hash, expires_at) "
-        f"VALUES ('{STUDENT}', 'h', now() + interval '1 day')",
+        f"INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at) "
+        f"VALUES ('{STUDENT}', gen_random_uuid(), 'h', now() + interval '1 day')",
         f"INSERT INTO token_usage (student_id, purpose, provider, model, prompt_tokens, "
         f"completion_tokens) VALUES ('{STUDENT}', 'question', 'p', 'm', 10, 5)",
         f"INSERT INTO student_teachers (student_id, course_id, teacher_id) "

@@ -4,10 +4,15 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
     "asyncpg>=0.32.0",
     "fastapi[standard]>=0.162.2",
+    "google-cloud-storage>=3.18.1",
     "litellm==1.112.2",
     "pgvector>=0.5.1",
+    "pyjwt>=2.15.1",
+    "pypdf[crypto]>=7.4.0",
+    "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.1.8",
     "tzdata>=2026.6",
 ]
@@ -37,6 +42,9 @@ select = ["E", "F", "I", "B", "UP"]
 # Measure only the application code, not the tests.
 source = ["app"]
 branch = true
+# SQLAlchemy runs async database calls in greenlets. Without this, coverage misses the code
+# after them.
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
 fail_under = 80
