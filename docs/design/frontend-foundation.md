@@ -1,5 +1,8 @@
 # Frontend foundation
 
+> Historical foundation note. The WBS-2.4 local draft replaces the public entry and preview flow.
+> See [login and account pages](login-account.md) for the current draft and its integration limits.
+
 | Field | Value |
 |---|---|
 | Activity | WBS-1.6, T-01, D-03 |
