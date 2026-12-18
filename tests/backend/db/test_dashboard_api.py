@@ -337,6 +337,21 @@ def test_token_usage_handles_max_date_and_rejects_non_iso_dates(db, client: Test
         (IRMAK, 0, 0),
     ]
 
+    # Minimum Python date (0001-01-01) must not overflow asyncpg UTC conversion.
+    # Elif gets rows 401 (1200) + 402 (2500) = 3700 across 2 requests; Derya and Irmak get 0.
+    min_resp = client.get(
+        "/api/v1/dashboard/token-usage?from=0001-01-01&to=2026-11-10",
+        headers=bearer(AYSE, "administrator"),
+    )
+    assert min_resp.status_code == 200
+    assert [
+        (r["student"]["id"], r["total_tokens"], r["request_count"]) for r in min_resp.json()
+    ] == [
+        (DERYA, 0, 0),
+        (ELIF, 3700, 2),
+        (IRMAK, 0, 0),
+    ]
+
     for bad_url in (
         "/api/v1/dashboard/token-usage?from=0&to=2026-11-10",
         "/api/v1/dashboard/token-usage?from=2026-11-10&to=2026-11-10T00:00:00",

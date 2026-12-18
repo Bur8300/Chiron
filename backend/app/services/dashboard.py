@@ -211,6 +211,11 @@ async def list_token_usage(
         for student, class_name in students
     }
 
+    start_bound = (
+        func.timezone("Europe/Istanbul", datetime.combine(from_date, time(0)))
+        if from_date == date.min
+        else start
+    )
     usage_rows = await session.execute(
         select(
             TokenUsage.student_id,
@@ -221,7 +226,7 @@ async def list_token_usage(
         )
         .where(
             TokenUsage.student_id.in_(by_student.keys()),
-            TokenUsage.created_at >= start,
+            TokenUsage.created_at >= start_bound,
             TokenUsage.created_at < end,
         )
         .group_by(TokenUsage.student_id)
