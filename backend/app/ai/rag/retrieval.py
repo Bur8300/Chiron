@@ -30,6 +30,17 @@ from app.db.session import session_factory
 # NFR-09: the answer starts in 10 seconds. The embedding and the reranker share this time.
 QUESTION_SECONDS = 10.0
 
+# The format that the Qwen3 embedding models expect for a question. The passages have no
+# instruction. On a real book, the search found the right page in the top 8 for 20 of 20
+# questions with it, and for 17 without it (rag.md section 6).
+QUERY_INSTRUCTION = (
+    "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+)
+
+# Candidates that the HNSW index collects. With the pgvector default of 40, the index lost
+# passages that an exact search finds (rag.md section 7.1).
+HNSW_EF_SEARCH = 100
+
 Embed = Callable[[list[str], datetime | None], Awaitable[list[list[float]]]]
 Rerank = Callable[[str, list[str], datetime], Awaitable[list[float]]]
 
@@ -78,7 +89,7 @@ class Retriever:
             raise AiUnavailable() from error
         deadline = datetime.now(UTC) + timedelta(seconds=QUESTION_SECONDS)
         try:
-            [vector] = await self._embed([question], deadline)
+            [vector] = await self._embed([QUERY_INSTRUCTION + question], deadline)
         except AiUnavailable:
             raise
         except Exception as error:
@@ -111,6 +122,7 @@ class Retriever:
             # pgvector 0.8, the index gives the nearest passages of all students, the filter
             # removes them, and fewer than k passages are left.
             await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+            await session.execute(text(f"SET LOCAL hnsw.ef_search = {HNSW_EF_SEARCH}"))
             rows = (await session.execute(query)).all()
         return [
             RetrievedPassage(

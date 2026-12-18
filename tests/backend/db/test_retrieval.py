@@ -17,11 +17,13 @@ import uuid
 from urllib.parse import urlsplit
 
 import pytest
+from sqlalchemy import event
 
 from app.ai.gateway import AiUnavailable
 from app.ai.rag.answer import RetrievedPassage
 from app.ai.rag.retrieval import RetrievalSettings, Retriever, SettingsMissing
 from app.db.models import EMBEDDING_DIMENSIONS
+from app.db.session import session_factory
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
 CLASS = "00000000-0000-0000-0000-000000000002"
@@ -118,12 +120,18 @@ def retriever(embedder, reranker, top_k: int = 3, threshold: float = 0.5) -> Ret
     return Retriever(embed=embedder, rerank=reranker, settings=settings)
 
 
-def test_question_is_embedded_once(db):
+def test_question_is_embedded_once_with_the_instruction_of_the_model(db):
+    """Without it, the search misses passages that answer the question (rag.md section 6)."""
     embedder = FakeEmbedder(unit(0))
 
     find(retriever(embedder, FakeReranker({})))
 
-    assert embedder.calls == [[QUESTION]]
+    assert embedder.calls == [
+        [
+            "Instruct: Given a web search query, retrieve relevant passages that answer the query\n"
+            f"Query:{QUESTION}"
+        ]
+    ]
 
 
 def test_top_k_passages_by_vector_distance_go_to_the_reranker(db):
@@ -213,6 +221,18 @@ def test_search_finds_the_passages_of_a_student_in_a_large_shared_index(db, app_
     found = find(retriever(FakeEmbedder(unit(0)), FakeReranker({"benim": 1.0}), top_k=1))
 
     assert [p.text for p in found] == ["benim"]
+
+
+def test_search_reads_100_candidates_from_the_index(db):
+    """With the default of 40, the index lost the right passage of a real book (rag.md 7.1)."""
+    statements: list[str] = []
+    engine = session_factory().kw["bind"].sync_engine
+    event.listen(engine, "before_cursor_execute", lambda *args: statements.append(args[2]))
+
+    find(retriever(FakeEmbedder(unit(0)), FakeReranker({})))
+
+    search = next(i for i, s in enumerate(statements) if "FROM passages" in s)
+    assert "SET LOCAL hnsw.ef_search = 100" in statements[:search]
 
 
 def test_passage_has_its_source_and_location(db):
