@@ -140,7 +140,7 @@ Changing the model later needs new embeddings for all passages. Changing the siz
 
 1. Embed the question.
 2. Search only the passages of the selected sources of the student that are `ready` (FR-16, FR-17).
-3. Take the top k passages. Section 12 keeps k open.
+3. Take the top k passages. k is 8 (`RAG_TOP_K`, section 12).
 4. Check if a passage fits the question. If no passage fits, the API sends `has_answer: false` and sends no AI request (FR-19, contract).
    - The experiments show that one similarity threshold cannot do this check (section 10). Off-topic questions and real questions get similar scores.
    - Proposal: the reranker `qwen3-reranker-8b` on EVREN scores each passage against the question. The check uses the reranker score. The threshold value comes from a test (section 12).
@@ -328,13 +328,13 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 
 | Question | Proposal | Who decides |
 |---|---|---|
-| The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. | Berkay |
+| The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. Value for now: 0.6 (`RAG_RERANK_THRESHOLD`, Metin, 18.12.2026). Open: check it with the scores of WBS-10.2. | Berkay |
 | The 2-minute limit of `source_processing` (contract `JobStatus`) | **Closed, 14.12.2026.** The slowest file under 32 MB took 24.4 s with the embeddings ([sources design](sources.md), section 9). The limit stays. | Metin |
 | `failure_code` values for a broken and an encrypted file | **Closed, 14.12.2026.** `unreadable_file`, `encrypted_file`, `no_readable_text`, `ai_unavailable`, `storage_unavailable` ([sources design](sources.md), section 3). | Metin |
 | The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
 | Maximum and minimum passage size | **Closed, 14.12.2026.** 512 tokens at most, `is_short` under 20 tokens ([sources design](sources.md), section 3). | Metin |
 | Paragraph rule for pypdf lines | **Closed, 14.12.2026.** An empty line, or a line that ends a sentence and is shorter than 0.8 × the median line of the page ([sources design](sources.md), section 3). | Metin |
-| k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). | Berkay, Metin |
+| k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). Value for now: 8 (`RAG_TOP_K`, Metin, 18.12.2026). The passages have at most 8 × 512 = 4,096 tokens. The question and the instructions come on top. | Berkay, Metin |
 | How the API finds a question about a specific part (section 7.2) | Keyword list first ("özet", "özetle", "ünite"). | Berkay, Metin |
 | DOCX headings in Turkish Word files (section 3.2) | Test the heading style and the outline level on DOCX files made with Turkish Word. | Metin |
 | Text before the first heading of a DOCX (section 3.2) | The document title, then the file name. | Metin |
