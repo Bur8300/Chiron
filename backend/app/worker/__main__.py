@@ -7,7 +7,9 @@ import asyncio
 import logging
 import signal
 
-from app.worker import queue, runner
+import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
+from app.services.storage import get_storage
+from app.worker import cleanup, queue, runner
 
 
 def stop_on_sigterm(stop: asyncio.Event) -> None:
@@ -26,7 +28,11 @@ async def main() -> None:
     except NotImplementedError:  # Windows has no signal handlers in asyncio (local runs only).
         pass
     async with queue.connect() as redis:
-        await runner.work(redis, stop)
+        cleaner = asyncio.create_task(cleanup.cleanup_forever(get_storage()))
+        try:
+            await runner.work(redis, stop)
+        finally:
+            cleaner.cancel()
 
 
 if __name__ == "__main__":
