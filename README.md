@@ -108,7 +108,7 @@ Question answering (WBS-4.4, [RAG design](docs/design/rag.md), section 12) also 
 | Variable | Use | Value |
 |---|---|---|
 | `RAG_TOP_K` | Passages that the search takes for one question | `8` |
-| `RAG_RERANK_THRESHOLD` | Lowest reranker score of a passage that fits the question | `0.6` |
+| `RAG_RERANK_THRESHOLD` | Lowest reranker score of a passage that fits the question | `0.1` |
 
 The code has no default for them. Without them, a question gets `ai_unavailable`.
 

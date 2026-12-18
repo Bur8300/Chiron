@@ -328,7 +328,7 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 
 | Question | Proposal | Who decides |
 |---|---|---|
-| The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. Value for now: 0.6 (`RAG_RERANK_THRESHOLD`, Metin, 18.12.2026). Open: check it with the scores of WBS-10.2. | Berkay |
+| The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. Value for now: 0.1 (`RAG_RERANK_THRESHOLD`, Metin, 18.12.2026). Measured on TDE 9 with k = 8: the best passage has a score of 0.1 or more for 15 of 20 questions, and of 0.6 or more for only 6. The highest score of the 10 off-topic questions is 0.049. Open: check the value with all files of WBS-10.2. | Berkay |
 | The 2-minute limit of `source_processing` (contract `JobStatus`) | **Closed, 14.12.2026.** The slowest file under 32 MB took 24.4 s with the embeddings ([sources design](sources.md), section 9). The limit stays. | Metin |
 | `failure_code` values for a broken and an encrypted file | **Closed, 14.12.2026.** `unreadable_file`, `encrypted_file`, `no_readable_text`, `ai_unavailable`, `storage_unavailable` ([sources design](sources.md), section 3). | Metin |
 | The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
