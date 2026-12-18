@@ -1,8 +1,5 @@
 # Software Engineering — Design Specification
 
-<!-- SKELETON. It follows the course template Design_Specification_Template.md.
-Delete each "To write" block when the section is ready. Delete this comment before the release. -->
-
 ## Cover Page
 
 | Field | Details |
@@ -126,9 +123,7 @@ The architecture is client-server with layers. The client has the pages. The API
 | All prompts go through one gateway | Each service calls the provider | Fallback, token records and limits are in one place. | FR-35 to FR-37, NFR-17 |
 | Capacitor for the mobile applications | Native applications | The mobile applications use the pages of the web application. | FR-38, NFR-16 |
 
-**Token limits.** Each student can use 3,000,000 tokens in a calendar month and 400,000 tokens in a day. With 30 students, the daily limit gives at most 12 million tokens. This is 48% of the daily quota of EVREN (25 million tokens). The rest is for embeddings, development and the weekly plans.
-
-> **To confirm** — team. Burak set both values in `design/gateway.md` section 5.3. Delete this block after the team agrees.
+**Token limits** (team decision, 19.12.2026). Each student can use 5,000,000 tokens in a calendar month and 700,000 tokens in a day. The day of a student starts at 03:00 Turkish time, when the EVREN quota resets. With 30 students, the daily limit gives at most 21 million tokens. This is 84% of the daily quota of EVREN (25 million tokens). The rest is for embeddings, development and the weekly plans. If the day of a student started at 00:00, one EVREN day could get the tokens of two student days (42 million). Note: `design/gateway.md` section 5.3.
 
 **Known limits:**
 
