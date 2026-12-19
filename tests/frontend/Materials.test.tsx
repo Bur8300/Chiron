@@ -164,3 +164,28 @@ test("a lost submission response reopens the saved attempt without another POST"
   expect(count).toBe(1);
   expect(screen.queryByText("Sınavı gönder")).toBeNull();
 });
+
+test("history keeps a heading when all summary sources have been deleted", async () => {
+  mount("ozetler", () => [{ ...item, source_ids: [] }]);
+  await screen.findByRole("heading", { level: 3, name: "Silinmiş kaynak" });
+});
+
+test("a saved result keeps its score and remaining citations after deletion", async () => {
+  const saved = {
+    ...quiz,
+    submitted: true,
+    score: 20,
+    result: {
+      ...result,
+      questions: result.questions.map((q, index) =>
+        index ? q : { ...q, citation: null },
+      ),
+    },
+  };
+  mount("sinavlar", (r) => (r.url.endsWith("/quizzes/i") ? saved : [saved]));
+  await userEvent.click(await screen.findByText("Sonucu gör"));
+  await screen.findByText(/Mol · 1\/5/);
+  screen.getByText("Silinmiş kaynak");
+  expect(screen.getAllByRole("button", { name: /Not.pdf.*4/ })).toHaveLength(4);
+  expect(screen.queryByText("Sınavı gönder")).toBeNull();
+});

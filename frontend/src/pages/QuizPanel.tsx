@@ -208,7 +208,11 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
                     <strong>
                       {copy.correct} · {label(graded.correct_option_id)}
                     </strong>
-                    <Citation citation={graded.citation} />
+                    {graded.citation ? (
+                      <Citation citation={graded.citation} />
+                    ) : (
+                      <p>{copy.missing}</p>
+                    )}
                   </div>
                 )}
               </div>
