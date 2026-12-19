@@ -801,6 +801,7 @@ paths:
       description: |
         Before the submission, the API does not send the correct options.
         After the submission, the API also sends the result (FR-24).
+        If the student deleted a cited source after the quiz was created (FR-17), that question's `citation` in `result` is `null`.
       operationId: getQuiz
       x-roles: [student]
       x-access: own
@@ -1844,7 +1845,10 @@ components:
               is_correct:
                 type: boolean
               citation:
-                $ref: "#/components/schemas/Citation"
+                description: "`null` if the student deleted the cited source after the quiz was created (FR-17)."
+                anyOf:
+                  - $ref: "#/components/schemas/Citation"
+                  - type: "null"
         topic_scores:
           type: array
           description: Score per topic (FR-24).

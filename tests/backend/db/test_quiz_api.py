@@ -9,8 +9,11 @@ deletion (FR-17).
 import asyncio
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
+import jsonschema
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 
@@ -284,3 +287,16 @@ def test_reopening_submitted_quiz_after_source_deletion_handles_null_passage(cli
     assert reopened_body["submitted"] is True
     assert reopened_body["score"] == first_result["score"]
     assert all(q["citation"] is None for q in reopened_body["result"]["questions"])
+
+    # Validate both the initial QuizResult and the reopened Quiz (with null citations)
+    # directly against the OpenAPI 3.1 contract schema.
+    contract = yaml.safe_load(
+        (Path(__file__).resolve().parents[3] / "contracts" / "openapi.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    schemas = contract["components"]["schemas"]
+    quiz_result_schema = {**schemas["QuizResult"], "components": {"schemas": schemas}}
+    quiz_schema = {**schemas["Quiz"], "components": {"schemas": schemas}}
+    jsonschema.Draft202012Validator(quiz_result_schema).validate(first_result)
+    jsonschema.Draft202012Validator(quiz_schema).validate(reopened_body)

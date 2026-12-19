@@ -491,6 +491,7 @@ export interface paths {
          * Get a quiz
          * @description Before the submission, the API does not send the correct options.
          *     After the submission, the API also sends the result (FR-24).
+         *     If the student deleted a cited source after the quiz was created (FR-17), that question's `citation` in `result` is `null`.
          */
         get: operations["getQuiz"];
         put?: never;
@@ -1035,7 +1036,8 @@ export interface components {
                 /** Format: uuid */
                 correct_option_id: string;
                 is_correct: boolean;
-                citation: components["schemas"]["Citation"];
+                /** @description `null` if the student deleted the cited source after the quiz was created (FR-17). */
+                citation: components["schemas"]["Citation"] | null;
             }[];
             /** @description Score per topic (FR-24). */
             topic_scores: {
