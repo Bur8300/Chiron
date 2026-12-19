@@ -151,7 +151,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | NFR-13 | Usability | All pages shall be usable on phone screens from 360 px wide. | All pages; FR-38 | Phone viewport tests (WBS-12.2) |
 | NFR-14 | Usability | The System Usability Scale (SUS) score shall be at least 70. | UT-01 | Usability sessions with at least 5 students and the SUS questionnaire (WBS-10.4) |
 | NFR-15 | Accessibility | Every page shall support keyboard navigation and have enough contrast, labels and alternative texts (WCAG 2.1 AA basics). | All pages | Lighthouse accessibility score of at least 90 on every page and a keyboard-only walkthrough of the main flows (WBS-10.4) |
-| NFR-16 | Portability | The mobile applications shall run on Android 10 or later and iOS 15 or later and offer the same functions as the web application with the same backend API and accounts. | FR-38, FR-39, FR-40, FR-41 | Smoke tests on an Android emulator in CI and on the iOS simulator (WBS-12.2); check on a real Android phone and iPhone (WBS-10.5) |
+| NFR-16 | Portability | The mobile applications shall run on Android 10 or later with an updated Android System WebView (Chrome 111 or later) and iOS 16.4 or later and offer the same functions as the web application with the same backend API and accounts. | FR-38, FR-39, FR-40, FR-41 | Smoke tests on an Android emulator in CI and on the iOS simulator (WBS-12.2); check on a real Android phone and iPhone (WBS-10.5) |
 | NFR-17 | Reliability | If an AI provider fails, the system shall retry and fall back to another provider. | FR-36 | Provider-failure tests (WBS-8.2) |
 | NFR-18 | Reliability | A generation job that fails or runs longer than 2 minutes shall be marked as failed, and the user shall see an error message. | FR-01, FR-25 | Job-failure tests (WBS-5.2) |
 | NFR-19 | Cost | Paid AI usage shall stay under $20 per month for the whole team, with token usage recorded per student and a monthly limit per student enforced. | FR-35, FR-37 | Budget limit tests (WBS-8.2); monthly usage on the dashboard |
@@ -168,7 +168,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 - NFR-25 (deployability) and NFR-26 (one REST API) are constraints on how the system is built and delivered, so they are listed here instead of as functional requirements.
 - "20 users at the same time" is the expected load of a class trying Chiron during a lesson or the demo, not of a whole school.
 - "Normal API calls" are all calls that do not wait for an AI answer or a background job, such as logging in, listing sources or opening the dashboard.
-- Supported environments: the current versions of common desktop and mobile browsers, Android 10 or later and iOS 15 or later.
+- Supported environments: the current versions of common desktop and mobile browsers, Android 10 or later with an updated Android System WebView (Chrome 111 or later) and iOS 16.4 or later.
 - The requirements must hold on the deployed GCP system with the mock portal data; a real EBA connection is out of scope.
 
 ---
@@ -1042,7 +1042,7 @@ Every student has a plan for the new week.
 | **Related functional requirement(s)** | FR-38, FR-39, FR-40, FR-41 |
 
 **Pre-condition(s):**  
-The Chiron application is installed on an Android 10+ or iOS 15+ phone.
+The Chiron application is installed on an Android 10+ (updated Android System WebView, Chrome 111+) or iOS 16.4+ phone.
 
 **Main success flow:**
 

@@ -51,7 +51,9 @@ COPY --from=web /src/frontend/dist /app/web
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH=/app \
     CHIRON_WEB_DIR=/app/web \
-    PORT=8080
+    PORT=8080 \
+    # The user chiron has no home. Fontconfig writes its cache here (review of Burak on #166).
+    XDG_CACHE_HOME=/tmp
 RUN useradd --system --no-create-home chiron
 USER chiron
 

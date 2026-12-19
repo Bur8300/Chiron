@@ -143,7 +143,7 @@ gcloud run deploy chiron-api --image=$IMAGE --region=$REGION --service-account=$
   --cpu=1 --memory=1Gi --concurrency=20 --min-instances=0 --max-instances=2 --allow-unauthenticated \
   --add-cloudsql-instances=$SQL --network=default --subnet=default --vpc-egress=private-ranges-only \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,EVREN_API_KEY=EVREN_API_KEY:latest,JWT_SECRET=JWT_SECRET:latest \
-  --set-env-vars="^@^REDIS_URL=$REDIS_URL@GCS_BUCKET=$PROJECT-sources@TRUSTED_PROXY_COUNT=1@CORS_ORIGINS=capacitor://localhost,https://localhost"
+  --set-env-vars="^@^REDIS_URL=$REDIS_URL@GCS_BUCKET=$PROJECT-sources@TRUSTED_PROXY_COUNT=1@RAG_TOP_K=8@RAG_RERANK_THRESHOLD=0.1@CORS_ORIGINS=capacitor://localhost,https://localhost"
 
 gcloud run worker-pools deploy chiron-worker --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
   --cpu=1 --memory=2Gi --instances=1 --command=python --args=-m,app.worker \

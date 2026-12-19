@@ -25,7 +25,7 @@ Requirements: FR-13, FR-15, FR-16, FR-17, NFR-02, NFR-18.
 
 | Work | Where |
 |---|---|
-| DOCX and PPTX (FR-14) | Not planned. The API accepts only PDF. Decision of Metin, 14.12.2026. |
+| DOCX and PPTX (FR-14) | Issue #168. **Change of 19.12.2026:** the team builds FR-14. This replaces the decision of Metin of 14.12.2026 (only PDF). Chiron accepts only the extensions `.pdf`, `.docx` and `.pptx`, and the content must match the extension. It does not accept `.zip` files. The code is not written yet, so this note still describes PDF only. The design is in `rag.md`, sections 3.2 and 3.3. |
 | `getPassage` and the search | WBS-4.4 |
 | The upload page | WBS-4.5 and the sources page of the frontend |
 | The Cloud Storage bucket and its access rights | WBS-9.1 (Berkay) |

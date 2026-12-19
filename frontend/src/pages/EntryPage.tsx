@@ -1,3 +1,4 @@
+import { Print } from "../components/Print";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router";
 import { uiRole } from "../app/useSession";
@@ -115,7 +116,7 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
         </Link>
       </header>
       <main id="main-content" tabIndex={-1} className="entry-main">
-        <section className="entry-intro">
+        <section className="entry-intro"><Print variant={2}/>
           <p className="eyebrow">{copy.eyebrow}</p>
           <h1 tabIndex={-1}>{activate ? copy.activateTitle : copy.title}</h1>
           <p className="entry-description">

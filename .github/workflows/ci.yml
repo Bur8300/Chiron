@@ -67,8 +67,8 @@ jobs:
           echo "$TECTONIC_SHA256  $RUNNER_TEMP/tectonic.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/tectonic.tar.gz" -C /usr/local/bin tectonic
           tectonic --untrusted --outdir "$RUNNER_TEMP" app/ai/templates/warmup.tex
-      - run: uv run ruff check . ../tests/backend
-      - run: uv run ruff format --check . ../tests/backend
+      - run: uv run ruff check . ../tests/backend ../tests/security
+      - run: uv run ruff format --check . ../tests/backend ../tests/security
       # Coverage of app/: a table in the log and an HTML report. The run fails below 80% (NFR-22, D-05).
       - run: uv run pytest --cov --cov-report=term --cov-report=html
       - run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
