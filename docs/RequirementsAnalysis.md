@@ -108,7 +108,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | NFR-13 | Usability | All pages shall be usable on phone screens from 360 px wide. | All pages; FR-38 | Viewport tests (WBS-12.2) |
 | NFR-14 | Usability | The System Usability Scale (SUS) score shall be at least 70. | UT-01 | SUS with 5+ students (WBS-10.4) |
 | NFR-15 | Accessibility | Pages shall meet WCAG 2.1 AA basics (keyboard, contrast, labels, alternative texts). | All pages | Lighthouse 90+, keyboard test (WBS-10.4) |
-| NFR-16 | Portability | The mobile apps shall run on Android 10+ and iOS 15+ with the web app's functions and accounts. | FR-38, FR-39, FR-40, FR-41 | Device tests (WBS-12.2, WBS-10.5) |
+| NFR-16 | Portability | The mobile apps shall run on Android 10+ (updated Android System WebView, Chrome 111+) and iOS 16.4+ with the web app's functions and accounts. | FR-38, FR-39, FR-40, FR-41 | Device tests (WBS-12.2, WBS-10.5) |
 | NFR-17 | Reliability | If an AI provider fails, the system shall retry and fall back to another provider. | FR-36 | Failure tests (WBS-8.2) |
 | NFR-18 | Reliability | A generation job that fails or runs over 2 minutes shall be marked as failed with an error message. | FR-01, FR-25 | Failure tests (WBS-5.2) |
 | NFR-19 | Cost | Paid AI usage shall stay under $20 per month for the team, with per-student usage records and limits. | FR-35, FR-37 | Budget tests (WBS-8.2), dashboard |
@@ -861,7 +861,7 @@ Every student has this week's plan.
 | **Related functional requirement(s)** | FR-38 to FR-41 |
 
 **Pre-condition(s):**  
-The app runs on Android 10+ or iOS 15+.
+The app runs on Android 10+ (updated Android System WebView, Chrome 111+) or iOS 16.4+.
 
 **Main success flow:**
 

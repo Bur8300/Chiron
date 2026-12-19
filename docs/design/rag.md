@@ -59,7 +59,7 @@ The worker does the upload part as a `source_processing` job (FR-16). The API do
 
 Owner: Metin.
 
-At upload, the API checks the file signature. A file that does not match its format gets `unsupported_format` (FR-15). The size limit is 32 MB (32,000,000 bytes) for each file, and 20 sources for each course. A larger file gets `file_too_large` (FR-15). The limits are the same for all formats (FR-14). The 32 MB limit is a team decision of 06.12.2026; section 11 lists the changes in FR-13, the contract and the database.
+At upload, the API checks the file extension and the file signature. Chiron accepts only the extensions `.pdf`, `.docx` and `.pptx` (decision of Metin, 19.12.2026). It does not accept `.zip` files. A file with another extension, or a file that does not match its extension, gets `unsupported_format` (FR-15). The size limit is 32 MB (32,000,000 bytes) for each file, and 20 sources for each course. A larger file gets `file_too_large` (FR-15). The limits are the same for all formats (FR-14). The 32 MB limit is a team decision of 06.12.2026; section 11 lists the changes in FR-13, the contract and the database.
 
 ### 3.1 PDF
 
@@ -78,7 +78,7 @@ At upload, the API checks the file signature. A file that does not match its for
 
 ### 3.2 DOCX (FR-14)
 
-1. The file is a ZIP file (`PK`) with a Word document inside (`word/document.xml`). `[Content_Types].xml` gives the type of a Word document. An old `.doc` file, an encrypted DOCX, a macro-enabled `.docm` file or a template does not match and gets `unsupported_format` (#168).
+1. The file has the extension `.docx` and the Word document part `word/document.xml`. The DOCX format is a ZIP container (`PK`) inside, but Chiron does not accept `.zip` files. An old `.doc` file or an encrypted DOCX does not match and gets `unsupported_format`. `[Content_Types].xml` must give the type of a Word document, so a macro-enabled `.docm` file or a template also gets `unsupported_format` (#168).
 2. Open the file with python-docx. A file that python-docx cannot open fails with a `failure_code` (section 12).
 3. Read the paragraphs and the tables of the body in their order. Read a table row by row.
 4. A paragraph is a heading if its style is a built-in heading style (Heading 1 to Heading 9) or if it has an outline level. Turkish Word files show these styles as "Başlık 1" and so on. Section 12 keeps a test on Turkish files open.
@@ -88,7 +88,7 @@ At upload, the API checks the file signature. A file that does not match its for
 
 ### 3.3 PPTX (FR-14)
 
-1. The file is a ZIP file (`PK`) with a presentation inside (`ppt/presentation.xml`). `[Content_Types].xml` gives the type of a presentation. An old `.ppt` file, an encrypted PPTX, a macro-enabled `.pptm` file or a template does not match and gets `unsupported_format` (#168).
+1. The file has the extension `.pptx` and the presentation part `ppt/presentation.xml`. The PPTX format is a ZIP container (`PK`) inside, but Chiron does not accept `.zip` files. An old `.ppt` file or an encrypted PPTX does not match and gets `unsupported_format`. `[Content_Types].xml` must give the type of a presentation, so a macro-enabled `.pptm` file or a template also gets `unsupported_format` (#168).
 2. Open the file with python-pptx. A file that python-pptx cannot open fails with a `failure_code` (section 12).
 3. Read the text of each slide: the title first, then the other text shapes, tables and groups from top to bottom and from left to right.
 4. The `slide` of a passage is the slide number, starting at 1 (contract `Location.slide`).
@@ -339,7 +339,8 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 | DOCX headings in Turkish Word files (section 3.2) | Test the heading style and the outline level on DOCX files made with Turkish Word. | Metin |
 | Text before the first heading of a DOCX (section 3.2) | The document title, then the file name. | Metin |
 | PPTX speaker notes and short slides (section 3.3) | Do not read the notes at first. Check if most slides get `is_short`. If they do, a summary of the presentation has almost no passages. | Metin |
-| `failure_code` values for a broken DOCX or PPTX | Decided in #168: a file that python-docx or python-pptx cannot open gets `unreadable_file`, as a PDF. | Metin |
+| `failure_code` values for a broken DOCX or PPTX | **Open again, 19.12.2026:** the team builds FR-14 (issue #168). Proposal: use `unreadable_file` and `no_readable_text`, the same as for a PDF. PR #170 builds this proposal. A DOCX or a PPTX gets `no_readable_text` if the whole file has fewer than 50 characters. | Metin |
+| Unpacked size of a DOCX or PPTX (sections 3.2 and 3.3) | The content of a DOCX or PPTX is compressed. A file of 32 MB can unpack to many times its size, and the worker has 2 GiB of memory. Proposal: check the unpacked size before the worker opens the file. Measure the limit. PR #170 asks Burak for the value. | Metin |
 | The summary job of a large source (section 7.2) | The summary job summarizes the whole selected sources. The 2-minute limit of `summary` jobs (contract `JobStatus`) and the monthly token limit of the student also apply. A book of 317 pages probably does not fit in either. | WBS-5.1 |
 | Minimum characters for `no_readable_text` | **Closed, 14.12.2026.** The source fails if every page has fewer than 50 characters ([sources design](sources.md), section 3). | Metin |
 | EVREN cost against NFR-19 ($20 per month) | The free period of EVREN ended on 01.12.2026. Decided: each member uses their own key in development, and Chiron uses the key of Burak in production (section 6). Open: check the LLM, embedding and reranker cost against $20 per month. If necessary, the team changes to another provider. | Berkay (WBS-9.1) |
