@@ -896,9 +896,66 @@ Source processing, summary and quiz jobs have 2 minutes (NFR-18). After that, th
 
 #### 3.1.11 CMP-11 — Client Application
 
-> **To write** — Metin, with Faruk. Class diagram and text.
-> Classes: API client, session, pages for each role; the mobile token storage.
-> Source: `design/frontend-foundation.md`, `design/api-client.md`, PR #122, PR #120.
+The React client uses one session across pages. The diagram groups functions and pages by responsibility.
+The web session follows [PR #122](https://github.com/Bur8300/Chiron/pull/122).
+The role pages and native storage show the target design.
+
+```mermaid
+classDiagram
+    class Session {
+        +restore()
+        +authenticate()
+        +logout()
+    }
+    class WebApi {
+        +login()
+        +activate()
+        +refresh()
+        +logout()
+        +askQuestion()
+    }
+    class StudentPages {
+        Courses
+        Sources
+        Questions
+        Summaries
+        Quizzes
+        StudyPlan
+    }
+    class TeacherPages {
+        AssignedStudents
+        TopicResults
+        TokenUsage
+    }
+    class AdministratorPages {
+        StudentDashboard
+        Assignments
+        Accounts
+    }
+    class MobileTokenStorage {
+        +read()
+        +replace()
+        +clear()
+    }
+    AppShell --> Session : checks role
+    AppShell --> StudentPages
+    AppShell --> TeacherPages
+    AppShell --> AdministratorPages
+    Session --> WebApi : web authentication
+    Session --> MobileTokenStorage : mobile only
+    WebApi --> GeneratedClient : HTTP requests
+    WebApi --> AnswerStream : reads events
+```
+
+The session loads the profile from `GET /api/v1/me` before it opens a workspace.
+The shell selects the pages for that role. The API checks access to each record.
+The [web client](design/api-client.md) keeps the access token in memory.
+The browser sends the HTTP-only refresh cookie. Concurrent requests share one refresh.
+The client reads question responses as server-sent events. It does not replay an interrupted answer.
+
+The [mobile client](design/mobile.md) uses protected storage backed by Keychain or Keystore.
+It replaces the refresh token after rotation. Logout invalidates the session before pending requests finish.
+A late response cannot sign the user back in.
 
 ### 3.2 Sequence or Collaboration Diagrams
 
