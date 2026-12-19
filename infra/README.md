@@ -200,6 +200,23 @@ In GitHub: Settings > Secrets and variables > Actions > Variables. Only an admin
 
 When `GCP_PROJECT_ID` exists, the `deploy` job of `.github/workflows/ci.yml` runs after each merge into `main`. To deploy the current `main` at once, open its last CI run in the Actions tab and click "Re-run all jobs".
 
+### 11. Portal setup import
+
+The setup import writes the portal data (users, classes, courses, assignments and grades) to the database (WBS-3.3, FR-12). Without it, no user can log in. Run it after the first migration. A second run adds only new records, so it is safe to run again.
+
+```sh
+export PROJECT=$(gcloud config get-value project) REGION=europe-west1
+export SQL=$PROJECT:$REGION:chiron-db RUN_SA=chiron-run@$PROJECT.iam.gserviceaccount.com
+# The image that the API runs now. CI tags each image with the commit, not with "latest".
+export IMAGE=$(gcloud run services describe chiron-api --region=$REGION \
+  --format='value(spec.template.spec.containers[0].image)')
+gcloud run jobs deploy chiron-setup --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
+  --command=python --args=-m,app.services.portal.setup --set-cloudsql-instances=$SQL \
+  --set-secrets=DATABASE_URL=DATABASE_URL:latest --max-retries=0 --execute-now --wait
+```
+
+`jobs deploy` creates the job or updates it to the current image, so use the same commands for a later run. The CI deploy job does not run this job. The image must contain the import (WBS-3.3), so run it after the merge.
+
 ## Checks after the first deployment
 
 These are open points of the deployment design (section 14):

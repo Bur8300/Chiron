@@ -64,7 +64,7 @@ EVREN is an LLM platform of the Presidency of Defence Industries of Turkey (Savu
 Burak gave these facts on 29.11.2026:
 
 - A user logs in to EVREN with e-Devlet.
-- Each account gets 15 million tokens each day.
+- Each account gets 25 million tokens each day. The quota resets at 03:00 Turkish time. It also includes embeddings and the reranker (EVREN page "LLM Çıkarımı", found by Berkay in PR #128, read on 14.12.2026). On 29.11.2026, this note had 15 million.
 - The models are `glm-5.3`, `deepseek-v4.1-flash`, `gemma-4-31b` and `qwen3.8-flash-next`.
 - The API is compatible with the OpenAI API (`https://evren-llmapi.ssyz.org.tr/v1`). LiteLLM calls it as an OpenAI-compatible provider.
 
@@ -229,7 +229,7 @@ Each student has two limits: a monthly limit (FR-37) and a daily limit (section 
 The result of a stop is `token_limit_reached` with `resets_at`:
 
 - Monthly limit: `resets_at` is the first day of the next month at 00:00.
-- Daily limit: `resets_at` is the next day at 00:00.
+- Daily limit: `resets_at` is the next reset time of EVREN, 03:00 (section 5.3). The day of a student starts at 03:00, not at 00:00.
 - If the student is at both limits, `resets_at` is the later time.
 
 The last request of a student can go over the limit by the size of one request.
@@ -242,8 +242,8 @@ The API checks the limit also before it accepts a request (contract: `askQuestio
 Then the student gets `429 token_limit_reached` with `resets_at` at once (FR-37).
 `GET /me/token-usage` shows `used_tokens`, `limit_tokens` and `resets_at`.
 
-**Proposal:** a month is a calendar month in the `Europe/Istanbul` time zone. A day is a calendar day in the same time zone.
-The monthly limit resets on the first day of the month at 00:00. The daily limit resets each day at 00:00.
+**Proposal:** a month is a calendar month in the `Europe/Istanbul` time zone. A day goes from 03:00 to 03:00 in the same time zone (section 5.3).
+The monthly limit resets on the first day of the month at 00:00. The daily limit resets each day at 03:00 (section 5.3).
 
 ### 5.3 Value of the limits
 
@@ -251,30 +251,31 @@ The limits are configuration values: `CHIRON_MONTHLY_TOKEN_LIMIT` and `CHIRON_DA
 
 The limit must keep two rules:
 
-1. **EVREN quota.** The usage of all students in one day stays under the EVREN quota (15 million tokens).
+1. **EVREN quota.** The usage of all students in one day stays under the EVREN quota (25 million tokens).
 2. **Paid budget.** If the team adds a paid external fallback, all requests stay under the paid budget (NFR-19), also when all requests go to the paid fallback:
 
 ```
 limit for each student = paid budget / (number of students × price of the paid fallback for 1 token)
 ```
 
-**Defaults** (Burak, 29.11.2026):
+**Values** (team decision, 19.12.2026; before: 3,000,000 and 400,000, Burak, 29.11.2026):
 
-- **Monthly limit:** 3,000,000 tokens for each student in a calendar month.
-- **Daily limit:** 400,000 tokens for each student in a day.
+- **Monthly limit:** 5,000,000 tokens for each student in a calendar month.
+- **Daily limit:** 700,000 tokens for each student in a day. The day starts at 03:00 `Europe/Istanbul`, the reset time of the EVREN quota (section 5.5).
 
 Reasons:
 
 - The first proposal (500,000 tokens in a month) was too low. One question with its passages uses about 5,000 tokens. So 500,000 tokens are about 100 questions in a month. A summary uses much more.
 - Number of students: 30 in the mock portal data ([portal data design](portal-data.md)).
-- 30 × 400,000 = 12 million tokens in a day. This is 80% of the EVREN quota of one day (15 million tokens). The other 3 million tokens stay free for development, the evaluation runs (WBS-10.2) and the weekly planning run.
+- 30 × 700,000 = 21 million tokens in a day. This is 84% of the EVREN quota of one day (25 million tokens). The other 4 million tokens stay free for embeddings, development, the evaluation runs (WBS-10.2) and the weekly planning run.
+- The day of a student and the day of EVREN start at the same time (03:00). If the day of a student started at 00:00, one EVREN day could have the tokens of two student days: 30 × 2 × 700,000 = 42 million, over the quota.
 - The daily limit keeps rule 1. The monthly limit alone does not keep rule 1, because a student can use the full monthly limit in one day.
 - Rule 2 (paid budget) applies only with a paid external fallback (section 3.4). There is no paid fallback now.
-  - With the new monthly limit, all students can use 30 × 3,000,000 = 90 million tokens in a month. $20 / 90 million tokens = about $0.22 for 1 million tokens.
+  - With the monthly limit, all students can use 30 × 5,000,000 = 150 million tokens in a month. $20 / 150 million tokens = about $0.13 for 1 million tokens.
   - The first default gave $1.33 for 1 million tokens (section 3.4). This price limit is not safe with the new monthly limit.
   - **Open point:** before the team adds a paid fallback, the team changes the price limit of section 3.4 or the limits of this section (section 8).
 
-WBS-8.3 measures the real sizes. The Design Specification uses them for the final values.
+The Design Specification (section 2) has the same values.
 
 ### 5.4 Team budget for a paid external fallback (NFR-19)
 
@@ -298,7 +299,8 @@ The EVREN quota is for the account, not for each student. Requests of the weekly
 - If the sum reaches the quota, the gateway does not call the EVREN models until the quota resets (section 4.1).
 - If EVREN returns a quota error before this, the gateway does the same.
 - When the sum reaches 80% of the quota, the gateway writes a warning log. Burak checks it.
-- The time when EVREN resets the quota is not known yet (section 8). Until then, the gateway uses 00:00 in the `Europe/Istanbul` time zone.
+- EVREN resets the quota at 03:00 in the `Europe/Istanbul` time zone (section 3.1). The gateway uses the same time.
+- **Limit of this check:** the sum has only the requests of the gateway. Embeddings and the reranker use the same quota, but they have no row in `token_usage`. If the quota ends earlier, the quota error of EVREN stops the requests.
 
 ### 5.6 Weekly planning run
 
@@ -356,11 +358,11 @@ The tests use mocked providers. They send no real request.
 | Data terms of EVREN (no training on API data) | Not met: user agreement, item 4.9 (section 3.1). Options A, B and C in section 3.1. | Team, before real student data |
 | Cost of the EVREN quota | No cost in money: user agreement, item 5.7 (section 3.1) | Burak, 07.12.2026 |
 | Chiron uses the personal EVREN account of Burak | The agreement is with one person (section 3.1). Check this with the data controller question of KVKK. | Team, before real student data |
-| Reset time of the EVREN daily quota | 00:00 `Europe/Istanbul` (section 5.5) | WBS-8.3 |
+| Reset time of the EVREN daily quota | 03:00 `Europe/Istanbul` (section 5.5) | Closed: EVREN page, 14.12.2026 |
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
 | Primary and secondary EVREN models | Primary `deepseek-v4.1-flash`, secondary `gemma-4-31b` (WBS-8.3 check, 06.12.2026, see below) | Burak, 06.12.2026 |
-| Final values of the monthly and the daily limit | Defaults: 3,000,000 tokens in a month and 400,000 tokens in a day (section 5.3) | Design Specification |
+| Final values of the monthly and the daily limit | 5,000,000 tokens in a month and 700,000 tokens in a day (section 5.3) | Closed: team decision, 19.12.2026 |
 | Price limit of a paid external fallback with the new monthly limit | $1.33 for 1 million tokens in section 3.4 is not safe. About $0.22 is safe (section 5.3). | Team, before a paid fallback |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
 | Planning run for a student over the limit | Rule-based steps (section 5.6) | WBS-6.1 (Hasan) |

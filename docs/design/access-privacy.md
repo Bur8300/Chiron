@@ -154,7 +154,7 @@ WBS-2.2 writes one authorization test for each row and each role, including acce
 |---|---|---|---|
 | Portal ID, first name, last name, role, class | Login and showing the user | FR-02, FR-03, FR-10 | Account deletion |
 | Password hash, activation time | Login | FR-02, FR-03, NFR-01 | Account deletion |
-| Refresh token hashes | Sessions | FR-04, FR-40 | Expiry or revocation. **Proposal:** a daily job deletes expired and revoked tokens. |
+| Refresh token hashes | Sessions | FR-04, FR-40 | Expiry (30 days); account deletion. A revoked token also stays until its expiry, because the reuse detection (section 3.4) needs it. Until WBS-2.3 adds a daily job for expired tokens (section 9), the login deletes the expired tokens of the same user. |
 | Assignments | Access control and dashboards | FR-07, FR-08 | Account deletion |
 | Grades and the time of the last grade read | Success rates and study plans | FR-11, FR-27 | Replaced at each grade read; account deletion |
 | Uploaded files, passages and embeddings | Answers, summaries and quizzes | FR-13 to FR-18 | Source deletion or account deletion |
@@ -179,6 +179,8 @@ The AI providers receive the question, the passages of the selected sources and 
 ### 7.3 Logs
 
 - **Proposal:** the logs do not have passwords, tokens, file contents, questions or answers. They have user IDs, endpoints, status codes and times.
+- The access log of the API server (uvicorn) and the request log of Cloud Run also have the client IP address. An IP address can be personal data (KVKK). Chiron keeps no IP address in the database.
+- `tests/security/test_logs.py` checks the logs of the authentication flows and the account deletion (WBS-10.3).
 
 ### 7.4 Deletion (FR-09, FR-17, NFR-06)
 
@@ -216,6 +218,7 @@ The AI providers receive the question, the passages of the selected sources and 
 | Contract: `client` field, `chiron_refresh` cookie, `429` on login and activate, password length (this PR) | WBS-1.1 (done here) |
 | Migrations: `refresh_tokens.family_id`, table `storage_deletions` | WBS-2.3 |
 | Job that deletes the files of `storage_deletions` | WBS-4.3 |
+| Daily job that deletes expired refresh tokens (section 7.1; finding F-1 of `docs/testing/security-privacy.md`) | WBS-2.3 |
 | Authorization tests for the matrix in section 6.2 | WBS-2.2 |
 | Web application: tokens in memory, `client: web`, refresh on page load, Vite proxy | WBS-1.6, WBS-2.4 |
 | Mobile applications: secure storage, `client: mobile` | WBS-12.3 |
