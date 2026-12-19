@@ -243,7 +243,7 @@ So the EVREN use of Chiron is a few CR each month. The daily logins of the produ
 | Change | Activity |
 |---|---|
 | `backend/gateway.toml`: `daily_quota_tokens` from 15,000,000 to 25,000,000, and `quota_reset` from `00:00` to `03:00`. Gateway design, sections 3.1 and 5.5: the same values, and the cost is in credits. | WBS-8.3, WBS-8.1 (Burak) |
-| The LaTeX engine in the worker image. The Charter and the Project Plan (WBS-5.3) name Tectonic. PR #121 (WBS-5.1, question Q2) uses `xelatex` from TeX Live. A TeX Live installation makes the image much larger than Tectonic. WBS-5.1 decides the engine. Then WBS-9.2 adds it to the image. | WBS-5.1, WBS-5.3 |
+| The LaTeX engine in the worker image. WBS-5.1 chose Tectonic (summary-quiz.md, question Q2). The image has Tectonic 0.17.0 (26 MB), the font DejaVu Sans with the Turkish letters, and the package cache of `backend/app/ai/templates/warmup.tex` (42 MB). CI installs the same file (#165). When `summary.tex.j2` uses a new package or font, add it to `warmup.tex`, because the worker compiles with `--only-cached`. | WBS-5.3 |
 | The worker adds the weekly planning job, with a unique rule for each week (section 8) | WBS-6.1, WBS-6.3 |
 | The Problem 404 handler applies only to paths under `/api`. Other paths return `index.html` (section 3). | WBS-9.2 |
 | The open points in the architecture note, the access and privacy design and the database design point to this note. | Owners of these notes |
@@ -282,7 +282,6 @@ Claude Code (AI agent) found and read these pages and drafted this note. Berkay 
 
 | Point | Status | Decides in |
 |---|---|---|
-| The LaTeX engine (Tectonic or TeX Live) and the image size | Section 12 | WBS-5.1 |
 | The last address of `X-Forwarded-For` is the client, so `TRUSTED_PROXY_COUNT=1` is correct | From community sources | WBS-9.2 (test on the deployed service) |
 | Worker pools and Memorystore for Valkey in `europe-west1` | Not checked in the console yet | WBS-9.2 |
 | The real number of database connections under load | Section 4 | WBS-9.2, WBS-10.3 |
