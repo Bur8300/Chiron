@@ -32,7 +32,7 @@ export function AppShell({ role }: { role: Role }) {
 
   return (
     <div
-      className="app-shell min-h-dvh min-[761px]:grid min-[761px]:grid-cols-[224px_minmax(0,1fr)] min-[1101px]:grid-cols-[248px_minmax(0,1fr)]"
+      className="app-shell min-h-dvh"
       onKeyDown={(event) => {
         if (event.key === "Escape" && menuOpen) closeMenu();
       }}
@@ -86,18 +86,9 @@ export function AppShell({ role }: { role: Role }) {
               <span>{tr.account.title}</span>
             </NavLink>
           </nav>
-          <div className="sidebar-note">
-            <Icon name="book" />
-            <p>{role === "student" ? tr.tagline : tr.staff.tagline}</p>
-            <span>{tr.roles[role]}</span>
-          </div>
         </div>
       </aside>
       <div className="workspace-body min-w-0">
-        <header className="workspace-header flex items-center justify-between gap-4">
-          <span>{role === "student" ? tr.workspace : tr.navigation[role]}</span>
-          <span className="role-label">{tr.roles[role]}</span>
-        </header>
         <main id="main-content" tabIndex={-1}>
           <Outlet />
         </main>

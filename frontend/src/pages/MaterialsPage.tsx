@@ -15,7 +15,7 @@ const date = new Intl.DateTimeFormat("tr-TR", {
   timeStyle: "short",
 });
 const panel =
-  "grid min-w-0 gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5";
+  "grid min-w-0 gap-4 source-picker p-6";
 
 export function MaterialsPage({ page }: { page: Page }) {
   const { api } = useAuth();
@@ -70,7 +70,7 @@ export function MaterialsPage({ page }: { page: Page }) {
             <label className="grid max-w-md gap-2 font-semibold">
               {copy.course}
               <select
-                className="min-w-0 rounded-lg border border-(--input-border) bg-(--surface) p-3"
+                className="min-w-0 study-control border border-(--input-border) p-3"
                 value={course.id}
                 onChange={(e) =>
                   setParams({ course: e.target.value }, { replace: true })
@@ -177,7 +177,7 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
     );
   if (!items && !error) return <p role="status">{copy.loading}</p>;
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[2fr_3fr]">
+    <div className="grid items-start gap-10 lg:grid-cols-[2fr_3fr]">
       {error && (
         <div role="alert" className="col-span-full text-(--error)">
           {error}{" "}
@@ -237,9 +237,9 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
               {copy.sources}
             </Link>
           </section>
-          <section className={panel}>
+          <section className="work-list min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl font-bold">{tr.pages[page].label}</h2>
+              <h2 className="text-xl font-bold">{quiz?copy.quizArchive:copy.summaryArchive}</h2>
               <button className="text-button" disabled={busy} onClick={refresh}>
                 {copy.refresh}
               </button>
@@ -333,7 +333,7 @@ function JobRow({
     }
   }
   return (
-    <article className="grid gap-2 border-t border-(--border) pt-4">
+    <article className="work-row grid gap-2 border-t border-(--border) py-5">
       <h3 className="font-semibold">{files || copy.missing}</h3>
       <div className="flex flex-wrap justify-between gap-2 text-sm">
         <time className="text-(--muted)" dateTime={item.created_at}>

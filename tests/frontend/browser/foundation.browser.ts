@@ -141,7 +141,7 @@ test("phone menu supports keyboard, Escape and route changes", async ({
   await page.goBack();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Derslerin, tek bir yerde." }),
+    page.getByRole("heading", { name: "Derslerim" }),
   ).toBeVisible();
 });
 

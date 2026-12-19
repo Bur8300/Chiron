@@ -51,7 +51,7 @@ function Citation({ citation }: { citation: Schema["Citation"] }) {
       </button>
       {error && <p role="alert">{copy.loadError}</p>}
       {text && (
-        <blockquote className="border-l-4 border-(--primary) p-3 whitespace-pre-wrap">
+        <blockquote className="rounded-lg bg-(--soft) p-3 whitespace-pre-wrap">
           {text}
         </blockquote>
       )}
@@ -169,7 +169,7 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
             return (
               <div
                 key={q.id}
-                className="rounded-xl border border-(--border) bg-(--surface) p-5"
+                className="study-panel p-5"
               >
                 <fieldset className="min-w-0" disabled={busy || !!result}>
                   <legend className="mb-2 font-bold">
