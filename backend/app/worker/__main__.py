@@ -10,6 +10,7 @@ import signal
 import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
 from app.services.planner import service as planner_service
 from app.services.planner import worker as _planner_worker  # noqa: F401 - registers weekly_planning
+from app.services.portal import setup  # noqa: F401  The portal_import handler.
 from app.services.storage import get_storage
 from app.worker import cleanup, queue, runner
 

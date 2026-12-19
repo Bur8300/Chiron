@@ -36,7 +36,7 @@ The other variables and secrets are in section 9.
 
 A person does these steps once. The AI agent does not create accounts or enter payment details.
 Run the commands in **Cloud Shell** (the `>_` button in the console). It has `gcloud` and `docker`.
-The commands were checked against the Google documentation on 16.12.2026, but not run yet. Lines marked **(check)** were put together from several pages. Correct this file when a command needs a change.
+The commands of steps 1 to 10 were run for the first deployment on 17.12.2026. Correct this file when a command needs a change.
 
 ### 1. Account, project and budget (in the console)
 
@@ -66,7 +66,6 @@ Each deployment adds an image. In the console, add a cleanup policy that keeps t
 ### 4. Cloud SQL (section 6, about 10 minutes)
 
 ```sh
-# (check) --tier together with --edition and --database-version
 gcloud sql instances create chiron-db --database-version=POSTGRES_17 --tier=db-g1-small \
   --edition=enterprise --region=$REGION --storage-type=SSD --storage-size=10
 gcloud sql databases create chiron --instance=chiron-db
@@ -156,7 +155,7 @@ The `^@^` at the start of `--set-env-vars` makes `@` the separator, because `COR
 
 The API and the worker need the same `GCS_BUCKET` (the bucket of step 6). Without it, the API writes the files to the disk of its own container, and the worker cannot read them.
 
-**(check)** The documentation does not say that `gcloud run jobs deploy --image` keeps the other settings of the job (secrets, Cloud SQL). The deploy job of CI depends on it. If the first migration from CI cannot connect to the database, add `--set-cloudsql-instances` and `--set-secrets` to that step of `.github/workflows/ci.yml`.
+`gcloud run jobs deploy --image` keeps the other settings of the job (secrets, Cloud SQL). The deploy job of CI depends on it. The first deployment from CI on 17.12.2026 showed this.
 
 ### 9. Deployment from GitHub (Workload Identity Federation)
 
@@ -165,8 +164,7 @@ From the README of `google-github-actions/auth`. The provider accepts only the r
 ```sh
 gcloud iam service-accounts create chiron-deploy
 export DEPLOY_SA=chiron-deploy@$PROJECT.iam.gserviceaccount.com
-# (check) roles/run.developer must allow to run a job and to deploy a worker pool.
-# If the deploy job fails with a permission error, add the missing role here.
+# roles/run.developer runs the migration job and deploys the worker pool (CI, 17.12.2026).
 for role in roles/artifactregistry.writer roles/run.developer; do
   gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$DEPLOY_SA --role=$role
 done
