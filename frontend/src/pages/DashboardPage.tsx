@@ -1,0 +1,304 @@
+import { useEffect, useRef, useState } from "react";
+import type { components } from "../api/generated/schema";
+import { useAuth } from "../app/auth-context";
+import { tr } from "../i18n/tr";
+import { Icon } from "../components/Icon";
+import { TokenTable } from "./TokenTable";
+
+type Student = components["schemas"]["StudentPerformance"];
+const copy = tr.dashboard;
+const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
+const control =
+  "min-h-11 min-w-0 study-control border border-(--input-border) px-3 font-normal";
+const panel =
+  "min-w-0 study-panel p-4 sm:p-6";
+
+function Topics({ topics }: { topics: Student["topics"] }) {
+  if (!topics.length)
+    return <span className="text-(--muted)">{copy.noGrades}</span>;
+  return (
+    <ul className="grid gap-4">
+      {topics.map(({ topic, subject, success_rate }) => (
+        <li
+          key={topic.id}
+          className="grid gap-1 sm:grid-cols-[1fr_minmax(9rem,40%)] sm:items-center sm:gap-4"
+        >
+          <span>
+            <span className="text-(--muted)">{subject.name} · </span>
+            {topic.name}
+          </span>
+          <span className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="rate-strip h-2 flex-1 overflow-hidden bg-(--soft)"
+            >
+              <span
+                className="block h-full bg-(--primary)"
+                style={{ width: success_rate + "%" }}
+              />
+            </span>
+            <strong className="w-16 text-right tabular-nums">
+              %{number.format(success_rate)}
+            </strong>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Detail({
+  id,
+  subject,
+  back,
+}: {
+  id: string;
+  subject: string;
+  back: () => void;
+}) {
+  const { api } = useAuth();
+  const [data, setData] = useState<Student>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    button.current?.focus();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.client
+      .GET("/api/v1/dashboard/students/{student_id}", {
+        params: { path: { student_id: id } },
+        signal,
+      })
+      .then(({ data, response }) => {
+        if (signal.aborted) return;
+        if (data && data.student.id === id) setData(data);
+        else
+          setError(
+            [403, 404].includes(response.status) ? copy.denied : copy.error,
+          );
+      })
+      .catch(() => {
+        if (!signal.aborted) setError(copy.error);
+      });
+    return () => controller.abort();
+  }, [api, id, attempt]);
+  return (
+    <section className={panel}>
+      <button ref={button} className="text-button" onClick={back}>
+        {copy.back}
+      </button>
+      {error ? (
+        <p role="alert">
+          {error}{" "}
+          {error === copy.error && (
+            <button
+              className="text-button"
+              onClick={() => {
+                setError("");
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {copy.retry}
+            </button>
+          )}
+        </p>
+      ) : data ? (
+        <>
+          <h2 className="my-4 text-xl font-bold">
+            {data.student.full_name} ·{" "}
+            {data.student.class_name || copy.unclassified}
+          </h2>
+          <Topics
+            topics={data.topics.filter(
+              (t) => !subject || t.subject.id === subject,
+            )}
+          />
+        </>
+      ) : (
+        <p role="status">{copy.loading}</p>
+      )}
+    </section>
+  );
+}
+
+export function DashboardPage() {
+  const { api, session } = useAuth();
+  const [students, setStudents] = useState<Student[]>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [group, setGroup] = useState("");
+  const [filter, setFilter] = useState("");
+  const [active, setActive] = useState("");
+  const returnTo = useRef("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.client
+      .GET("/api/v1/dashboard/students", { signal })
+      .then(({ data }) => {
+        if (signal.aborted) return;
+        if (Array.isArray(data)) setStudents(data);
+        else setFailed(true);
+      })
+      .catch(() => {
+        if (!signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [api, attempt]);
+  if (session.status !== "authenticated") return null;
+  const teacher = session.user.role === "teacher";
+  const subject = teacher ? session.user.subject?.id : filter;
+  if (failed || (teacher && !subject))
+    return (
+      <div role="alert">
+        {copy.error}{" "}
+        <button
+          className="text-button"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {copy.retry}
+        </button>
+      </div>
+    );
+  if (!students) return <p role="status">{copy.loading}</p>;
+  if (!students.length)
+    return (
+      <p className="mt-6" role="status">
+        {copy.noStudents}
+      </p>
+    );
+  const groups = [
+    ...new Set(
+      students.map((row) => row.student.class_name || copy.unclassified),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "tr", { numeric: true }));
+  const subjects = new Map(
+    students.flatMap((row) =>
+      row.topics.map((t) => [t.subject.id, t.subject.name] as const),
+    ),
+  );
+  const members = students.filter(
+    (row) => !group || (row.student.class_name || copy.unclassified) === group,
+  );
+  const rows = members
+    .map((row) => ({
+      ...row,
+      topics: row.topics.filter((t) => !subject || t.subject.id === subject),
+    }))
+    .filter((row) => teacher || !filter || row.topics.length);
+  return (
+    <div className="register mt-10 grid min-w-0 items-start gap-9 wrap-anywhere">
+      {active && (
+        <Detail
+          id={active}
+          subject={subject ?? ""}
+          back={() => setActive("")}
+        />
+      )}
+      {!active && (
+        <section className="min-w-0">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold">{copy.performance}</h2>
+              <p className="mt-1 text-sm text-(--muted)" role="status">
+                {teacher && session.user.subject?.name + " · "}
+                {rows.length} {copy.students}
+              </p>
+            </div>
+            <div className="flex min-w-0 flex-wrap gap-3">
+              {!teacher && (
+                <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
+                  {copy.subject}
+                  <select
+                    className={control}
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  >
+                    <option value="">{copy.subjects}</option>
+                    {[...subjects].map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
+                {copy.group}
+                <select
+                  className={control}
+                  value={group}
+                  onChange={(e) => setGroup(e.target.value)}
+                >
+                  <option value="">{copy.groups}</option>
+                  {groups.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+          {rows.length ? (
+            <table
+              className="roster w-full table-fixed text-left text-sm"
+              aria-label={copy.performance}
+            >
+              <thead className="bg-(--canvas) text-(--muted)">
+                <tr>
+                  <th scope="col" className="w-1/3 p-2 sm:w-1/4 sm:p-3">
+                    {copy.student}
+                  </th>
+                  <th scope="col" className="p-2 sm:p-3">
+                    {copy.topic} · {copy.rate}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-(--border)">
+                {rows.map(({ student, topics }) => (
+                  <tr key={student.id}>
+                    <th scope="row" className="py-3 pr-2 sm:p-3">
+                      <button
+                        className="min-h-11 cursor-pointer text-left font-bold text-(--primary-dark) hover:underline"
+                        ref={(button) => {
+                          if (button && returnTo.current === student.id) {
+                            button.focus();
+                            returnTo.current = "";
+                          }
+                        }}
+                        onClick={() => {
+                          returnTo.current = student.id;
+                          setActive(student.id);
+                        }}
+                      >
+                        {student.full_name}{" "}
+                        <span className="sr-only">{copy.details}</span>
+                        <Icon name="arrow" className="hidden sm:inline-block" />
+                      </button>
+                      <span className="block font-normal text-(--muted)">
+                        {student.class_name || copy.unclassified}
+                      </span>
+                    </th>
+                    <td className="px-2 py-5 sm:px-3">
+                      <Topics topics={topics} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p>{copy.noMatch}</p>
+          )}
+        </section>
+      )}
+      <div className="usage-column min-w-0" hidden={!!active}>
+        <TokenTable members={members.map((r) => r.student)} />
+      </div>
+    </div>
+  );
+}

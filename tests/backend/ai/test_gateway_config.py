@@ -146,6 +146,15 @@ def test_the_repository_configuration_is_valid():
     assert primary.reasoning_effort == "none"
     # gemma-4-31b does not accept reasoning_effort. Its thinking step is turned off like this.
     assert secondary.enable_thinking is False
+    # The values of the EVREN page (section 5.5, read on 14.12.2026).
+    assert settings.evren_daily_quota == 25_000_000
+    assert settings.evren_quota_reset == time(3, 0)
+    # Section 5.3 (team decision, 19.12.2026).
+    assert settings.monthly_token_limit == 5_000_000
+    assert settings.daily_token_limit == 700_000
+    # Section 5.3, rule 1. The day of the student starts at the reset time of EVREN, so the
+    # daily limits of the 30 students of the mock portal fit in one quota day.
+    assert 30 * settings.daily_token_limit <= settings.evren_daily_quota
     # Each model has a link to its data terms, or a TODO for the reviewer (section 3.2).
     assert all(m.data_terms for m in settings.models)
 

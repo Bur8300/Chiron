@@ -178,6 +178,8 @@ def _location(passages: dict[int, PromptPassage], index: int) -> str:
         return f"({name}, s.~{passage.page})"
     if passage.slide is not None:
         return f"({name}, slayt~{passage.slide})"
+    if passage.heading:  # A DOCX (rag.md 3.2). The heading comes from the file, so escape it.
+        return f"({name}, “{escape(passage.heading)}”)"
     return f"({name})"
 
 

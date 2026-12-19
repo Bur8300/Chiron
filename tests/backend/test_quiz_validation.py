@@ -26,6 +26,7 @@ def _passages(count: int = 4) -> dict[int, PromptPassage]:
             file_name="kimya.pdf",
             page=i,
             slide=None,
+            heading=None,
             unit="Atom ve Bağlar",
             text=f"Pasaj {i} içeriği.",
         )

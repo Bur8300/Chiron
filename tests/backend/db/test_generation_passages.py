@@ -30,12 +30,24 @@ def load(source_ids, **kwargs):
         session_factory.cache_clear()
 
 
-def add_source(sql, source_id, name="kitap.pdf"):
+def add_source(sql, source_id, name="kitap.pdf", file_format="pdf"):
     sql(
         "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
-        f"storage_key, status) VALUES ('{source_id}', '{STUDENT}', '{COURSE}', '{name}', 'pdf', "
-        f"1000, 'key-{source_id}', 'ready')"
+        f"storage_key, status) VALUES ('{source_id}', '{STUDENT}', '{COURSE}', '{name}', "
+        f"'{file_format}', 1000, 'key-{source_id}', 'ready')"
     )
+
+
+def add_docx_passages(sql, source_id, sections):
+    """A DOCX has no pages (rag.md 3.2). Each passage has the nearest heading above it."""
+    position = 0
+    for heading, texts in sections:
+        for text in texts:
+            position += 1
+            sql(
+                "INSERT INTO passages (source_id, position, text, heading) "
+                f"VALUES ('{source_id}', {position}, '{text}', '{heading}')"
+            )
 
 
 def add_passages(sql, source_id, texts, *, short=(), pages=None):
@@ -141,3 +153,36 @@ def test_the_block_marks_each_passage_and_keeps_it_inside_the_tags(app_database,
         block
     )
     assert "[P4] (kaynak-1.pdf, s. 4)" in block
+
+
+def test_docx_passages_are_grouped_by_heading(app_database, sql):
+    """Section 2, step 3: a DOCX is grouped by `passages.heading`. Each heading keeps a share."""
+    seed(sql, {})
+    add_source(sql, SOURCE_C, "notlar.docx", "docx")
+    first = [f"Atomun yapısı hakkında {n}. paragraf burada anlatılır." for n in range(1, 21)]
+    second = [f"Kimyasal bağlar hakkında {n}. paragraf burada anlatılır." for n in range(1, 3)]
+    add_docx_passages(sql, SOURCE_C, [("Atomun Yapısı", first), ("Kimyasal Bağlar", second)])
+    budget = sum(count_tokens(t) for t in first + second) // 3
+
+    passages = load([SOURCE_C], budget=budget)
+
+    assert any(p.text in second for p in passages)
+    assert all(p.unit == "Atomun Yapısı" for p in passages if p.text in first)
+    assert all(p.unit == "Kimyasal Bağlar" for p in passages if p.text in second)
+
+
+def test_a_docx_passage_is_located_by_its_heading(app_database, sql):
+    """Section 3.1, step 2 and FR-18: the location of a DOCX passage is its heading."""
+    seed(sql, {})
+    add_source(sql, SOURCE_C, "notlar.docx", "docx")
+    add_docx_passages(
+        sql, SOURCE_C, [("Kimyasal Bağlar", ["İyonik bağ.", "Kovalent bağ.", "Metal bağ."])]
+    )
+
+    passages = load([SOURCE_C])
+    block = passages_block(passages)
+
+    assert passages[0].heading == "Kimyasal Bağlar"
+    assert passages[0].location == "notlar.docx, “Kimyasal Bağlar”"
+    assert "## Kimyasal Bağlar" in block
+    assert "[P1] (notlar.docx, “Kimyasal Bağlar”)" in block

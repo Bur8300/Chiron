@@ -327,7 +327,9 @@ class Gateway:
             self.settings.monthly_token_limit
         ):
             reached.append(month_end)
-        day_start, day_end = day_window(now, tz)
+        # The day of the student starts at the reset time of EVREN, so that the daily limits of
+        # all students fit in one quota day (section 5.3, rule 1).
+        day_start, day_end = day_window(now, tz, self.settings.evren_quota_reset)
         if await self._store.student_tokens_since(student_id, day_start) >= (
             self.settings.daily_token_limit
         ):
