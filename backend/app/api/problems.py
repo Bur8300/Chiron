@@ -18,13 +18,31 @@ class ProblemError(Exception):
     """Raise it in an endpoint. `detail` is a Turkish message that the client can show."""
 
     def __init__(
-        self, status: int, code: str, detail: str, headers: dict[str, str] | None = None
+        self,
+        status: int,
+        code: str,
+        detail: str,
+        headers: dict[str, str] | None = None,
+        **extra,
     ) -> None:
         super().__init__(code)
         self.status = status
         self.code = code
         self.detail = detail
         self.headers = headers
+        self.extra = extra  # More `Problem` fields, for example `resets_at`.
+
+
+def problem_body(status: int, code: str, detail: str, **extra) -> dict:
+    """The `Problem` schema. The `error` event of a stream also uses it."""
+    return {
+        "type": "about:blank",
+        "title": HTTPStatus(status).phrase,
+        "status": status,
+        "code": code,
+        "detail": detail,
+        **extra,
+    }
 
 
 def _problem(status: int, code: str, detail: str, headers=None, **extra) -> JSONResponse:
@@ -32,19 +50,12 @@ def _problem(status: int, code: str, detail: str, headers=None, **extra) -> JSON
         status_code=status,
         media_type="application/problem+json",
         headers=headers,
-        content={
-            "type": "about:blank",
-            "title": HTTPStatus(status).phrase,
-            "status": status,
-            "code": code,
-            "detail": detail,
-            **extra,
-        },
+        content=problem_body(status, code, detail, **extra),
     )
 
 
 async def problem_response(request: Request, error: ProblemError) -> JSONResponse:
-    return _problem(error.status, error.code, error.detail, error.headers)
+    return _problem(error.status, error.code, error.detail, error.headers, **error.extra)
 
 
 def _is_page(request: Request) -> bool:

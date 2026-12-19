@@ -333,12 +333,16 @@ export interface paths {
          *     - `answer.delta` (zero or more): `{"text": "..."}`, the next part of the answer.
          *     - `answer.citations` (one): `{"citations": [Citation]}`.
          *     - `answer.done` (one): the full `QuestionAnswer`. The API saves it in the history (FR-20).
-         *     - `error` (instead of the events above, at any point): a `Problem`.
+         *     - `error` (instead of the events above, at any point): a `Problem`. It is the last event, and the API does not save the question.
+         *       The codes are `ai_unavailable`, `token_limit_reached`, `source_not_found` (a selected source was deleted during the answer) and `internal_error`.
          *
          *     If no passage fits the question, the stream has one `answer.done` event
          *     with `has_answer: false` and no LLM request is sent (FR-19).
          *     The API still embeds the question and reranks the passages to find this.
          *     These calls do not count for the monthly limit of the student (team decision, 06.12.2026).
+         *
+         *     The stream also has only this `answer.done` event, without `answer.citations`, in two other cases:
+         *     the LLM finds no answer in the passages, or its answer has no valid citation (FR-18, FR-19).
          *
          *     The API checks the token limit before the stream starts (FR-37).
          */
@@ -1723,6 +1727,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
         };
     };
     askQuestion: {
