@@ -52,16 +52,22 @@ def test_new_source_key():
     first, second = new_source_key(), new_source_key()
     assert re.fullmatch(r"sources/[0-9a-f-]{36}\.pdf", first)
     assert first != second
+    assert re.fullmatch(r"sources/[0-9a-f-]{36}\.pptx", new_source_key("pptx"))
+
+
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 
 class FakeBlob:
-    def __init__(self, files: dict[str, bytes], key: str, error: Exception | None) -> None:
-        self.files, self.key, self.error = files, key, error
+    def __init__(self, files, types, key: str, error: Exception | None) -> None:
+        self.files, self.types, self.key, self.error = files, types, key, error
 
     def upload_from_string(self, data: bytes, content_type: str) -> None:
         if self.error:
             raise self.error
         self.files[self.key] = data
+        self.types[self.key] = content_type
 
     def download_as_bytes(self) -> bytes:
         if self.error:
@@ -80,6 +86,7 @@ class FakeBlob:
 class FakeClient:
     def __init__(self, error: Exception | None = None) -> None:
         self.files: dict[str, bytes] = {}
+        self.types: dict[str, str] = {}
         self.error = error
         self.bucket_names: list[str] = []
 
@@ -89,7 +96,7 @@ class FakeClient:
 
         class Bucket:
             def blob(self, key: str) -> FakeBlob:
-                return FakeBlob(client.files, key, client.error)
+                return FakeBlob(client.files, client.types, key, client.error)
 
         return Bucket()
 
@@ -102,6 +109,19 @@ def test_gcs_write_read_delete():
     run(storage.delete("sources/a.pdf"))
     assert client.files == {}
     assert set(client.bucket_names) == {"chiron-files"}
+
+
+def test_gcs_stores_the_content_type_of_the_format():
+    """#168: a DOCX or a PPTX is not stored as a PDF."""
+    client = FakeClient()
+    storage = GcsStorage("b", client=client)
+    for key in ("sources/a.pdf", "sources/b.docx", "sources/c.pptx"):
+        run(storage.write(key, b"data"))
+    assert client.types == {
+        "sources/a.pdf": "application/pdf",
+        "sources/b.docx": DOCX_TYPE,
+        "sources/c.pptx": PPTX_TYPE,
+    }
 
 
 def test_gcs_delete_of_missing_file_is_no_error():

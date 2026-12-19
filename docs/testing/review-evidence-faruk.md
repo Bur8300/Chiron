@@ -1,8 +1,8 @@
-# Design review evidence, 16 December 2026
+# Review evidence, December 2026
 
 Abdullah Faruk Özbek · WBS-10.1 · [#86](https://github.com/Bur8300/Chiron/issues/86)
 
-This Codex-assisted record covers the three repeat review requests from Hasan on 16 December at 18:43 in Istanbul.
+The first part of this Codex-assisted record covers the three repeat review requests from Hasan on 16 December at 18:43 in Istanbul.
 Faruk authorized the three approvals. The links below point to the submitted reviews.
 The project asks for a response within 24 hours.
 
@@ -46,3 +46,33 @@ I rechecked dc22681. M1 and MOB-04 now prevent a late refresh from restoring a s
 ### [#121 approval](https://github.com/Bur8300/Chiron/pull/121#pullrequestreview-6377661336)
 
 I rechecked 3f8e9a6. SUM-04 covers deletion of one of two sources, and section 4.3 matches both quiz schemas. Both review requests are resolved. Section 7 Q2 selects Tectonic, but [#131's Dockerfile](https://github.com/Bur8300/Chiron/blob/a1e9f0a8/infra/Dockerfile#L9) still says the engine is pending. Please track the binary, cached bundle and Turkish font as WBS-9.2 work before testing offline PDF generation. All 14 contract tests passed.
+
+## Implementation reviews, 16 to 19 December
+
+Faruk owns this WBS-10.1 update. Codex prepared this draft for human review.
+The table uses GitHub review requests and submitted reviews. Times are UTC.
+Each row starts a new 24-hour interval. The times come from GitHub review events.
+
+| PR | Request | Response | Elapsed | Decision |
+|---|---|---|---|---|
+| #137 | 16 Dec 19:46:33 | 17 Dec 12:04:44 | 16:18:11 | [Request changes](https://github.com/Bur8300/Chiron/pull/137#pullrequestreview-6390865948) |
+| #137 | 17 Dec 15:22:08 | 18 Dec 10:41:56 | 19:19:48 | [Request changes](https://github.com/Bur8300/Chiron/pull/137#pullrequestreview-6408971826) |
+| #137 | 18 Dec 17:49:29 | 18 Dec 18:19:29 | 0:30:00 | [Approve](https://github.com/Bur8300/Chiron/pull/137#pullrequestreview-6415877145) |
+| #153 | 18 Dec 17:49:31 | 18 Dec 18:19:30 | 0:29:59 | [Request changes](https://github.com/Bur8300/Chiron/pull/153#pullrequestreview-6415877364) |
+| #153 | 18 Dec 18:45:39 | 19 Dec 11:26:17 | 16:40:38 | [Approve](https://github.com/Bur8300/Chiron/pull/153#pullrequestreview-6423217965) |
+| #161 | 18 Dec 20:09:58 | 19 Dec 11:26:18 | 15:16:20 | [Request changes](https://github.com/Bur8300/Chiron/pull/161#pullrequestreview-6423218030) |
+| [#161](https://github.com/Bur8300/Chiron/pull/161) | 19 Dec 14:38:52 | 19 Dec 16:48:31 | 2:09:39 | [Request changes](https://github.com/Bur8300/Chiron/pull/161#pullrequestreview-6424963606) |
+| [#167](https://github.com/Bur8300/Chiron/pull/167) | 19 Dec 14:38:54 | 19 Dec 16:48:32 | 2:09:38 | [Approve](https://github.com/Bur8300/Chiron/pull/167#pullrequestreview-6424963661) |
+
+All eight submitted responses in this table took less than 24 hours.
+
+### Findings for the AI usage report
+
+- **#137, dashboard.** The last calendar date overflowed. Numeric dates and timestamps passed date validation. The next review found an underflow at the first calendar date. All eight dashboard API tests passed on `24d3cb0`.
+- **#153, planner.** Concurrent schedulers could enqueue two jobs. An empty grade snapshot left old grades in storage. Later students had too little time for AI calls. English instructions passed the Turkish check. The follow-up at `104aad0` passed 29 planner tests with PostgreSQL and Redis.
+- **#161, quiz.** A deleted source produced a null citation. The original contract required an object. At `74ede47`, the field remains required and accepts null. The client type matches. The quiz and contract suites passed 62 tests with PostgreSQL and Redis. The earlier dashboard router conflict is fixed. The current base of [#148](https://github.com/Bur8300/Chiron/pull/148) at `b6b17c7` adds the study plan router. Resolve both the import and registration in `backend/app/main.py`. Keep both study plans and quizzes.
+  In a disposable copy, keeping both routers exposed 19 failures in `tests/backend/test_quiz_validation.py`.
+  The PDF fixture did not supply the new `PromptPassage.heading` argument. With `heading=None`, all 69 quiz, contract and study plan API tests passed. This change is local to the test copy.
+- **#167, portability.** At `86db694`, seven edits in three documents match the proposed NFR-16 target in [mobile design](../design/mobile.md). No conflicting platform target remains in those three documents. This review checks consistency. It does not establish device support or replace the team decision.
+
+The tests used synthetic data. The review did not call a live model.

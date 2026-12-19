@@ -29,9 +29,14 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+")
 
 @dataclass(frozen=True)
 class PassageDraft:
+    """A passage and its location: the page of a PDF, the slide of a PPTX or the heading of a
+    DOCX (contract `Location`)."""
+
     text: str
-    page: int
+    page: int | None
     is_short: bool
+    slide: int | None = None
+    heading: str | None = None
 
 
 def count_tokens(text: str) -> float:
@@ -86,13 +91,18 @@ def _pieces(text: str, pattern: str | re.Pattern[str]) -> list[str]:
     return pieces
 
 
-def make_passages(pages: list[tuple[int, str]]) -> list[PassageDraft]:
-    """Passages of the cleaned pages, in the order of the file. A passage never crosses a page."""
+def make_passages(
+    sections: list[tuple[int | str, str]], location: str = "page"
+) -> list[PassageDraft]:
+    """Passages of the cleaned sections, in the order of the file. A section is a page of a PDF,
+    a slide of a PPTX or the text under one heading of a DOCX (`location` names which). A passage
+    never crosses a section (rag.md section 5, step 3)."""
     passages = []
-    for page, text in pages:
+    for key, text in sections:
+        where = {"page": None, location: key}
         for paragraph in split_paragraphs(text):
             for piece in _pieces(paragraph, _SENTENCE_SPLIT):
                 if any(char.isalpha() for char in piece):
                     short = count_tokens(piece) < SHORT_TOKENS
-                    passages.append(PassageDraft(text=piece, page=page, is_short=short))
+                    passages.append(PassageDraft(text=piece, is_short=short, **where))
     return passages

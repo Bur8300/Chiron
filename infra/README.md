@@ -36,7 +36,7 @@ The other variables and secrets are in section 9.
 
 A person does these steps once. The AI agent does not create accounts or enter payment details.
 Run the commands in **Cloud Shell** (the `>_` button in the console). It has `gcloud` and `docker`.
-The commands were checked against the Google documentation on 16.12.2026, but not run yet. Lines marked **(check)** were put together from several pages. Correct this file when a command needs a change.
+The commands of steps 1 to 10 were run for the first deployment on 17.12.2026. Correct this file when a command needs a change.
 
 ### 1. Account, project and budget (in the console)
 
@@ -66,7 +66,6 @@ Each deployment adds an image. In the console, add a cleanup policy that keeps t
 ### 4. Cloud SQL (section 6, about 10 minutes)
 
 ```sh
-# (check) --tier together with --edition and --database-version
 gcloud sql instances create chiron-db --database-version=POSTGRES_17 --tier=db-g1-small \
   --edition=enterprise --region=$REGION --storage-type=SSD --storage-size=10
 gcloud sql databases create chiron --instance=chiron-db
@@ -143,7 +142,7 @@ gcloud run deploy chiron-api --image=$IMAGE --region=$REGION --service-account=$
   --cpu=1 --memory=1Gi --concurrency=20 --min-instances=0 --max-instances=2 --allow-unauthenticated \
   --add-cloudsql-instances=$SQL --network=default --subnet=default --vpc-egress=private-ranges-only \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,EVREN_API_KEY=EVREN_API_KEY:latest,JWT_SECRET=JWT_SECRET:latest \
-  --set-env-vars="^@^REDIS_URL=$REDIS_URL@GCS_BUCKET=$PROJECT-sources@TRUSTED_PROXY_COUNT=1@CORS_ORIGINS=capacitor://localhost,https://localhost"
+  --set-env-vars="^@^REDIS_URL=$REDIS_URL@GCS_BUCKET=$PROJECT-sources@TRUSTED_PROXY_COUNT=1@RAG_TOP_K=8@RAG_RERANK_THRESHOLD=0.1@CORS_ORIGINS=capacitor://localhost,https://localhost"
 
 gcloud run worker-pools deploy chiron-worker --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
   --cpu=1 --memory=2Gi --instances=1 --command=python --args=-m,app.worker \
@@ -156,7 +155,7 @@ The `^@^` at the start of `--set-env-vars` makes `@` the separator, because `COR
 
 The API and the worker need the same `GCS_BUCKET` (the bucket of step 6). Without it, the API writes the files to the disk of its own container, and the worker cannot read them.
 
-**(check)** The documentation does not say that `gcloud run jobs deploy --image` keeps the other settings of the job (secrets, Cloud SQL). The deploy job of CI depends on it. If the first migration from CI cannot connect to the database, add `--set-cloudsql-instances` and `--set-secrets` to that step of `.github/workflows/ci.yml`.
+`gcloud run jobs deploy --image` keeps the other settings of the job (secrets, Cloud SQL). The deploy job of CI depends on it. The first deployment from CI on 17.12.2026 showed this.
 
 ### 9. Deployment from GitHub (Workload Identity Federation)
 
@@ -165,8 +164,7 @@ From the README of `google-github-actions/auth`. The provider accepts only the r
 ```sh
 gcloud iam service-accounts create chiron-deploy
 export DEPLOY_SA=chiron-deploy@$PROJECT.iam.gserviceaccount.com
-# (check) roles/run.developer must allow to run a job and to deploy a worker pool.
-# If the deploy job fails with a permission error, add the missing role here.
+# roles/run.developer runs the migration job and deploys the worker pool (CI, 17.12.2026).
 for role in roles/artifactregistry.writer roles/run.developer; do
   gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$DEPLOY_SA --role=$role
 done
@@ -199,6 +197,23 @@ In GitHub: Settings > Secrets and variables > Actions > Variables. Only an admin
 | `GCP_DEPLOY_SERVICE_ACCOUNT` | `chiron-deploy@<PROJECT>.iam.gserviceaccount.com` |
 
 When `GCP_PROJECT_ID` exists, the `deploy` job of `.github/workflows/ci.yml` runs after each merge into `main`. To deploy the current `main` at once, open its last CI run in the Actions tab and click "Re-run all jobs".
+
+### 11. Portal setup import
+
+The setup import writes the portal data (users, classes, courses, assignments and grades) to the database (WBS-3.3, FR-12). Without it, no user can log in. Run it after the first migration. A second run adds only new records, so it is safe to run again.
+
+```sh
+export PROJECT=$(gcloud config get-value project) REGION=europe-west1
+export SQL=$PROJECT:$REGION:chiron-db RUN_SA=chiron-run@$PROJECT.iam.gserviceaccount.com
+# The image that the API runs now. CI tags each image with the commit, not with "latest".
+export IMAGE=$(gcloud run services describe chiron-api --region=$REGION \
+  --format='value(spec.template.spec.containers[0].image)')
+gcloud run jobs deploy chiron-setup --image=$IMAGE --region=$REGION --service-account=$RUN_SA \
+  --command=python --args=-m,app.services.portal.setup --set-cloudsql-instances=$SQL \
+  --set-secrets=DATABASE_URL=DATABASE_URL:latest --max-retries=0 --execute-now --wait
+```
+
+`jobs deploy` creates the job or updates it to the current image, so use the same commands for a later run. The CI deploy job does not run this job. The image must contain the import (WBS-3.3), so run it after the merge.
 
 ## Checks after the first deployment
 

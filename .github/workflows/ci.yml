@@ -58,8 +58,17 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run ruff check . ../tests/backend
-      - run: uv run ruff format --check . ../tests/backend
+      # Tectonic for the summary PDF tests (summary-quiz.md, section 3.2). The same file as the
+      # image: the URL and the checksum come from infra/Dockerfile.
+      - name: Install Tectonic
+        run: |
+          eval "$(sed -n 's/^ARG \(TECTONIC_[A-Z0-9]*\)=/\1=/p' ../infra/Dockerfile)"
+          curl -fsSL -o "$RUNNER_TEMP/tectonic.tar.gz" "$TECTONIC_URL"
+          echo "$TECTONIC_SHA256  $RUNNER_TEMP/tectonic.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/tectonic.tar.gz" -C /usr/local/bin tectonic
+          tectonic --untrusted --outdir "$RUNNER_TEMP" app/ai/templates/warmup.tex
+      - run: uv run ruff check . ../tests/backend ../tests/security
+      - run: uv run ruff format --check . ../tests/backend ../tests/security
       # Coverage of app/: a table in the log and an HTML report. The run fails below 80% (NFR-22, D-05).
       - run: uv run pytest --cov --cov-report=term --cov-report=html
       - run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
@@ -130,7 +139,7 @@ jobs:
       - run: docker build -f infra/Dockerfile -t chiron .
       # The SIGTERM test of the worker is skipped on Windows, so run it on Linux in the image.
       - run: >-
-          docker run --rm --user root -v "$PWD/tests/backend:/tests"
+          docker run --rm --user root -e CI=true -v "$PWD/tests/backend:/tests"
           chiron sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
 
   # Deploy main to GCP after all checks pass (NFR-25, deployment design section 9).
@@ -160,7 +169,7 @@ jobs:
       - run: docker build -f infra/Dockerfile -t "$IMAGE" .
       # Test this build, so the pushed image is the tested image (same test as the image job).
       - run: >-
-          docker run --rm --user root -v "$PWD/tests/backend:/tests"
+          docker run --rm --user root -e CI=true -v "$PWD/tests/backend:/tests"
           "$IMAGE" sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
       - run: docker push "$IMAGE"
       # Migrations first, so the new code finds the new schema (section 9). The job, the service

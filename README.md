@@ -103,6 +103,15 @@ Source processing (WBS-4.3, [sources design](docs/design/sources.md)) uses these
 | `STORAGE_DIR` | Local folder of the uploaded files | `storage` (in `backend/`, git ignores it) |
 | `CHIRON_BOOKS_DIR` | Folder of real PDF books for `tests/backend/test_real_books.py`. Local only. | Not set: the test is skipped. |
 
+Question answering (WBS-4.4, [RAG design](docs/design/rag.md), section 12) also uses `EVREN_API_KEY` and needs these variables in the API process:
+
+| Variable | Use | Value |
+|---|---|---|
+| `RAG_TOP_K` | Passages that the search takes for one question | `8` |
+| `RAG_RERANK_THRESHOLD` | Lowest reranker score of a passage that fits the question | `0.1` |
+
+The code has no default for them. Without them, a question gets `ai_unavailable`.
+
 The tests never use your EVREN key. To measure the real embedding time, run `uv run python ../tests/performance/measure_embedding.py <pdf>` from `backend/`. It uses EVREN tokens.
 
 ## Check a change

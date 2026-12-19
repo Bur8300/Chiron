@@ -34,3 +34,9 @@ It does not automatically repeat the upload.
 
 The deployed flow depends on portal data, a student session, storage and the worker.
 See the [validation record](../testing/course-library.md) for the remaining checks.
+
+## Router integration
+
+The application imports the course module separately from the shared router list.
+This keeps course registration independent of the dashboard import in [#137](https://github.com/Bur8300/Chiron/pull/137).
+Both routers use the existing contract. The API still checks the role for each request.

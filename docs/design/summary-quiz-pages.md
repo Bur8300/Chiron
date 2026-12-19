@@ -40,3 +40,11 @@ The web pages depend on the course API, the source API, the job worker,
 the summary and quiz services and the passage endpoint.
 The native PDF viewer and cache belong to the mobile integration.
 See the [validation record](../testing/summary-quiz-pages.md) for the remaining checks.
+
+## Deleted sources (FR-17)
+
+The archive keeps a visible heading when the source list is empty.
+If a graded question has no citation, the page shows the deleted source message.
+The score, answers and remaining citations stay available. The student cannot submit again.
+This fallback handles the response from [#161](https://github.com/Bur8300/Chiron/pull/161).
+The contract still requires an object for each citation. The team must resolve [Q3](summary-quiz.md) before integration.

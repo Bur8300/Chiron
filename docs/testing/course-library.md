@@ -46,3 +46,15 @@ The API tests used a test identity. They checked the API and worker separately f
 5. Upload a scan without readable text. Check the failure reason.
 6. Delete a source. Reload the page and check that the source stays absent.
 7. Check that new answers, summaries and quizzes exclude the deleted source when those flows are available.
+
+## Router integration draft, 19 December 2026
+
+The course tests returned 404 without the course router on main at `4a08459`.
+Both tests passed on the adjusted [#154](https://github.com/Bur8300/Chiron/pull/154) branch.
+A three-way file comparison with main kept both the dashboard and course registrations.
+Ruff check and format passed on both versions of the application entry point.
+
+A disposable copy of main included this change and the pending [#69](https://github.com/Bur8300/Chiron/issues/69) reassignment tests.
+All 92 selected tests passed with PostgreSQL 17, pgvector and Redis 8.12.
+The selection covered the source API, source processing, dashboard API, dashboard calculations,
+reassignment and OpenAPI contract. This run used synthetic data. Deployment remains pending.

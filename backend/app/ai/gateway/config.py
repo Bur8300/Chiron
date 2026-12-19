@@ -115,7 +115,7 @@ def load_settings(
     limits = data.get("limits", {})
     evren = data.get("evren", {})
     try:
-        reset = time.fromisoformat(evren.get("quota_reset", "00:00"))
+        reset = time.fromisoformat(evren.get("quota_reset", "03:00"))
     except ValueError as error:
         raise ConfigError("evren.quota_reset must be HH:MM") from error
 
@@ -123,13 +123,13 @@ def load_settings(
         models=[by_role[r] for r in ROLES if r in by_role and env.get(by_role[r].api_key_env)],
         timezone=ZoneInfo(data.get("timezone", "Europe/Istanbul")),
         monthly_token_limit=_int(
-            env, "CHIRON_MONTHLY_TOKEN_LIMIT", limits.get("monthly_tokens", 3_000_000)
+            env, "CHIRON_MONTHLY_TOKEN_LIMIT", limits.get("monthly_tokens", 5_000_000)
         ),
         daily_token_limit=_int(
-            env, "CHIRON_DAILY_TOKEN_LIMIT", limits.get("daily_tokens", 400_000)
+            env, "CHIRON_DAILY_TOKEN_LIMIT", limits.get("daily_tokens", 700_000)
         ),
         evren_daily_quota=_int(
-            env, "EVREN_DAILY_TOKEN_QUOTA", evren.get("daily_quota_tokens", 15_000_000)
+            env, "EVREN_DAILY_TOKEN_QUOTA", evren.get("daily_quota_tokens", 25_000_000)
         ),
         evren_quota_reset=reset,
     )

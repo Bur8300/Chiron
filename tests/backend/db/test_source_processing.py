@@ -18,6 +18,7 @@ from app.ai.rag.passages import make_passages
 from app.services.storage import LocalStorage
 from app.worker import runner
 from fake_llm import Failure, server_error
+from office_factory import make_docx, make_pptx
 from pdf_factory import make_pdf
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
@@ -42,10 +43,10 @@ def db(app_database, redis_url, sql, tmp_path, monkeypatch, fake_llm):
     return sql
 
 
-def add_source(sql, tmp_path, data: bytes | None) -> tuple[uuid.UUID, uuid.UUID]:
+def add_source(sql, tmp_path, data: bytes | None, fmt: str = "pdf") -> tuple[uuid.UUID, uuid.UUID]:
     """A `processing` source with its waiting job. `data=None`: the file is not in the storage."""
     job_id, source_id = uuid.uuid4(), uuid.uuid4()
-    key = f"sources/{uuid.uuid4()}.pdf"
+    key = f"sources/{uuid.uuid4()}.{fmt}"
     if data is not None:
         asyncio.run(LocalStorage(tmp_path).write(key, data))
     sql(
@@ -53,7 +54,7 @@ def add_source(sql, tmp_path, data: bytes | None) -> tuple[uuid.UUID, uuid.UUID]
         f"VALUES ('{job_id}', '{STUDENT}', 'source_processing', 'waiting')",
         "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
         f"storage_key, status, job_id) VALUES ('{source_id}', '{STUDENT}', '{COURSE}', "
-        f"'a.pdf', 'pdf', {len(data or b'x')}, '{key}', 'processing', '{job_id}')",
+        f"'a.{fmt}', '{fmt}', {len(data or b'x')}, '{key}', 'processing', '{job_id}')",
     )
     return source_id, job_id
 
@@ -82,6 +83,43 @@ def test_ready_with_passages(db, tmp_path):
     assert sorted({r["page"] for r in rows}) == [1, 2, 3]
     assert all(r["dims"] == 1024 for r in rows)
     assert all(any(c.isalpha() for c in r["text"]) for r in rows)
+
+
+def test_docx_passages_have_their_heading(db, tmp_path):
+    """FR-14, FR-18 (#168): a DOCX citation points to the nearest heading (rag.md 3.2)."""
+    data = make_docx([("h1", "Kuvvet"), ("p", PAGE), ("h1", "Hareket"), ("p", PAGE)])
+    source_id, job_id = add_source(db, tmp_path, data, "docx")
+
+    asyncio.run(runner.run_job(job_id))
+
+    assert state(db, source_id, job_id) == (("ready", None, None), ("done", None))
+    rows = db(
+        f"SELECT page, slide, heading FROM passages WHERE source_id = '{source_id}' "
+        "ORDER BY position"
+    )
+    assert {tuple(row) for row in rows} == {(None, None, "Kuvvet"), (None, None, "Hareket")}
+    assert db(f"SELECT count(*) FROM source_toc_entries WHERE source_id = '{source_id}'") == [(0,)]
+
+
+def test_pptx_passages_have_their_slide(db, tmp_path):
+    """FR-14, FR-18 (#168): a PPTX citation points to the slide (rag.md 3.3)."""
+    data = make_pptx([{"title": "Kuvvet", "boxes": [(2, 1, PAGE)]}, {"boxes": [(2, 1, PAGE)]}])
+    source_id, job_id = add_source(db, tmp_path, data, "pptx")
+
+    asyncio.run(runner.run_job(job_id))
+
+    assert state(db, source_id, job_id) == (("ready", None, None), ("done", None))
+    rows = db(f"SELECT page, slide, heading FROM passages WHERE source_id = '{source_id}'")
+    assert {tuple(row) for row in rows} == {(None, 1, None), (None, 2, None)}
+
+
+def test_pptx_without_text_is_no_readable_text(db, tmp_path):
+    source_id, job_id = add_source(db, tmp_path, make_pptx([{}]), "pptx")
+
+    asyncio.run(runner.run_job(job_id))
+
+    (source, job) = state(db, source_id, job_id)
+    assert (source[:2], job) == (("failed", "no_readable_text"), ("failed", "no_readable_text"))
 
 
 def test_toc_rows_for_a_long_pdf(db, tmp_path):

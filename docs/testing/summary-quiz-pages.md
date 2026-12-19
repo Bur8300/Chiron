@@ -17,7 +17,7 @@ npm run api:check
 npm run test:browser
 ```
 
-The frontend suite passed 55 tests on this branch. All 10 browser tests passed.
+The frontend suite passed 57 tests on this branch. All 12 browser tests passed.
 Test type checking, lint, the production build and the generated client check passed.
 
 | Requirement | Evidence |
@@ -39,3 +39,11 @@ Use a mock portal student after the course, passage, summary and quiz APIs and t
 4. Leave one question blank. Submit once and compare the result with the saved record.
 5. Reopen the result after sign-in. Open each citation and compare its passage with the source.
 6. Check native PDF opening on Android and iOS during mobile integration.
+
+## Deleted source checks, 19 December 2026
+
+The two new component tests first reproduced a blank heading and a crash when reading the citation location.
+They now check the heading and a saved result with one missing citation and four working links.
+Chrome opened a result with all sources removed at 360 and 1360 px.
+The topic score stayed visible. The submit button stayed hidden. Neither layout overflowed.
+The tests used simulated responses. The nullable citation decision in the API contract remains open.
