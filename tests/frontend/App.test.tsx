@@ -358,3 +358,152 @@ test("retry after a failed restore and wrong password checks the cookie again", 
     fetch.mock.calls.filter(([r]) => r.url.endsWith("/login")),
   ).toHaveLength(1);
 });
+
+const citation = {
+  marker: 1,
+  passage_id: "p",
+  source_id: "s",
+  source_file_name: "Kimya.pdf",
+  location: { page: 4 },
+};
+const reply = {
+  id: "a",
+  question: "Mol nedir?",
+  answer: "Madde miktarı [1].",
+  has_answer: true,
+  citations: [citation],
+  source_ids: ["s"],
+  created_at: "2026-12-01",
+};
+function questions(send: (r: Request) => Response, history = false) {
+  return open("/ogrenci/soru-cevap", (r) => {
+    const url = new URL(r.url);
+    const path = url.pathname;
+    if (path.endsWith("/refresh")) return token();
+    if (path.endsWith("/me")) return account();
+    if (path.endsWith("/courses"))
+      return Response.json([
+        { id: "c", name: "Kimya" },
+        { id: "d", name: "Fizik" },
+      ]);
+    if (path.endsWith("/sources"))
+      return Response.json([
+        { id: "s", file_name: "Kimya.pdf", status: "ready" },
+        { id: "t", file_name: "Bekliyor.pdf", status: "processing" },
+      ]);
+    if (path.endsWith("/passages/p"))
+      return Response.json({
+        id: "p",
+        source_id: "s",
+        text: "Kitaptan alıntı.",
+      });
+    if (r.method === "POST") return send(r);
+    const first = history && path.includes("/c/") && !url.search;
+    return Response.json({
+      items: first ? [reply] : [],
+      next_cursor: first ? "older" : null,
+    });
+  });
+}
+async function submitQuestion() {
+  await userEvent.click(await screen.findByLabelText("Kimya.pdf"));
+  await userEvent.type(screen.getByLabelText("Sorun"), "Mol nedir?");
+  await userEvent.click(screen.getByRole("button", { name: "Gönder" }));
+}
+test("only selected ready sources are sent and the citation opens the passage", async () => {
+  const fetch = questions(
+    () =>
+      new Response(
+        'event: answer.delta\ndata: {"text":"Ön yanıt"}\n\nevent: answer.done\ndata: ' +
+          JSON.stringify(reply) +
+          "\n\n",
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  );
+  await submitQuestion();
+  expect(screen.queryByLabelText("Bekliyor.pdf")).toBeNull();
+  const request = fetch.mock.calls
+    .map(([r]) => r)
+    .find((r) => r.method === "POST" && r.url.endsWith("/questions"));
+  expect(await request?.json()).toEqual({
+    question: "Mol nedir?",
+    source_ids: ["s"],
+  });
+  await userEvent.click(
+    await screen.findByRole("button", { name: /Kimya.pdf.*4/ }),
+  );
+  await screen.findByText("Kitaptan alıntı.");
+  expect(screen.queryByText("Ön yanıt")).toBeNull();
+});
+test("no-answer events discard provisional text", async () => {
+  const empty = { ...reply, has_answer: false, answer: "", citations: [] };
+  questions(
+    () =>
+      new Response(
+        'event: answer.delta\ndata: {"text":"Geçici"}\n\nevent: answer.done\ndata: ' +
+          JSON.stringify(empty) +
+          "\n\n",
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  );
+  await submitQuestion();
+  await screen.findByText("Seçtiğin kaynaklarda bu sorunun yanıtı bulunamadı.");
+  expect(screen.queryByText("Geçici")).toBeNull();
+});
+test("course changes clear history and selected passages", async () => {
+  questions(() => problem(), true);
+  await userEvent.click(
+    await screen.findByRole("button", { name: /Kimya.pdf.*4/ }),
+  );
+  await screen.findByText("Kitaptan alıntı.");
+  await userEvent.selectOptions(screen.getByLabelText("Ders"), "d");
+  expect(screen.queryByText("Kitaptan alıntı.")).toBeNull();
+  expect(screen.queryByText("Mol nedir?")).toBeNull();
+});
+test("an interrupted stream keeps the draft without replay", async () => {
+  const send = vi.fn(
+    () =>
+      new Response('event: answer.delta\ndata: {"text":"Yarım"}\n\n', {
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+  );
+  questions(send);
+  await submitQuestion();
+  await screen.findByText(
+    "Yanıt tamamlanamadı. Sorunu tekrar gönderebilirsin.",
+  );
+  expect(screen.getByDisplayValue("Mol nedir?")).toBeTruthy();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+test("the monthly limit shows the reset date and preserves the question", async () => {
+  questions(() =>
+    Response.json(
+      {
+        type: "about:blank",
+        title: "Limit",
+        status: 429,
+        code: "token_limit_reached",
+        resets_at: "2027-01-01T00:00:00+03:00",
+      },
+      { status: 429 },
+    ),
+  );
+  await submitQuestion();
+  await screen.findByText(/1 Ocak 2027/);
+  expect(screen.getByDisplayValue("Mol nedir?")).toBeTruthy();
+});
+test("older questions use the course cursor and retain the current page", async () => {
+  const fetch = questions(() => problem(), true);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Daha eski sorular" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Daha eski sorular" }),
+    ).toBeNull(),
+  );
+  expect(
+    fetch.mock.calls.some(([r]) => r.url.endsWith("/c/questions?cursor=older")),
+  ).toBe(true);
+  expect(screen.getByText("Mol nedir?")).toBeTruthy();
+});

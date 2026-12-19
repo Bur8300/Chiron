@@ -1,0 +1,365 @@
+import { useMaterialRequest } from "./useMaterialRequest";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import type { components } from "../api/generated/schema";
+import { useAuth } from "../app/auth-context";
+import { tr } from "../i18n/tr";
+import { QuizPanel } from "./QuizPanel";
+
+type Schema = components["schemas"];
+type Item = Schema["Summary"] | Schema["QuizSummary"];
+type Page = "summaries" | "quizzes";
+const copy = tr.materials;
+const date = new Intl.DateTimeFormat("tr-TR", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+const panel =
+  "grid min-w-0 gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5";
+
+export function MaterialsPage({ page }: { page: Page }) {
+  const { api } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [courses, setCourses] = useState<Schema["CourseSummary"][]>();
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.client
+      .GET("/api/v1/courses", { signal })
+      .then(({ data }) => {
+        if (signal.aborted) return;
+        if (Array.isArray(data)) setCourses(data);
+        else setError(true);
+      })
+      .catch(() => {
+        if (!signal.aborted) setError(true);
+      });
+    return () => controller.abort();
+  }, [api, attempt]);
+  const course =
+    courses?.find((c) => c.id === params.get("course")) ?? courses?.[0];
+  const title = tr.pages[page];
+  return (
+    <div className="page-content wrap-anywhere">
+      <div className="page-heading">
+        <h1 tabIndex={-1}>{title.title}</h1>
+        <p className="page-description">{title.description}</p>
+      </div>
+      <div className="mt-7 grid gap-6">
+        {error ? (
+          <div role="alert">
+            {copy.loadError}{" "}
+            <button
+              className="text-button"
+              onClick={() => {
+                setError(false);
+                setAttempt(attempt + 1);
+              }}
+            >
+              {copy.retry}
+            </button>
+          </div>
+        ) : !courses ? (
+          <p role="status">{copy.loading}</p>
+        ) : !course ? (
+          <p>{copy.noCourses}</p>
+        ) : (
+          <>
+            <label className="grid max-w-md gap-2 font-semibold">
+              {copy.course}
+              <select
+                className="min-w-0 rounded-lg border border-(--input-border) bg-(--surface) p-3"
+                value={course.id}
+                onChange={(e) =>
+                  setParams({ course: e.target.value }, { replace: true })
+                }
+              >
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.class_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Workspace
+              key={page + course.id}
+              courseId={course.id}
+              page={page}
+            />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Workspace({ courseId, page }: { courseId: string; page: Page }) {
+  const { api } = useAuth();
+  const quiz = page === "quizzes";
+  const [items, setItems] = useState<Item[]>();
+  const [sources, setSources] = useState<Schema["Source"][]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [active, setActive] = useState<string>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const startRequest = useMaterialRequest();
+  const path = { course_id: courseId };
+  const endpoint = quiz
+    ? "/api/v1/courses/{course_id}/quizzes"
+    : "/api/v1/courses/{course_id}/summaries";
+  useEffect(() => {
+    const load = new AbortController();
+    const options = {
+      params: { path: { course_id: courseId } },
+      signal: load.signal,
+    };
+    Promise.all([
+      api.client.GET("/api/v1/courses/{course_id}/sources", options),
+      api.client.GET(endpoint, options),
+    ])
+      .then(([files, history]) => {
+        if (load.signal.aborted) return;
+        if (!files.data || !history.data) {
+          setError(
+            files.error?.detail || history.error?.detail || copy.loadError,
+          );
+          return;
+        }
+        setSources(files.data);
+        setItems(history.data);
+      })
+      .catch(() => {
+        if (!load.signal.aborted) setError(copy.loadError);
+      });
+    return () => load.abort();
+  }, [api, courseId, endpoint, attempt]);
+  const ready = sources.filter((s) => s.status === "ready");
+  function refresh() {
+    setSelected([]);
+    setItems(undefined);
+    setError("");
+    setAttempt((n) => n + 1);
+  }
+  async function create() {
+    if (!selected.length || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error } = await api.client.POST(endpoint, {
+        params: { path },
+        body: { source_ids: selected },
+        signal: startRequest(),
+      });
+      if (!data) {
+        setError(error?.detail || copy.failed);
+        return;
+      }
+      setItems((rows) => [data, ...(rows ?? [])]);
+      setSelected([]);
+    } catch {
+      setError(copy.uncertain);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (active)
+    return (
+      <QuizPanel
+        id={active}
+        close={() => {
+          setActive(undefined);
+          refresh();
+        }}
+      />
+    );
+  if (!items && !error) return <p role="status">{copy.loading}</p>;
+  return (
+    <div className="grid items-start gap-5 lg:grid-cols-[2fr_3fr]">
+      {error && (
+        <div role="alert" className="col-span-full text-(--error)">
+          {error}{" "}
+          <button className="text-button" disabled={busy} onClick={refresh}>
+            {copy.refresh}
+          </button>
+        </div>
+      )}
+      {items && (
+        <>
+          <section className={panel}>
+            <fieldset className="min-w-0" disabled={busy}>
+              <legend className="text-xl font-bold">{copy.selection}</legend>
+              <p className="mt-2 mb-3 text-sm text-(--muted)">
+                {ready.length
+                  ? quiz
+                    ? copy.quizHint
+                    : copy.summaryHint
+                  : copy.noSources}
+              </p>
+              {ready.map((s) => (
+                <label
+                  key={s.id}
+                  className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-(--border) py-2"
+                >
+                  <input
+                    className="size-5 shrink-0 accent-(--primary)"
+                    type="checkbox"
+                    checked={selected.includes(s.id)}
+                    onChange={(e) =>
+                      setSelected(
+                        e.target.checked
+                          ? [...selected, s.id]
+                          : selected.filter((id) => id !== s.id),
+                      )
+                    }
+                  />
+                  {s.file_name}
+                </label>
+              ))}
+            </fieldset>
+            <button
+              className="primary-button"
+              onClick={create}
+              disabled={busy || !selected.length || error === copy.uncertain}
+            >
+              {busy
+                ? copy.sending
+                : quiz
+                  ? copy.createQuiz
+                  : copy.createSummary}
+            </button>
+            <Link
+              className="text-center text-(--primary-dark) underline"
+              to={"/ogrenci/kaynaklar?course=" + encodeURIComponent(courseId)}
+            >
+              {copy.sources}
+            </Link>
+          </section>
+          <section className={panel}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-bold">{tr.pages[page].label}</h2>
+              <button className="text-button" disabled={busy} onClick={refresh}>
+                {copy.refresh}
+              </button>
+            </div>
+            {!items.length && <p className="text-(--muted)">{copy.empty}</p>}
+            {items.map((item) => (
+              <JobRow
+                key={item.id}
+                item={item}
+                files={item.source_ids
+                  .map(
+                    (id) =>
+                      sources.find((s) => s.id === id)?.file_name ??
+                      copy.missing,
+                  )
+                  .join(", ")}
+                open={() => setActive(item.id)}
+              />
+            ))}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+function JobRow({
+  item,
+  files,
+  open,
+}: {
+  item: Item;
+  files: string;
+  open: () => void;
+}) {
+  const { api } = useAuth();
+  const [job, setJob] = useState(item.job);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const startRequest = useMaterialRequest();
+  useEffect(() => {
+    if (error || job.status === "done" || job.status === "failed") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.client.GET("/api/v1/jobs/{job_id}", {
+          params: { path: { job_id: job.id } },
+          signal,
+        });
+        if (!signal.aborted && data) setJob(data);
+        else if (!signal.aborted) setError(copy.loadError);
+      } catch {
+        if (!signal.aborted) setError(copy.loadError);
+      }
+    }, 2000);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, job, error]);
+  async function act() {
+    setBusy(true);
+    setError("");
+    try {
+      if (job.status === "failed") {
+        const { data, error } = await api.client.POST(
+          "/api/v1/jobs/{job_id}/retry",
+          { params: { path: { job_id: job.id } }, signal: startRequest() },
+        );
+        if (data) setJob(data);
+        else setError(error?.detail || copy.failed);
+      } else {
+        const signal = startRequest();
+        const { data } = await api.downloadSummary(item.id, signal);
+        if (signal.aborted) return;
+        if (!data) {
+          setError(copy.failed);
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(data);
+        link.download = "Chiron-" + item.id + ".pdf";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+    } catch {
+      setError(copy.failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <article className="grid gap-2 border-t border-(--border) pt-4">
+      <h3 className="font-semibold">{files || copy.missing}</h3>
+      <div className="flex flex-wrap justify-between gap-2 text-sm">
+        <time className="text-(--muted)" dateTime={item.created_at}>
+          {date.format(new Date(item.created_at))}
+        </time>
+        <strong role="status">{copy.status[job.status]}</strong>
+      </div>
+      {error && (
+        <p role="alert" className="text-(--error)">
+          {error}
+        </p>
+      )}
+      {job.status === "failed" && (
+        <p className="text-(--error)">{job.error_message || copy.failed}</p>
+      )}
+      {job.status === "done" && "submitted" in item ? (
+        <button className="primary-button" onClick={open}>
+          {item.submitted ? copy.review : copy.solve}
+        </button>
+      ) : (
+        (job.status === "done" || job.status === "failed") && (
+          <button className="primary-button" disabled={busy} onClick={act}>
+            {job.status === "failed" ? copy.retry : copy.pdf}
+          </button>
+        )
+      )}
+    </article>
+  );
+}

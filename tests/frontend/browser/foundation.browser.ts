@@ -430,3 +430,59 @@ test("course selection carries over to the PDF library", async ({
   ).toBeVisible();
   await expect(page.getByText("Kimya ders notları.pdf")).toHaveCount(0);
 });
+
+test("phone question, source passage and no horizontal overflow", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await mockSession(page);
+  const fileName = "KimyanınTemelKanunlarıVeHesaplamalar".repeat(2) + ".pdf";
+  const citation = {
+    marker: 1,
+    passage_id: "p",
+    source_id: "s",
+    source_file_name: fileName,
+    location: { page: 4 },
+  };
+  await page.route("**/api/v1/courses**", (r) =>
+    r.fulfill({ json: [{ id: "c", name: "Kimya 10" }] }),
+  );
+  await page.route("**/api/v1/courses/c/sources", (r) =>
+    r.fulfill({ json: [{ id: "s", file_name: fileName, status: "ready" }] }),
+  );
+  await page.route("**/api/v1/courses/c/questions", (r) => {
+    if (r.request().method() === "GET")
+      return r.fulfill({ json: { items: [], next_cursor: null } });
+    const answer = {
+      id: "a",
+      question: "Mol nedir?",
+      answer: "Madde miktarı [1].",
+      has_answer: true,
+      citations: [citation],
+      source_ids: ["s"],
+      created_at: "2026-12-01",
+    };
+    return r.fulfill({
+      contentType: "text/event-stream",
+      body: "event: answer.done\ndata: " + JSON.stringify(answer) + "\n\n",
+    });
+  });
+  await page.route("**/api/v1/passages/p", (r) =>
+    r.fulfill({ json: { id: "p", source_id: "s", text: "Kitaptan alıntı." } }),
+  );
+  await page.goto("/ogrenci/soru-cevap");
+  await page.getByLabel(fileName).check();
+  await page.getByLabel("Sorun", { exact: true }).fill("Mol nedir?");
+  await page.getByRole("button", { name: "Gönder" }).click();
+  await page.getByRole("button", { name: /Sayfa 4/ }).press("Enter");
+  await expect(page.getByText("Kitaptan alıntı.")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
