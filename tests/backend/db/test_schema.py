@@ -348,8 +348,8 @@ def test_quiz_question_has_one_correct_option(alembic_config, sql) -> None:
     assert_rejected(
         sql,
         "uq_quiz_options_one_correct",
-        f"INSERT INTO quizzes (id, student_id, course_id, job_id) "
-        f"VALUES ('{QUIZ}', '{STUDENT}', '{COURSE}', '{JOB}')",
+        f"INSERT INTO quizzes (id, student_id, course_id, job_id, source_count) "
+        f"VALUES ('{QUIZ}', '{STUDENT}', '{COURSE}', '{JOB}', 1)",
         f"INSERT INTO quiz_questions (id, quiz_id, position, text, topic_id) "
         f"VALUES ('{QUIZ_QUESTION}', '{QUIZ}', 1, 'Q', '{TOPIC}')",
         f"INSERT INTO quiz_options (question_id, position, text, is_correct) "
@@ -424,10 +424,10 @@ def test_deleting_a_user_deletes_the_personal_data(alembic_config, sql) -> None:
         f"VALUES ('{QUIZ}', '{TOPIC}', '{STUDENT}', 5)",
         f"INSERT INTO questions (student_id, course_id, question, answer, has_answer) "
         f"VALUES ('{STUDENT}', '{COURSE}', 'q', 'a', true)",
-        f"INSERT INTO summaries (student_id, course_id, job_id) "
-        f"VALUES ('{STUDENT}', '{COURSE}', '{JOB}')",
-        f"INSERT INTO quizzes (student_id, course_id, job_id) "
-        f"VALUES ('{STUDENT}', '{COURSE}', '{JOB}')",
+        f"INSERT INTO summaries (student_id, course_id, job_id, source_count) "
+        f"VALUES ('{STUDENT}', '{COURSE}', '{JOB}', 1)",
+        f"INSERT INTO quizzes (student_id, course_id, job_id, source_count) "
+        f"VALUES ('{STUDENT}', '{COURSE}', '{JOB}', 1)",
         f"DELETE FROM users WHERE id = '{STUDENT}'",
     )
     for table in [
@@ -494,4 +494,34 @@ def test_administrator_with_assignments_cannot_be_deleted(
         constraint,
         f"INSERT INTO {table} ({member}, administrator_id) VALUES ('{user}', '{ADMIN}')",
         f"DELETE FROM users WHERE id = '{ADMIN}'",
+    )
+
+
+def test_existing_summaries_and_quizzes_get_their_source_count(alembic_config, sql) -> None:
+    """Migration 0009 (WBS-5.3): the count of the links that are left, at least 1."""
+    command.upgrade(alembic_config, "0008")
+    sql(
+        SEED,
+        READY_SOURCE,
+        "INSERT INTO summaries (id, student_id, course_id, job_id) VALUES "
+        f"('{PLAN}', '{STUDENT}', '{COURSE}', '{JOB}'), "
+        f"('{QUIZ_QUESTION}', '{STUDENT}', '{COURSE}', '{JOB}')",
+        f"INSERT INTO summary_sources VALUES ('{PLAN}', '{SOURCE}')",
+        f"INSERT INTO quizzes (id, student_id, course_id, job_id) "
+        f"VALUES ('{QUIZ}', '{STUDENT}', '{COURSE}', '{JOB}')",
+    )
+    upgrade(alembic_config)
+
+    counts = {str(r[0]): r[1] for r in sql("SELECT id, source_count FROM summaries")}
+    assert counts == {PLAN: 1, QUIZ_QUESTION: 1}
+    assert sql("SELECT source_count FROM quizzes")[0][0] == 1
+
+
+def test_source_count_is_positive(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    assert_rejected(
+        sql,
+        "ck_summaries_source_count_positive",
+        "INSERT INTO summaries (student_id, course_id, job_id, source_count) "
+        f"VALUES ('{STUDENT}', '{COURSE}', '{JOB}', 0)",
     )

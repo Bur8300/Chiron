@@ -93,11 +93,11 @@ def add_student_data(db, student: str, base: int) -> list[str]:
         f"INSERT INTO question_sources VALUES ('{question}', '{source}')",
         "INSERT INTO question_citations (question_id, marker, passage_id) VALUES "
         f"('{question}', 1, '{passage}')",
-        "INSERT INTO summaries (id, student_id, course_id, job_id, pdf_storage_key) VALUES "
-        f"('{summary}', '{student}', '{KIM10}', '{job}', '{summary_key}')",
+        "INSERT INTO summaries (id, student_id, course_id, job_id, pdf_storage_key, "
+        f"source_count) VALUES ('{summary}', '{student}', '{KIM10}', '{job}', '{summary_key}', 1)",
         f"INSERT INTO summary_sources VALUES ('{summary}', '{source}')",
-        "INSERT INTO quizzes (id, student_id, course_id, job_id, submitted_at, score) VALUES "
-        f"('{quiz}', '{student}', '{KIM10}', '{job}', now(), 100)",
+        "INSERT INTO quizzes (id, student_id, course_id, job_id, submitted_at, score, "
+        f"source_count) VALUES ('{quiz}', '{student}', '{KIM10}', '{job}', now(), 100, 1)",
         f"INSERT INTO quiz_sources VALUES ('{quiz}', '{source}')",
         "INSERT INTO quiz_questions (id, quiz_id, position, text, topic_id, passage_id) VALUES "
         f"('{quiz_question}', '{quiz}', 0, 'Hangisi doğru?', '{TOPIC}', '{passage}')",

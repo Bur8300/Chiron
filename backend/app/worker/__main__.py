@@ -7,6 +7,7 @@ import asyncio
 import logging
 import signal
 
+import app.ai.summary  # noqa: F401  (registers the summary handler)
 import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
 from app.services.planner import service as planner_service
 from app.services.planner import worker as _planner_worker  # noqa: F401 - registers weekly_planning

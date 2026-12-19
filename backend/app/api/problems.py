@@ -1,11 +1,15 @@
 """Error responses in the contract format `Problem` (RFC 9457, application/problem+json)."""
 
 from http import HTTPStatus
+from typing import TYPE_CHECKING
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
+
+if TYPE_CHECKING:
+    from app.ai.gateway import Gateway
 
 # Codes and Turkish messages for the errors that FastAPI makes itself.
 HTTP_ERRORS = {
@@ -89,3 +93,19 @@ async def validation_problem(request: Request, error: RequestValidationError) ->
         for e in error.errors()
     ]
     return _problem(422, "validation_error", "İstek geçerli değil.", errors=errors)
+
+
+# The daily or the monthly limit (FR-37). The same text as the question endpoint (#126).
+TOKEN_LIMIT_DETAIL = "Yapay zekâ kullanım sınırına ulaştın."
+
+
+async def check_token_limit(gateway: "Gateway", user) -> None:
+    """`429 token_limit_reached` with `resets_at` before a job starts (contract, FR-37)."""
+    from app.ai.gateway import TokenLimitReached
+
+    try:
+        await gateway.check_limits(user.id)
+    except TokenLimitReached as error:
+        raise ProblemError(
+            429, error.code, TOKEN_LIMIT_DETAIL, resets_at=error.resets_at.isoformat()
+        ) from error

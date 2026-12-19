@@ -1,12 +1,31 @@
 % Warm-up document of the LaTeX engine (summary-quiz.md, section 3.2; #165).
 % The Docker build and CI compile it once, so Tectonic puts each package and font it uses in
 % its cache. The summary job compiles with --only-cached and never downloads a package.
-% When summary.tex.j2 (WBS-5.3) uses a new package or font, add it here too. Otherwise the
-% summary job fails in the image.
-\documentclass{article}
+% The preamble is the preamble of summary.tex.j2 (WBS-5.3). When the template uses a new
+% class option, package or font, add it here too. A test of test_summary_latex.py checks this.
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=18mm]{geometry}
 \usepackage{fontspec}
-\setmainfont{DejaVu Sans} % A system font of the image (fonts-dejavu-core)
+% DejaVu Sans comes with the Tectonic bundle. It has the Turkish letters and the symbols.
+\setmainfont{DejaVuSans}[Extension=.ttf, BoldFont=*-Bold, ItalicFont=*-Oblique,
+  BoldItalicFont=*-BoldOblique]
 \usepackage[turkish,shorthands=off]{babel}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
 \begin{document}
-ÇĞİÖŞÜçğıöşü
+ÇĞİÖŞÜçğıöşü CO₂ ⇌ ∈ α →
+
+% The bold and italic font files and the commands of the template body.
+\section{Başlık}
+\textbf{Kalın} \textit{eğik} \textbf{\textit{kalın eğik}}
+\begin{itemize}[leftmargin=*]
+\item Madde
+\end{itemize}
+\begin{enumerate}
+\item Soru
+\end{enumerate}
+\begin{description}
+\item[Terim] Tanım
+\end{description}
 \end{document}
