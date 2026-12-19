@@ -137,6 +137,26 @@ def test_a_failed_grade_read_does_not_stop_the_login(client, db, monkeypatch):
     assert db("SELECT activated_at FROM users WHERE portal_id = 'OGR-1001'")[0][0] is not None
 
 
+class BrokenAdapter(MockPortal):
+    """A real portal can fail in other ways: a time-out, a connection error, bad data."""
+
+    async def get_student_grades(self, student_id):
+        raise RuntimeError("time-out")
+
+
+def test_any_portal_error_does_not_stop_the_login(client, db, monkeypatch):
+    """UC-01 E3 (review of Burak on #144): the login continues with the last grades."""
+    use_portal(monkeypatch)
+    send(client, "activate", "OGR-1016")
+    read_at = db(READ_AT.format("OGR-1016"))[0][0]
+    monkeypatch.setattr(setup, "get_portal", lambda: BrokenAdapter())
+
+    send(client, "login", "OGR-1016")
+
+    assert db(CHANGED_GRADE)[0][0] == 12
+    assert db(READ_AT.format("OGR-1016"))[0][0] == read_at
+
+
 class HigherMaximum(MockPortal):
     """The portal raises the maximum of an existing topic and gives more points than before."""
 

@@ -365,6 +365,9 @@ async def read_student_grades(session: AsyncSession, student: m.User) -> None:
     except PortalUnavailableError:
         log.warning("The portal is not reachable. The student keeps the last grades (UC-01 E3).")
         return
+    except Exception:  # A time-out, a connection error or bad data of a real portal (UC-01 E3).
+        log.exception("The portal read failed. The student keeps the last grades.")
+        return
     try:
         # A savepoint: an error undoes only the grade read, not the activation or the login.
         async with session.begin_nested():
