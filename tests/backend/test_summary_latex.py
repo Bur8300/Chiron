@@ -37,7 +37,9 @@ SUMMARY = {
 }
 
 
-def passage(index: int, page: int | None = None, slide: int | None = None) -> PromptPassage:
+def passage(
+    index: int, page: int | None = None, slide: int | None = None, heading: str | None = None
+) -> PromptPassage:
     return PromptPassage(
         index=index,
         id=uuid.uuid4(),
@@ -45,6 +47,7 @@ def passage(index: int, page: int | None = None, slide: int | None = None) -> Pr
         file_name="Kimya notları_1.pdf",
         page=page,
         slide=slide,
+        heading=heading,
         unit=None,
         text="x",
     )
@@ -129,6 +132,15 @@ def test_a_slide_marker_shows_the_slide():
     latex = render(dict(SUMMARY, overview="Sunum [P1]."), {**PASSAGES, 1: passage(1, slide=4)})
 
     assert r"(Kimya notları\_1.pdf, slayt~4)" in latex
+
+
+def test_a_docx_marker_shows_the_escaped_heading():
+    """FR-18: the location of a DOCX passage is its heading. The heading comes from the file,
+    so it is escaped like the model output (NFR-07)."""
+    docx = passage(1, heading=r"Bağlar & \input{x}")
+    latex = render(dict(SUMMARY, overview="Not [P1]."), {**PASSAGES, 1: docx})
+
+    assert r"(Kimya notları\_1.pdf, “Bağlar \& \textbackslash{}input\{x\}”)" in latex
 
 
 def test_the_template_escapes_the_model_output():

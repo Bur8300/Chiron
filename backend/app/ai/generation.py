@@ -33,7 +33,10 @@ class PromptPassage:
     file_name: str
     page: int | None
     slide: int | None
-    unit: str | None  # The level 1 table of contents entry (rag.md 7.2), if the source has one.
+    heading: str | None  # The nearest heading above a DOCX passage (rag.md 3.2).
+    # The group of the passage: the level 1 table of contents entry of a PDF (rag.md 7.2), or
+    # the heading of a DOCX (summary-quiz.md 2, step 3). None for other sources.
+    unit: str | None
     text: str
 
     @property
@@ -43,6 +46,8 @@ class PromptPassage:
             return f"{self.file_name}, s. {self.page}"
         if self.slide is not None:
             return f"{self.file_name}, slayt {self.slide}"
+        if self.heading:
+            return f"{self.file_name}, “{self.heading}”"
         return self.file_name
 
 
@@ -83,7 +88,11 @@ async def load_passages(
     group_source: list[Source] = []
     for source in sources:
         passages = _without_short(by_source[source.id])
-        for group in _group_by_unit(passages, units[source.id]):
+        if source.format == "docx":
+            source_groups = _group_by_heading(passages)
+        else:
+            source_groups = _group_by_unit(passages, units[source.id])
+        for group in source_groups:
             groups.append([(p, count_tokens(p.text), unit) for p, unit in group])
             group_source.append(source)
 
@@ -99,6 +108,7 @@ async def load_passages(
                     file_name=source.file_name,
                     page=passage.page,
                     slide=passage.slide,
+                    heading=passage.heading,
                     unit=unit,
                     text=passage.text,
                 )
@@ -143,6 +153,17 @@ def _group_by_unit(
         title = units[index - 1].title if index else None
         groups[index].append((passage, title))
     return [group for group in groups if group]
+
+
+def _group_by_heading(passages: list[Passage]) -> list[list[tuple[Passage, str | None]]]:
+    """Section 2, step 3: a DOCX has no table of contents rows, so its passages are grouped by
+    `passages.heading`. A group is a run of passages with the same heading, in file order."""
+    groups: list[list[tuple[Passage, str | None]]] = []
+    for passage in passages:
+        if not groups or groups[-1][0][1] != passage.heading:
+            groups.append([])
+        groups[-1].append((passage, passage.heading))
+    return groups
 
 
 def _fit(groups, budget: int):

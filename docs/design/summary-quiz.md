@@ -128,7 +128,7 @@ To satisfy both **NFR-21** (≥ 95% PDF compilation rate) and **NFR-07** (no LaT
      "review_questions": ["İyonik ve kovalent bağ arasındaki temel fark nedir?"]
    }
    ```
-2. Python deterministically escapes all LaTeX special characters (`\`, `{`, `}`, `$`, `%`, `&`, `#`, `_`, `~`, `^`) in every string field and resolves `[P#]` markers to human-readable source locations (`Kimya notları.pdf, s. 3`).
+2. Python deterministically escapes all LaTeX special characters (`\`, `{`, `}`, `$`, `%`, `&`, `#`, `_`, `~`, `^`) in every string field and resolves `[P#]` markers to human-readable source locations (`Kimya notları.pdf, s. 3`). A PPTX passage shows its slide (`sunum.pptx, slayt 4`). A DOCX passage shows its heading (`notlar.docx, “Kimyasal Bağlar”`, `rag.md` §3.2); the heading is escaped like the model output.
 3. Python fills a fixed Jinja2 LaTeX template (`backend/app/ai/templates/summary.tex.j2`) and compiles it to PDF.
 
 ### 3.2 LaTeX template specification
