@@ -176,8 +176,7 @@ def test_upload_that_is_not_a_pdf_is_refused(client, db, tmp_path, data):
     [
         (make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.docx", "docx"),
         (make_pptx([{"title": "Atom"}]), "sunum.pptx", "pptx"),
-        # Only the content counts, also for the name of the file.
-        (make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.pdf", "docx"),
+        (PDF, "DERS.PDF", "pdf"),  # The extension is not case-sensitive.
     ],
 )
 def test_upload_of_a_docx_or_a_pptx_is_accepted(client, db, tmp_path, data, name, expected):
@@ -189,6 +188,27 @@ def test_upload_of_a_docx_or_a_pptx_is_accepted(client, db, tmp_path, data, name
     [source] = db("SELECT storage_key FROM sources")
     assert source["storage_key"].endswith(f".{expected}")
     assert (tmp_path / source["storage_key"]).read_bytes() == data
+
+
+@pytest.mark.parametrize(
+    ("data", "name"),
+    [
+        (PDF, "notlar.txt"),
+        (PDF, "notlar"),
+        (PDF, "notlar.docx"),
+        (make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.pdf"),
+        (make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.zip"),
+        (make_pptx([{"title": "Atom"}]), "sunum.docx"),
+    ],
+    ids=["pdf-txt", "pdf-no-extension", "pdf-docx", "docx-pdf", "docx-zip", "pptx-docx"],
+)
+def test_upload_whose_content_does_not_match_its_extension_is_refused(
+    client, db, tmp_path, data, name
+):
+    """Decision of Metin, 19.12.2026 (#168, rag.md section 3): only .pdf, .docx and .pptx,
+    and the content must match the extension."""
+    assert_problem(upload(client, data, name), 415, "unsupported_format")
+    assert_nothing_saved(db, tmp_path)
 
 
 @pytest.mark.parametrize("members", [["notes.txt"], ["word/other.xml"], ["ppt/slides/x.xml"]])

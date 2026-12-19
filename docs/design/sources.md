@@ -125,7 +125,7 @@ Checks, in this order:
 
 1. `OwnCourse`. A course that the student does not take gives `404`.
 2. Size. The API stops reading a little after 32,000,000 bytes (64 KiB more, for the multipart headers). A file larger than 32,000,000 bytes gives `413 file_too_large`. An empty file, or a request without a file, gives `415 unsupported_format`.
-3. Format. The content decides the format (`rag.md` section 3): a PDF starts with `%PDF-`, a DOCX or a PPTX is a ZIP file whose `[Content_Types].xml` gives the type of a Word document or a presentation. Another file gives `415 unsupported_format`. The message lists the accepted formats: PDF, DOCX and PPTX.
+3. Format. The file name must end in `.pdf`, `.docx` or `.pptx`, and the content must match the extension (decision of Metin, 19.12.2026, `rag.md` section 3): a PDF starts with `%PDF-`, a DOCX or a PPTX is a ZIP file whose `[Content_Types].xml` gives the type of a Word document or a presentation. Another file gives `415 unsupported_format`. The message lists the accepted formats: PDF, DOCX and PPTX.
 4. Limit. If the student has 20 sources in the course, the API gives `409 source_limit_reached`. All sources count: `processing`, `ready` and `failed`. A student deletes a failed source to free its place.
 
 Then the API stores the file in this order (proposal of Burak). The order is safe if the API stops or the database fails in the middle:

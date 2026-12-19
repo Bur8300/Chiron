@@ -131,9 +131,10 @@ async def upload_source(
     # End the transaction of the access check. A slow upload must not keep a connection.
     await session.commit()
     name, data = await _read_upload(request)
-    # The content decides the format, not the name (rag.md section 3, FR-14).
+    # Only .pdf, .docx and .pptx, and the content must match the extension (decision of Metin,
+    # 19.12.2026; rag.md section 3, FR-14).
     file_format = detect_format(data)
-    if file_format is None:
+    if file_format is None or not name.lower().endswith(f".{file_format}"):
         raise _unsupported()
     # Two uploads at the same time can both pass this check. This is accepted (sources.md 5.1).
     count = await session.scalar(

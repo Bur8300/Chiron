@@ -229,7 +229,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a source
-         * @description Accepted formats: PDF (FR-13), DOCX and PPTX (FR-14). The content of the file decides the format, not its name.
+         * @description Accepted formats: PDF (FR-13), DOCX and PPTX (FR-14). The file name must end in .pdf, .docx or .pptx, and the content must match the extension.
          *     Limits: 32 MB (32,000,000 bytes) for each file and 20 sources for each course (FR-13).
          *     A student splits a larger file into parts (team decision, 06.12.2026).
          *     The API stores the file and starts a processing job (FR-16).
