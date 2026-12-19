@@ -203,7 +203,7 @@ export function CourseSources({
           {manage && (
             <div className="upload-band flex flex-wrap items-center gap-4 p-5">
               <div className="grid min-w-0 flex-1 basis-48 gap-1">
-                <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-lg font-bold text-(--primary-dark) focus-within:outline-2 focus-within:outline-offset-4">
+                <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-lg border border-(--primary) bg-white px-4 py-2 font-bold text-(--primary-dark) focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--primary) hover:bg-(--soft) has-disabled:cursor-not-allowed has-disabled:opacity-60">
                   <Icon name="file" />
                   {copy.pick}
                   <input
