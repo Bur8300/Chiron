@@ -486,3 +486,37 @@ test("phone question, source passage and no horizontal overflow", async ({
     .analyze();
   expect(results.violations).toEqual([]);
 });
+
+for (const [role, path, label] of [
+  ["student", "/ogrenci/dersler", "Öğrenci"],
+  ["teacher", "/ogretmen/ogrenciler", "Öğretmen"],
+  ["administrator", "/yonetici/ogrenciler", "Yönetici"],
+] as const) {
+  test(`phone navigation for ${role} survives rotation`, async ({ page }) => {
+    await mockSession(page, role);
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(path);
+    const toggle = page.getByRole("button", { name: "Menüyü aç" });
+    await toggle.click();
+    const nav = page.getByRole("navigation");
+    await expect(nav).toBeVisible();
+    for (const link of await nav.getByRole("link").all()) {
+      const rect = await link.boundingBox();
+      expect(rect?.height).toBeGreaterThanOrEqual(44);
+      expect(rect?.width).toBeGreaterThanOrEqual(44);
+    }
+    await page.setViewportSize({ width: 800, height: 360 });
+    await expect(page.locator(".menu-toggle")).toBeHidden();
+    await expect(nav).toBeVisible();
+    await nav.getByRole("link").last().focus();
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expect(nav).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await toggle.press("Enter");
+    await expect(page.locator("#workspace-navigation").getByText(label, { exact: true })).toBeVisible();
+    await nav.getByRole("link", { name: "Hesabım" }).click();
+    await expect(page).toHaveURL(/\/hesabim$/);
+    await expect(nav).toBeHidden();
+    await expect(page.locator("h1")).toBeFocused();
+  });
+}
