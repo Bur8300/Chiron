@@ -7,9 +7,11 @@ the template (section 3.1). These tests need no database.
 import asyncio
 import json
 import os
+import re
 import shutil
 import uuid
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -186,3 +188,40 @@ def test_a_broken_document_does_not_compile():
 
     with pytest.raises(CompileFailed):
         asyncio.run(compile_pdf(r"\documentclass{article}\begin{document}\undefined", timeout=60))
+
+
+# ---------------------------------------------------------------- warm-up file (section 3.2)
+
+TEMPLATES = Path(__file__).resolve().parents[2] / "backend" / "app" / "ai" / "templates"
+# The lines of the preamble that make Tectonic load a file: the class with its options (11pt
+# loads size11.clo), the packages with their options, and the font with its bold and italic files.
+PREAMBLE = re.compile(
+    r"\\documentclass(?:\[[^\]]*\])?\{[^}]*\}"
+    r"|\\usepackage(?:\[[^\]]*\])?\{[^}]*\}"
+    r"|\\setmainfont\{[^}]*\}(?:\[[^\]]*\])?"
+)
+
+
+def preamble(text: str) -> set[str]:
+    return set(PREAMBLE.findall(" ".join(text.split())))
+
+
+def test_the_warm_up_file_loads_everything_that_the_template_loads():
+    """The worker compiles with --only-cached. The Docker build fills the cache only with the
+    files of warmup.tex (#166), so warmup.tex needs the class, each package and the font of the
+    template. Otherwise the summary job fails in the image."""
+    template = (TEMPLATES / "summary.tex.j2").read_text(encoding="utf-8")
+    warm_up = (TEMPLATES / "warmup.tex").read_text(encoding="utf-8")
+
+    assert preamble(template)  # The pattern finds the lines.
+    assert preamble(template) <= preamble(warm_up)
+    # The bold and italic files of the font are loaded only when the text uses them.
+    for command in (
+        r"\textbf",
+        r"\textit",
+        r"\section",
+        r"\begin{itemize}",
+        r"\begin{enumerate}",
+        r"\begin{description}",
+    ):
+        assert command in warm_up
