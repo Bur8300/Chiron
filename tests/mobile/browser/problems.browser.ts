@@ -3,19 +3,19 @@ import { expect, expectFitsPhone, openFromMenu, test } from "./phone";
 
 const sourcesPage = "/ogrenci/kaynaklar?course=chem-10";
 
-test("a file that is not a PDF is refused before the upload", async ({
+test("a file with an unsupported format is refused before the upload", async ({
   page,
   api,
 }) => {
   api.signIn("student");
   await page.goto(sourcesPage);
-  await page.getByLabel("PDF seç").setInputFiles({
-    name: "notlar.docx",
-    mimeType: "application/octet-stream",
+  await page.getByLabel("Dosya seç").setInputFiles({
+    name: "notlar.txt",
+    mimeType: "text/plain",
     buffer: Buffer.from("mock"),
   });
   await expect(page.getByRole("alert")).toHaveText(
-    "Yalnızca PDF dosyası yükleyebilirsin.",
+    "Yalnızca PDF, DOCX veya PPTX dosyası yükleyebilirsin.",
   );
   await expect(
     page.getByRole("button", { name: "Yükle", exact: true }),
@@ -68,7 +68,7 @@ test("an upload with a lost response is not sent twice", async ({
   api.loseUploadResponse = true;
   await page.goto(sourcesPage);
   await expect(page.getByText(bookName)).toBeVisible();
-  await page.getByLabel("PDF seç").setInputFiles({
+  await page.getByLabel("Dosya seç").setInputFiles({
     name: uploadName,
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.7"),

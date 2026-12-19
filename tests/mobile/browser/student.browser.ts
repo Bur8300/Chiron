@@ -25,7 +25,7 @@ test("student signs in, opens a course and uploads a PDF", async ({
     page.getByRole("combobox", { name: "Ders", exact: true }),
   ).toHaveValue("chem-10");
   const picker = page.waitForEvent("filechooser");
-  await page.getByText("PDF seç").tap();
+  await page.getByText("Dosya seç").tap();
   await (
     await picker
   ).setFiles({
