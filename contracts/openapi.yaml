@@ -512,6 +512,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
     post:
       tags: [questions]
       summary: Ask a question about the selected sources

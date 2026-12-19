@@ -127,6 +127,7 @@ The maximum and minimum sizes are measured in tokens. **Change of 14.12.2026** (
 - Model: `qwen3-embedding-8b` on EVREN, through the OpenAI-compatible `/v1/embeddings` endpoint.
 - Size: 1024 dimensions (EVREN allows 32 to 4096).
 - The worker embeds the passages. The API embeds each question. Both use the same model and size.
+- The API puts an instruction before the question: `Instruct: Given a web search query, retrieve relevant passages that answer the query`, a new line, then `Query:` and the question. The Qwen3 embedding models expect this format. The passages have no instruction. Measured on TDE 9 (18.12.2026, 20 questions, exact search): the right page is in the top 8 for 20 questions with the instruction, and for 17 without it.
 - The embedding and reranker calls do not go through the LLM gateway, as the gateway design says (section 2). They do not count for the monthly limit of the student.
 - The EVREN cost of the embedding and the reranker is not part of the gateway budget check (gateway design, section 5.4 is for a paid external fallback). Berkay checks this cost against NFR-19 ($20 per month) in WBS-9.1, together with the EVREN cost of the LLM (section 12).
 - EVREN keys: in development, each member uses their own EVREN key. In production, Chiron uses the EVREN key of Burak. If necessary, the team changes to another provider. Decision of 06.12.2026.
@@ -140,13 +141,15 @@ Changing the model later needs new embeddings for all passages. Changing the siz
 
 1. Embed the question.
 2. Search only the passages of the selected sources of the student that are `ready` (FR-16, FR-17).
-3. Take the top k passages. Section 12 keeps k open.
+3. Take the top k passages. k is 8 (`RAG_TOP_K`, section 12).
 4. Check if a passage fits the question. If no passage fits, the API sends `has_answer: false` and sends no AI request (FR-19, contract).
    - The experiments show that one similarity threshold cannot do this check (section 10). Off-topic questions and real questions get similar scores.
    - Proposal: the reranker `qwen3-reranker-8b` on EVREN scores each passage against the question. The check uses the reranker score. The threshold value comes from a test (section 12).
    - The question embedding and the reranker are also calls to EVREN. "No AI request" in the contract means "no LLM request" (decision of Burak, WBS-1.1, 06.12.2026). The question embedding and the reranker still run. They do not count for the monthly limit of the student.
    - Under this reading, the embedding and reranker calls are not "AI requests" that FR-35 records for each student. FR-35 records the LLM requests.
 5. Send the passages that fit and the question to the LLM (section 8).
+
+The search sets `hnsw.ef_search = 100`. With the default of 40, the index did not return the right page for 1 of 20 questions in 3 of 4 index builds (TDE 9, 18.12.2026). With 100, it returned the right page for all 20 questions in all 4 builds.
 
 All students share one HNSW index. A filtered search can return fewer than k passages. WBS-4.3 checks the iterative index scan of pgvector 0.8 and the pgvector version of Cloud SQL (WBS-9.1).
 
@@ -328,13 +331,13 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 
 | Question | Proposal | Who decides |
 |---|---|---|
-| The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. | Berkay |
+| The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. Value for now: 0.1 (`RAG_RERANK_THRESHOLD`, Metin, 18.12.2026). Measured on TDE 9 with k = 8: the best passage has a score of 0.1 or more for 19 of 20 questions, and of 0.6 or more for only 6. The highest score of the 10 off-topic questions is 0.050. Open: check the value with all files of WBS-10.2. | Berkay |
 | The 2-minute limit of `source_processing` (contract `JobStatus`) | **Closed, 14.12.2026.** The slowest file under 32 MB took 24.4 s with the embeddings ([sources design](sources.md), section 9). The limit stays. | Metin |
 | `failure_code` values for a broken and an encrypted file | **Closed, 14.12.2026.** `unreadable_file`, `encrypted_file`, `no_readable_text`, `ai_unavailable`, `storage_unavailable` ([sources design](sources.md), section 3). | Metin |
 | The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
 | Maximum and minimum passage size | **Closed, 14.12.2026.** 512 tokens at most, `is_short` under 20 tokens ([sources design](sources.md), section 3). | Metin |
 | Paragraph rule for pypdf lines | **Closed, 14.12.2026.** An empty line, or a line that ends a sentence and is shorter than 0.8 × the median line of the page ([sources design](sources.md), section 3). | Metin |
-| k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). | Berkay, Metin |
+| k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). Value for now: 8 (`RAG_TOP_K`, Metin, 18.12.2026). The passages have at most 8 × 512 = 4,096 tokens. The question and the instructions come on top. | Berkay, Metin |
 | How the API finds a question about a specific part (section 7.2) | Keyword list first ("özet", "özetle", "ünite"). | Berkay, Metin |
 | DOCX headings in Turkish Word files (section 3.2) | Test the heading style and the outline level on DOCX files made with Turkish Word. | Metin |
 | Text before the first heading of a DOCX (section 3.2) | The document title, then the file name. | Metin |

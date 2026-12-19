@@ -1,47 +1,45 @@
 """Tests of the answer stream of askQuestion with a mocked LLM (WBS-4.2, FR-18, FR-19, FR-20).
 
-These tests come before the code (test-first). WBS-4.4 builds the endpoint. They check the
-citation part of the RAG design (docs/design/rag.md, 8 and 9) through the API:
+WBS-4.4 builds the endpoint. These tests check the citation part of the RAG design
+(docs/design/rag.md, 8 and 9) through the API:
 
 - the events of the contract: `answer.delta`, `answer.citations`, `answer.done`,
 - the three cases of `has_answer: false` (8.2),
 - the removal of unknown markers and the escape of bracket numbers (8.1, 8.4),
 - the saved question and its citations (8.3, step 5).
 
+WBS-4.4 adds the checks before the stream (sources, token limit), the `error` event, the
+question history (`listQuestions`, FR-20) and the passage of a citation (`getPassage`, FR-18).
+
 The retrieval is not tested here: WBS-4.2 of Berkay tests it. These tests replace it with
 `FakeRetriever`, so the passages that fit are known. The endpoint gets the retrieval with
 `Depends(get_retriever)` and the gateway with `Depends(get_gateway)`.
 
 The LLM is the fake provider of WBS-1.5 on localhost. The real gateway sends the requests.
-
-The strict `xfail` keeps CI green until WBS-4.4. Then remove `pytestmark` and the `try` block.
 """
 
+import asyncio
 import json
 import uuid
 from datetime import time
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from app.ai.gateway import Gateway, GatewaySettings, get_gateway
+from app.ai.gateway import AiUnavailable, Gateway, GatewaySettings, get_gateway
 from app.ai.gateway.client import RouterClient
 from app.ai.gateway.config import ModelConfig
 from app.ai.gateway.usage import SqlUsageStore
+from app.ai.rag.answer import RetrievedPassage
+from app.api.questions import get_retriever
 from app.db.models import User
 from app.db.session import session_factory
 from app.main import app
 from app.services.auth.sessions import create_access_token
-from fake_llm import FakeLLMProvider
-
-try:
-    from app.ai.rag.answer import RetrievedPassage
-    from app.api.questions import get_retriever
-except ImportError:
-    RetrievedPassage = get_retriever = None
-
-pytestmark = pytest.mark.xfail(strict=True, reason="WBS-4.4 builds the askQuestion endpoint")
+from fake_llm import FakeLLMProvider, bad_request
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
 CLASS = "00000000-0000-0000-0000-000000000002"
@@ -349,3 +347,309 @@ def test_no_answer_is_saved_in_the_history(client, fake_llm, db):
     assert row["answer"] == ""
     assert row["has_answer"] is False
     assert db(f"SELECT 1 FROM question_citations WHERE question_id = '{question_id}'") == []
+
+
+# ------------------------------------------------------- checks before the stream (WBS-4.4)
+
+OTHER_COURSE = "00000000-0000-0000-0000-000000000004"
+OTHER_STUDENT = "00000000-0000-0000-0000-000000000011"
+PROCESSING_SOURCE = "00000000-0000-0000-0000-0000000000a2"
+
+
+def post_question(client: TestClient, source_ids: list[str], course: str = COURSE, **body):
+    token = create_access_token(User(id=uuid.UUID(STUDENT), role="student"))
+    return client.post(
+        f"/api/v1/courses/{course}/questions",
+        json={"source_ids": source_ids, "question": QUESTION, **body},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def add_source(db, source_id: str, student: str, course: str, status: str) -> None:
+    db(
+        "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
+        f"storage_key, status) VALUES ('{source_id}', '{student}', '{course}', 'b.pdf', "
+        f"'pdf', 1000, 'key-{source_id}', '{status}')"
+    )
+
+
+@pytest.fixture
+def other_data(db):
+    """A course of the same class, a student of the same class and their sources."""
+    db(
+        "INSERT INTO courses (id, portal_course_id, name, subject_id, grade_level) "
+        f"VALUES ('{OTHER_COURSE}', 'TDE9B', 'Diğer ders', '{SUBJECT}', 9)",
+        "INSERT INTO teaching_assignments (course_id, class_id) "
+        f"VALUES ('{OTHER_COURSE}', '{CLASS}')",
+        "INSERT INTO users (id, portal_id, role, first_name, last_name, class_id) "
+        f"VALUES ('{OTHER_STUDENT}', 'OGR-1002', 'student', 'Can', 'Yılmaz', '{CLASS}')",
+    )
+    return db
+
+
+@pytest.mark.parametrize("owner", ["other_student", "other_course", "unknown"])
+def test_source_of_another_student_or_course_is_not_found(client, fake_llm, other_data, owner):
+    """SourceSelection: the API does not tell which source IDs exist (404 source_not_found)."""
+    source = "00000000-0000-0000-0000-0000000000a9"
+    if owner == "other_student":
+        add_source(other_data, source, OTHER_STUDENT, COURSE, "ready")
+    elif owner == "other_course":
+        add_source(other_data, source, STUDENT, OTHER_COURSE, "ready")
+    use_passages("tenasup")
+
+    response = post_question(client, [SOURCE, source])
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "source_not_found"
+    assert fake_llm.chat_requests() == []
+
+
+def test_source_that_is_not_ready_gives_409(client, fake_llm, db):
+    add_source(db, PROCESSING_SOURCE, STUDENT, COURSE, "processing")
+    use_passages("tenasup")
+
+    response = post_question(client, [SOURCE, PROCESSING_SOURCE])
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "source_not_ready"
+    assert fake_llm.chat_requests() == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"source_ids": []}, {"question": ""}, {"source_ids": [SOURCE, SOURCE]}],
+    ids=["no source", "empty question", "same source twice"],
+)
+def test_invalid_request_gives_422(client, body):
+    use_passages("tenasup")
+    request = {"source_ids": [SOURCE], "question": QUESTION, **body}
+
+    response = post_question(client, **request)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+
+
+def test_course_of_another_class_is_not_found(client, db):
+    use_passages("tenasup")
+
+    response = post_question(client, [SOURCE], course="00000000-0000-0000-0000-0000000000ff")
+
+    assert response.status_code == 404
+
+
+def test_token_limit_is_checked_before_the_stream(client, fake_llm, db):
+    """FR-37: 429 `token_limit_reached` with `resets_at`, and no retrieval and no LLM request."""
+    db(
+        "INSERT INTO token_usage (student_id, purpose, provider, model, prompt_tokens, "
+        f"completion_tokens) VALUES ('{STUDENT}', 'question', 'evren', 'm', 3000000, 0)"
+    )
+    retriever = FakeRetriever("tenasup")
+    retriever.calls = 0
+    original = retriever.find
+
+    async def counting_find(*args):
+        retriever.calls += 1
+        return await original(*args)
+
+    retriever.find = counting_find
+    app.dependency_overrides[get_retriever] = lambda: retriever
+
+    response = post_question(client, [SOURCE])
+
+    assert response.status_code == 429
+    assert response.json()["code"] == "token_limit_reached"
+    assert "resets_at" in response.json()
+    assert retriever.calls == 0
+    assert fake_llm.chat_requests() == []
+
+
+# ---------------------------------------------------------------- error event (WBS-4.4)
+
+
+class FailingRetriever:
+    async def find(self, student_id, source_ids, question):
+        raise AiUnavailable()
+
+
+def test_retrieval_failure_gives_the_error_event(client, fake_llm):
+    app.dependency_overrides[get_retriever] = lambda: FailingRetriever()
+
+    events = ask(client)
+
+    assert [name for name, _ in events] == ["error"]
+    problem = events[0][1]
+    assert problem["code"] == "ai_unavailable"
+    assert problem["status"] == 503
+    assert problem["detail"]
+    assert fake_llm.chat_requests() == []
+
+
+def test_llm_failure_gives_the_error_event_and_saves_nothing(client, fake_llm, db):
+    """Gateway design 4.4: the `error` event has the code `ai_unavailable`."""
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, bad_request())
+
+    events = ask(client)
+
+    assert [name for name, _ in events] == ["error"]
+    assert events[0][1]["code"] == "ai_unavailable"
+    assert db("SELECT 1 FROM questions") == []
+
+
+# ---------------------------------------------------------------- history (listQuestions, FR-20)
+
+
+def list_questions(client: TestClient, **params) -> dict:
+    token = create_access_token(User(id=uuid.UUID(STUDENT), role="student"))
+    response = client.get(
+        f"/api/v1/courses/{COURSE}/questions",
+        params=params,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_history_has_the_saved_answers_newest_first(client, fake_llm):
+    use_passages("tenasup", "tesbih")
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].", "CEVAP_YOK")
+    first = done(ask(client))
+    second = done(ask(client, "İkinci soru?"))
+
+    page = list_questions(client)
+
+    assert page["items"] == [second, first]
+    assert page["next_cursor"] is None
+    assert page["items"][1]["citations"][0]["location"] == {"page": 31}
+
+
+def test_history_pages_with_the_cursor(client, fake_llm):
+    use_passages()
+    ids = [done(ask(client, f"Soru {n}?"))["id"] for n in range(5)]
+
+    first = list_questions(client, limit=2)
+    second = list_questions(client, limit=2, cursor=first["next_cursor"])
+    third = list_questions(client, limit=2, cursor=second["next_cursor"])
+
+    pages = [first, second, third]
+    assert [item["id"] for page in pages for item in page["items"]] == ids[::-1]
+    assert third["next_cursor"] is None
+
+
+def test_history_has_only_the_questions_of_the_student_and_the_course(client, other_data):
+    other_data(
+        "INSERT INTO questions (student_id, course_id, question, answer, has_answer) VALUES "
+        f"('{OTHER_STUDENT}', '{COURSE}', 'Başka öğrenci?', '', false), "
+        f"('{STUDENT}', '{OTHER_COURSE}', 'Başka ders?', '', false)"
+    )
+
+    assert list_questions(client)["items"] == []
+
+
+def test_history_with_an_invalid_cursor_gives_422(client):
+    token = create_access_token(User(id=uuid.UUID(STUDENT), role="student"))
+
+    response = client.get(
+        f"/api/v1/courses/{COURSE}/questions",
+        params={"cursor": "not-a-cursor"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+
+
+# ---------------------------------------------------------------- passage (getPassage, FR-18)
+
+
+def get_passage(client: TestClient, passage_id, student: str = STUDENT):
+    token = create_access_token(User(id=uuid.UUID(student), role="student"))
+    return client.get(
+        f"/api/v1/passages/{passage_id}", headers={"Authorization": f"Bearer {token}"}
+    )
+
+
+def test_passage_of_a_citation(client):
+    response = get_passage(client, PASSAGES["tenasup"][0])
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": str(PASSAGES["tenasup"][0]),
+        "source_id": SOURCE,
+        "text": TENASUP,
+        "location": {"page": 31},
+    }
+
+
+def test_passage_of_another_student_is_not_found(client, other_data):
+    response = get_passage(client, PASSAGES["tenasup"][0], student=OTHER_STUDENT)
+
+    assert response.status_code == 404
+
+
+def test_unknown_passage_is_not_found(client):
+    assert get_passage(client, uuid.uuid4()).status_code == 404
+
+
+# ---------------------------------------------------------------- database connections
+
+
+class DatabaseRetriever(FakeRetriever):
+    """Uses its own short session, like the real retriever. Notes the connections in use."""
+
+    def __init__(self, *names: str) -> None:
+        super().__init__(*names)
+        self.in_use: list[int] = []
+
+    async def find(self, student_id, source_ids, question):
+        self.in_use.append(session_factory().kw["bind"].pool.checkedout())
+        async with session_factory()() as session:
+            await session.execute(select(1))
+        return await super().find(student_id, source_ids, question)
+
+
+def test_the_request_holds_no_connection_during_the_answer(client, fake_llm):
+    """An answer takes many seconds. The pool has only 6 connections (deployment.md, 4)."""
+    retriever = DatabaseRetriever("tenasup")
+    app.dependency_overrides[get_retriever] = lambda: retriever
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].")
+
+    assert done(ask(client))["has_answer"] is True
+
+    assert retriever.in_use == [0]
+
+
+def test_twenty_questions_at_the_same_time_get_an_answer(client, fake_llm):
+    """NFR-08: 20 users at the same time, with the default pool of 6 connections.
+
+    The limit check needs a second connection. If the request still holds its first one,
+    6 questions block each other until the pool time-out, and all 20 fail.
+    """
+    retriever = DatabaseRetriever("tenasup")
+    app.dependency_overrides[get_retriever] = lambda: retriever
+    for _ in range(20):
+        fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].")
+    token = create_access_token(User(id=uuid.UUID(STUDENT), role="student"))
+
+    async def ask_all() -> list[httpx.Response]:
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            responses = await asyncio.gather(
+                *(
+                    http.post(
+                        f"/api/v1/courses/{COURSE}/questions",
+                        json={"source_ids": [SOURCE], "question": QUESTION},
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                    for _ in range(20)
+                )
+            )
+        await session_factory().kw["bind"].dispose()
+        return responses
+
+    responses = asyncio.run(ask_all())
+
+    assert [response.status_code for response in responses] == [200] * 20
+    assert all("event: answer.done" in response.text for response in responses)
