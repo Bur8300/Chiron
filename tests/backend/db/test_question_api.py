@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, literal, literal_column, select
 
 from app.ai.gateway import AiUnavailable, Gateway, GatewaySettings, get_gateway
 from app.ai.gateway.client import RouterClient
@@ -35,7 +35,7 @@ from app.ai.gateway.config import ModelConfig
 from app.ai.gateway.usage import SqlUsageStore
 from app.ai.rag.answer import RetrievedPassage
 from app.api.questions import get_retriever
-from app.db.models import User
+from app.db.models import Source, User
 from app.db.session import session_factory
 from app.main import app
 from app.services.auth.sessions import create_access_token
@@ -495,6 +495,61 @@ def test_llm_failure_gives_the_error_event_and_saves_nothing(client, fake_llm, d
 
     assert [name for name, _ in events] == ["error"]
     assert events[0][1]["code"] == "ai_unavailable"
+    assert db("SELECT 1 FROM questions") == []
+
+
+class SourceDeletedRetriever(FakeRetriever):
+    """The student deletes the source in another tab after the search."""
+
+    async def find(self, student_id, source_ids, question):
+        passages = await super().find(student_id, source_ids, question)
+        async with session_factory()() as session:
+            await session.execute(delete(Source).where(Source.id == uuid.UUID(SOURCE)))
+            await session.commit()
+        return passages
+
+
+@pytest.mark.parametrize("names", [("tenasup",), ()], ids=["answer", "no passage fits"])
+def test_source_deleted_during_the_answer_gives_the_error_event(client, fake_llm, db, names):
+    """The contract: `error` comes at any point, also after the first `answer.delta`."""
+    retriever = SourceDeletedRetriever(*names)
+    app.dependency_overrides[get_retriever] = lambda: retriever
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].")
+
+    events = ask(client)
+
+    event_names = [name for name, _ in events]
+    assert event_names[-1] == "error"
+    assert "answer.done" not in event_names
+    assert ("answer.delta" in event_names) is bool(names)
+    assert events[-1][1]["code"] == "source_not_found"
+    assert events[-1][1]["status"] == 404
+    assert db("SELECT 1 FROM questions") == []
+
+
+class BrokenSearchRetriever:
+    """A database error in the search."""
+
+    async def find(self, student_id, source_ids, question):
+        async with session_factory()() as session:
+            await session.execute(select(literal(question)).where(literal_column("1 / 0") == 1))
+
+
+def test_unexpected_error_gives_the_error_event_and_a_log(client, fake_llm, db, caplog):
+    """The log has the type of the error, but not the question (gateway design, section 6)."""
+    app.dependency_overrides[get_retriever] = lambda: BrokenSearchRetriever()
+
+    events = ask(client)
+
+    assert [name for name, _ in events] == ["error"]
+    problem = events[0][1]
+    assert problem["code"] == "internal_error"
+    assert problem["status"] == 500
+    assert problem["detail"]
+    [record] = [r for r in caplog.records if r.name == "app.api.questions"]
+    assert record.levelname == "ERROR"
+    assert "DBAPIError" in record.getMessage()
+    assert QUESTION not in caplog.text
     assert db("SELECT 1 FROM questions") == []
 
 

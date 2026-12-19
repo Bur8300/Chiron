@@ -7,6 +7,7 @@ FR-37 (token limit). RAG design docs/design/rag.md, sections 7 and 8.
 import base64
 import binascii
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import aclosing
@@ -18,6 +19,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.gateway import Gateway, GatewayError, TokenLimitReached, get_gateway
@@ -35,6 +37,10 @@ ANSWER_START_SECONDS = 10.0
 
 AI_UNAVAILABLE_DETAIL = "Yapay zekâ şu anda cevap veremiyor. Lütfen tekrar dene."
 TOKEN_LIMIT_DETAIL = "Yapay zekâ kullanım sınırına ulaştın."
+SOURCE_NOT_FOUND_DETAIL = "Kaynak bulunamadı."
+INTERNAL_ERROR_DETAIL = "Beklenmeyen bir hata oluştu. Lütfen tekrar dene."
+
+log = logging.getLogger(__name__)
 
 
 class Retriever(Protocol):
@@ -92,7 +98,7 @@ async def _check_sources(
         )
     )
     if len(statuses) != len(source_ids):
-        raise ProblemError(404, "source_not_found", "Kaynak bulunamadı.")
+        raise ProblemError(404, "source_not_found", SOURCE_NOT_FOUND_DETAIL)
     if any(status != "ready" for status in statuses):
         raise ProblemError(409, "source_not_ready", "Seçtiğin kaynaklardan biri hazır değil.")
 
@@ -137,7 +143,11 @@ async def _save(
             )
             for c in cited
         )
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError as error:
+            # The student deleted a selected source during the answer (a hard delete).
+            raise ProblemError(404, "source_not_found", SOURCE_NOT_FOUND_DETAIL) from error
         await session.refresh(row)
     return QuestionAnswer(
         id=row.id,
@@ -183,6 +193,13 @@ async def _answer_events(
         yield _event("answer.done", saved)
     except GatewayError as error:
         yield _error_event(error)
+    except ProblemError as error:
+        yield _event("error", problem_body(error.status, error.code, error.detail))
+    except Exception as error:
+        # The stream has started, so a 500 response is not possible. The log has only the type,
+        # because an error message can have the question or the answer (gateway design, section 6).
+        log.error("The answer stream failed: %s", type(error).__name__)
+        yield _event("error", problem_body(500, "internal_error", INTERNAL_ERROR_DETAIL))
 
 
 @router.post("")
