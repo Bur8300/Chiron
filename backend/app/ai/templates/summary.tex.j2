@@ -2,9 +2,10 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[margin=18mm]{geometry}
 \usepackage{fontspec}
-((# TeX Gyre Heros comes with the Tectonic bundle and has all Turkish letters. #))
-\setmainfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
-  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+((# DejaVu Sans comes with the Tectonic bundle. It has the Turkish letters and the symbols of
+   the courses: subscripts (CO₂), arrows (⇌), maths (∈) and Greek letters (section 3.2). #))
+\setmainfont{DejaVuSans}[Extension=.ttf, BoldFont=*-Bold, ItalicFont=*-Oblique,
+  BoldItalicFont=*-BoldOblique]
 \usepackage[turkish,shorthands=off]{babel}
 \usepackage{enumitem}
 \usepackage{fancyhdr}
@@ -32,14 +33,14 @@
 \section{((( section.heading )))}
 \begin{itemize}[leftmargin=*]
 ((* for point in section.points *))
-  \item ((( point )))
+  \item {}((( point )))
 ((* endfor *))
 \end{itemize}
 ((* if section.key_terms *))
 \textbf{Anahtar kavramlar}
 \begin{description}[leftmargin=1em, style=nextline]
 ((* for term in section.key_terms *))
-  \item[((( term.term )))] ((( term.definition )))
+  \item[{((( term.term )))}] ((( term.definition )))
 ((* endfor *))
 \end{description}
 ((* endif *))
@@ -49,7 +50,7 @@
 \section*{Tekrar soruları}
 \begin{enumerate}[leftmargin=*]
 ((* for question in review_questions *))
-  \item ((( question )))
+  \item {}((( question )))
 ((* endfor *))
 \end{enumerate}
 ((* endif *))

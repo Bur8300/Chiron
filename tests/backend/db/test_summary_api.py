@@ -158,6 +158,8 @@ def test_the_token_limit_gives_429_with_the_reset_time(client, db):
 
     assert (response.status_code, response.json()["code"]) == (429, "token_limit_reached")
     assert response.json()["resets_at"]
+    # The same text as the question (#126). The limit can be the daily or the monthly one.
+    assert response.json()["detail"] == "Yapay zekâ kullanım sınırına ulaştın."
 
 
 def test_a_course_of_another_class_is_not_found(client, db):
@@ -355,3 +357,104 @@ def test_the_job_uses_the_turkish_date_and_course_in_the_header(client, fake_llm
 
     assert seen["course"] == "Kimya 10"
     assert seen["file_names"] == ["kaynak-1.pdf", "kaynak-2.pdf"]
+
+
+# ---------------------------------------------------------------- connections and locks
+
+
+def test_the_limit_check_runs_when_the_request_holds_no_connection(client, monkeypatch):
+    """The limit check opens its own connection. If the request still holds one, parallel
+    requests wait for each other and the small pool runs out (deployment.md, section 4)."""
+    from app.ai.gateway import Gateway
+    from app.db.session import session_factory
+
+    held: list[int] = []
+    original = Gateway.check_limits
+
+    async def check_limits(self, student_id):
+        held.append(session_factory().kw["bind"].pool.checkedout())
+        return await original(self, student_id)
+
+    monkeypatch.setattr(Gateway, "check_limits", check_limits)
+
+    assert start(client).status_code == 202
+    assert held == [0]
+
+
+def _asyncpg_url(url: str) -> str:
+    return url.replace("postgresql+asyncpg", "postgresql")
+
+
+def test_create_locks_the_user_before_the_sources(client, db, app_database):
+    """The account deletion locks the user and then the sources (deletion.py). The create
+    takes the same order, so the two cannot wait for each other (a deadlock)."""
+    import threading
+    import time
+
+    import asyncpg
+
+    url = _asyncpg_url(app_database)
+    result: dict = {}
+
+    async def scenario() -> None:
+        holder = await asyncpg.connect(url)
+        probe = await asyncpg.connect(url)
+        try:
+            async with holder.transaction():
+                await holder.execute(f"SELECT id FROM users WHERE id = '{STUDENT}' FOR UPDATE")
+                thread = threading.Thread(target=lambda: result.update(response=start(client)))
+                thread.start()
+                for _ in range(100):  # Wait until the create waits for the user lock.
+                    waiting = await probe.fetchval(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE wait_event_type = 'Lock' AND datname = current_database()"
+                    )
+                    if waiting:
+                        break
+                    time.sleep(0.05)
+                result["waiting"] = waiting
+                # The create waits for the user, so it must not hold a lock on a source yet.
+                await probe.execute(
+                    f"SELECT id FROM sources WHERE id = '{SOURCE_A}' FOR UPDATE NOWAIT"
+                )
+            thread.join(10)
+        finally:
+            await holder.close()
+            await probe.close()
+
+    asyncio.run(scenario())
+
+    assert result["waiting"] == 1
+    assert result["response"].status_code == 202
+
+
+def test_parallel_creates_of_one_student_do_not_wait_for_each_other(client, db, app_database):
+    """The create locks the user only against a deletion (FOR KEY SHARE). Another create of the
+    same student holds the same lock, so the two do not wait for each other."""
+    import threading
+
+    import asyncpg
+
+    url = _asyncpg_url(app_database)
+    result: dict = {}
+
+    async def scenario() -> None:
+        other = await asyncpg.connect(url)
+        try:
+            async with other.transaction():
+                # The lock of another create of the same student at this moment.
+                await other.execute(
+                    f"SELECT id FROM users WHERE id = '{STUDENT}' FOR NO KEY UPDATE"
+                )
+                thread = threading.Thread(target=lambda: result.update(response=start(client)))
+                thread.start()
+                thread.join(5)
+                result["done"] = not thread.is_alive()
+            thread.join(10)
+        finally:
+            await other.close()
+
+    asyncio.run(scenario())
+
+    assert result["done"]
+    assert result["response"].status_code == 202

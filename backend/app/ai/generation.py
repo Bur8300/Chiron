@@ -9,6 +9,7 @@ The model cites a passage with its short index `[P1]`. `PromptPassage.index` map
 `passages.id`, so the job can reject a citation of an unknown passage (section 2, step 5).
 """
 
+import re
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -96,7 +97,7 @@ async def load_passages(
             groups.append([(p, count_tokens(p.text), unit) for p, unit in group])
             group_source.append(source)
 
-    chosen = _fit(groups, budget)
+    chosen = _fit(groups, [source.id for source in group_source], budget)
     result = []
     for group, source in zip(chosen, group_source, strict=True):
         for passage, _, unit in group:
@@ -117,16 +118,36 @@ async def load_passages(
 
 
 def passages_block(passages: list[PromptPassage]) -> str:
-    """The data block of the prompt (section 2, step 2). A new unit gets a title line."""
+    """The data block of the prompt (section 2, step 2). A new unit gets a title line.
+
+    The text of the source cannot close the block or look like a marker (rag.md sections 8.4
+    and 9, NFR-07): the delimiter characters are escaped, and "[3]", "[P2]" and "[P1, P2]" in
+    the source become "(P2)" and "(P1, P2)". "[3]" and "[0, 1]" stay. The stored passages do
+    not change.
+    """
     lines = ["<source_passages>"]
     unit = None
     for passage in passages:
         if passage.unit and passage.unit != unit:
-            lines.append(f"## {passage.unit}")
+            lines.append(f"## {_escape(passage.unit)}")
         unit = passage.unit
-        lines.append(f"[P{passage.index}] ({passage.location})\n{passage.text}")
+        lines.append(f"[P{passage.index}] ({_escape(passage.location)})\n{_escape(passage.text)}")
     lines.append("</source_passages>")
     return "\n".join(lines)
+
+
+# A bracket with P and a number in the text of a source, for example "[P2]" or "[P1, P2]". It
+# looks like a marker of the summary. "[3]" and an interval like "[0, 1]" are content: the
+# summary markers always have P (rag.md section 8.4 is about the question prompt and "[3]").
+_BRACKET_NUMBERS = re.compile(r"\[([^\[\]]*\b[Pp]\s*\d+[^\[\]]*)\]")
+
+
+def _escape(text: str) -> str:
+    """The same rules as the question prompt (rag.md section 9)."""
+    text = _BRACKET_NUMBERS.sub(r"(\1)", text)
+    return (
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    )
 
 
 def _without_short(passages: list[Passage]) -> list[Passage]:
@@ -166,22 +187,39 @@ def _group_by_heading(passages: list[Passage]) -> list[list[tuple[Passage, str |
     return groups
 
 
-def _fit(groups, budget: int):
+def _fit(groups, sources: list, budget: int):
     """Section 2, step 4: all passages if they fit. Otherwise each group gets a share of the
-    budget by its size, and takes whole passages at evenly spaced places."""
+    budget by its size, and takes whole passages at evenly spaced places.
+
+    `sources[i]` is the source of `groups[i]`. If one passage of each group is still too much,
+    whole groups are left out at evenly spaced places. Each source keeps at least one group,
+    so the PDF does not list a source that gave no passage. If one passage of each source is
+    already more than the budget, the result goes over the budget by these passages.
+    """
     total = sum(tokens for group in groups for _, tokens, _ in group)
     if total <= budget:
         return groups
     chosen = [_spread(group, budget * sum(t for _, t, _ in group) / total) for group in groups]
-    # Each group keeps at least one passage. With many small groups that can be over the
-    # budget, so take the last passage of the largest groups away until it fits.
-    while sum(t for group in chosen for _, t, _ in group) > budget:
-        largest = max(chosen, key=len)
-        if len(largest) <= 1:
-            chosen[chosen.index(largest)] = []
-        else:
-            largest.pop()
-    return chosen
+
+    def size(indices) -> int:
+        return sum(t for i in indices for _, t, _ in chosen[i])
+
+    # First take passages away from the largest groups, from the end of each group.
+    while size(range(len(chosen))) > budget and any(len(group) > 1 for group in chosen):
+        max(chosen, key=len).pop()
+    if size(range(len(chosen))) <= budget:
+        return chosen
+    # Then keep k groups at evenly spaced places, with at least one group of each source.
+    count = len(chosen)
+    for k in range(count, 0, -1):
+        keep = {int((j + 0.5) * count / k) for j in range(k)}
+        for source in dict.fromkeys(sources):
+            own = [i for i in range(count) if sources[i] == source]
+            if not keep & set(own):
+                keep.add(own[len(own) // 2])
+        if size(keep) <= budget:
+            break
+    return [group if i in keep else [] for i, group in enumerate(chosen)]
 
 
 def _spread(group, share: float):

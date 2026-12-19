@@ -217,6 +217,30 @@ def test_retry_a_failed_summary(db, client, redis_url) -> None:
     assert queued(redis_url) == [str(job_id)]
 
 
+def test_retry_checks_the_limit_when_the_request_holds_no_connection(
+    db, client, monkeypatch
+) -> None:
+    """The limit check opens its own connection. If the request still holds one, parallel
+    retries wait for each other and the small pool runs out (deployment.md, section 4)."""
+    from app.ai.gateway import Gateway
+    from app.db.session import session_factory
+
+    held: list[int] = []
+    original = Gateway.check_limits
+
+    async def check_limits(self, student_id):
+        held.append(session_factory().kw["bind"].pool.checkedout())
+        return await original(self, student_id)
+
+    monkeypatch.setattr(Gateway, "check_limits", check_limits)
+    job_id = add_job(db)
+    add_summary(db, job_id, "ready", "ready")
+    login(STUDENT)
+
+    assert client.post(f"/api/v1/jobs/{job_id}/retry").status_code == 202
+    assert held == [0]
+
+
 def test_retry_a_failed_quiz(db, client) -> None:
     job_id = add_job(db, "quiz")
     quiz_id = uuid.uuid4()

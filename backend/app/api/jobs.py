@@ -72,6 +72,10 @@ async def retry_job(
     session: Session,
     gateway: Annotated[Gateway, Depends(get_gateway)],
 ) -> Job:
+    # The limit check uses its own short session. Give the connection of this request back
+    # first (deployment.md, section 4). Rule 3 (FR-37).
+    await session.commit()
+    await check_token_limit(gateway, user)
     job = await _own_job(session, job_id, user)
     if job.status != "failed":
         raise ProblemError(409, "job_not_failed", "Bu iş başarısız olmadı.")
@@ -79,7 +83,6 @@ async def retry_job(
         raise ProblemError(409, "job_not_retryable", "Bu iş tekrar çalıştırılamaz.")
     if not await _sources_ready(session, job):
         raise ProblemError(409, "source_not_ready", "Seçtiğin kaynaklardan biri hazır değil.")
-    await check_token_limit(gateway, user)  # Rule 3 (FR-37).
     job.status = "waiting"
     job.error_code = job.error_message = job.started_at = job.finished_at = None
     await session.commit()
