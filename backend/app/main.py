@@ -9,8 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+import app.api.courses as courses
 from app.ai.gateway import load_settings
-from app.api import admin, auth, courses, jobs, me, sources
+from app.api import admin, auth, jobs, me, sources
 from app.api.problems import ProblemError, http_problem, problem_response, validation_problem
 from app.services.auth.passwords import dummy_hash
 from app.services.auth.rate_limit import TooManyAttempts
