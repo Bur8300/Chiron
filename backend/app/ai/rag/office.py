@@ -33,6 +33,10 @@ MAIN_TYPES = {
     b"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml": "pptx",
 }
 CONTENT_TYPES_PART = "[Content_Types].xml"
+# Decision of Burak, 19.12.2026 (#170): a DOCX or a PPTX has at most 100,000,000 bytes unpacked,
+# the sum of the sizes in the ZIP directory. zipfile never gives more bytes than that size, and
+# python-docx and python-pptx keep the XML in memory (2 GiB for 5 jobs). A ZIP bomb is refused.
+MAX_UNPACKED_BYTES = 100_000_000
 # The part is a few kilobytes. The API reads at most this much, so a ZIP bomb in this part
 # cannot fill its memory.
 MAX_CONTENT_TYPES_BYTES = 1_000_000
@@ -47,8 +51,11 @@ def detect_format(data: bytes) -> str | None:
     if not data.startswith(ZIP_SIGNATURE):
         return None
     try:
-        with zipfile.ZipFile(BytesIO(data)) as archive, archive.open(CONTENT_TYPES_PART) as part:
-            types = part.read(MAX_CONTENT_TYPES_BYTES)
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            if sum(info.file_size for info in archive.infolist()) > MAX_UNPACKED_BYTES:
+                return None
+            with archive.open(CONTENT_TYPES_PART) as part:
+                types = part.read(MAX_CONTENT_TYPES_BYTES)
     except Exception:  # Not a valid ZIP file, or no readable part list: not a DOCX or a PPTX.
         return None
     return next((fmt for main, fmt in MAIN_TYPES.items() if main in types), None)
