@@ -83,7 +83,7 @@ sequenceDiagram
 
 1. Allowed only when `job.status == "failed"` (`409 job_not_failed`) and `job.type in ("summary", "quiz")` (`409 job_not_retryable`).
 2. Re-verifies that **every originally selected source** still exists and has `status == "ready"` (`409 source_not_ready` if **any** selected source was deleted under `FR-17` or is not ready). Because `summary_sources` and `quiz_sources` use `ON DELETE CASCADE`, deleting one source A from a two-source `{A, B}` job removes A's join row while leaving B intact — checking only non-empty remaining rows would wrongly permit retrying with B alone. Implementation (`WBS-5.3`/`WBS-5.4`) must therefore either store the original selection snapshot (`expected_source_count` or original `source_ids` on the job/summary/quiz record) and verify `len(ready_linked_sources) == expected_source_count`, or mark affected failed summary/quiz jobs non-retryable when a selected source is deleted.
-   **Decided (Burak, 18.12.2026, WBS-5.3):** `summaries` and `quizzes` have the column `source_count` (migration 0008). The retry compares the ready linked sources with it. The summary job does the same check when it starts.
+   **Decided (Burak, 18.12.2026, WBS-5.3):** `summaries` and `quizzes` have the column `source_count` (migration 0009). The retry compares the ready linked sources with it. The summary job does the same check when it starts.
 3. Re-checks monthly token limit (`429 token_limit_reached`).
 4. Resets `status = "waiting"`, clears `error_code`/`error_message`, increments `attempts`, and re-enqueues the job.
 
@@ -220,7 +220,7 @@ WBS-5.2, WBS-5.3 and WBS-5.4 write the following tests **before** implementing `
 | QUZ-03 | `tests/backend/db/test_quiz_generation.py` | FR-23 | `GET /quizzes/{id}` before submission | `submitted=false`, `score=null`, no `result`, no `is_correct` field in options |
 | QUZ-04 | `tests/backend/db/test_quiz_generation.py` | FR-23, FR-24 | `POST /quizzes/{id}/submission` (full and partial answers) | Returns exact `score`, `correct_option_id`, `citation` and `topic_scores`; unanswered counts as wrong; second submit returns `409 quiz_already_submitted` |
 | QUZ-05 | `tests/backend/db/test_quiz_generation.py` | FR-24 | `GET /quizzes/{id}` after submission | Returns saved `submitted=true`, `score`, and full `result` |
-| QUZ-06 | `tests/backend/db/test_quiz_generation.py` | FR-37, NFR-03 | Student over token limit or accessing another student's quiz | `429 token_limit_reached` / `404` (the contract does not tell which IDs exist, access design 6.1) |
+| QUZ-06 | `tests/backend/db/test_quiz_generation.py` | FR-37, NFR-03 | Student over token limit or accessing another student's quiz | `429 token_limit_reached` / `404 Not Found` (the contract does not tell which IDs exist) |
 
 ---
 

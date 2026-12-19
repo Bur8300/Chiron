@@ -15,14 +15,13 @@ import json
 import os
 import stat
 import uuid
-from datetime import time
+from dataclasses import replace
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from app.ai import gateway as gateway_module
-from app.ai.gateway import Gateway, GatewaySettings, get_gateway
+from app.ai.gateway import Gateway, get_gateway
 from app.ai.gateway.client import RouterClient
-from app.ai.gateway.config import ModelConfig
+from app.ai.gateway.config import ModelConfig, load_settings
 from app.ai.gateway.usage import SqlUsageStore
 from app.db.models import User
 from app.db.session import session_factory
@@ -32,7 +31,7 @@ from app.worker import runner
 
 # Model name as the fake provider sees it (without the "openai/" prefix of LiteLLM).
 PRIMARY_MODEL = "deepseek-v4.1-flash"
-# The default monthly limit of backend/gateway.toml (FR-37).
+# The monthly limit of the test gateway (FR-37). QUZ-06 fills it.
 MONTHLY_LIMIT = 3_000_000
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
@@ -115,13 +114,12 @@ def _gateway(fake_llm, monthly_limit: int) -> Gateway:
             ("secondary", "gemma-4-31b", "gemma"),
         )
     ]
-    settings = GatewaySettings(
+    # The EVREN quota, its reset time and the time zone come from backend/gateway.toml.
+    settings = replace(
+        load_settings(env={}),
         models=models,
-        timezone=ZoneInfo("Europe/Istanbul"),
         monthly_token_limit=monthly_limit,
         daily_token_limit=monthly_limit,
-        evren_daily_quota=15_000_000,
-        evren_quota_reset=time(0, 0),
     )
     client = RouterClient(settings, env={"EVREN_API_KEY": "test"})
     return Gateway(settings, client, SqlUsageStore(session_factory()))

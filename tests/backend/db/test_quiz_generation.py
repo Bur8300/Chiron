@@ -298,7 +298,7 @@ def test_a_student_over_the_token_limit_cannot_start_a_quiz(client, db):
 
 def test_a_quiz_of_another_student_is_not_found(client, fake_llm):
     """QUZ-06 (NFR-03), x-access `own`: the API does not tell which IDs exist (as getJob,
-    access design 6.1). summary-quiz.md says 403; the contract and getJob use 404."""
+    access design 6.1)."""
     quiz = make_quiz(client, fake_llm)
 
     assert get_quiz(client, quiz["id"], OTHER_STUDENT).status_code == 404

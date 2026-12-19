@@ -257,6 +257,18 @@ class Job(Base):
     """A background job (FR-01). `user_id` is null for system jobs such as the weekly run."""
 
     __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "week_start IS NULL OR type = 'weekly_planning'",
+            name="week_start_only_for_weekly_planning",
+        ),
+        Index(
+            "uq_jobs_weekly_planning_week",
+            "week_start",
+            unique=True,
+            postgresql_where=text("type = 'weekly_planning' AND week_start IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     user_id: Mapped[uuid.UUID | None] = user_fk(index=True)
@@ -271,6 +283,8 @@ class Job(Base):
         )
     )
     status: Mapped[str] = mapped_column(JOB_STATUS)
+    # Monday date in Europe/Istanbul for scheduled weekly_planning jobs (deployment.md §8).
+    week_start: Mapped[date | None] = mapped_column(Date)
     error_code: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
@@ -416,7 +430,7 @@ class Summary(Base):
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
     pdf_storage_key: Mapped[str | None] = mapped_column(String(512))
-    # The links of a deleted source are gone, so the retry compares with this (migration 0008).
+    # The links of a deleted source are gone, so the retry compares with this (migration 0009).
     source_count: Mapped[int] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = created_at()
 

@@ -498,8 +498,8 @@ def test_administrator_with_assignments_cannot_be_deleted(
 
 
 def test_existing_summaries_and_quizzes_get_their_source_count(alembic_config, sql) -> None:
-    """Migration 0008 (WBS-5.3): the count of the links that are left, at least 1."""
-    command.upgrade(alembic_config, "0007")
+    """Migration 0009 (WBS-5.3): the count of the links that are left, at least 1."""
+    command.upgrade(alembic_config, "0008")
     sql(
         SEED,
         READY_SOURCE,
