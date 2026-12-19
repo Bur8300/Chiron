@@ -1,0 +1,12 @@
+% Warm-up document of the LaTeX engine (summary-quiz.md, section 3.2; #165).
+% The Docker build and CI compile it once, so Tectonic puts each package and font it uses in
+% its cache. The summary job compiles with --only-cached and never downloads a package.
+% When summary.tex.j2 (WBS-5.3) uses a new package or font, add it here too. Otherwise the
+% summary job fails in the image.
+\documentclass{article}
+\usepackage{fontspec}
+\setmainfont{DejaVu Sans} % A system font of the image (fonts-dejavu-core)
+\usepackage[turkish,shorthands=off]{babel}
+\begin{document}
+ÇĞİÖŞÜçğıöşü
+\end{document}
