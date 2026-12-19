@@ -108,6 +108,40 @@ def test_the_job_adds_only_the_new_users(db, monkeypatch):
     )
 
 
+def test_the_job_makes_plans_for_students_without_a_plan(db, monkeypatch):
+    """study-planner.md section 1: new students do not wait for the next Monday."""
+    calls = []
+
+    async def plans(**kwargs):
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(setup, "get_portal", lambda: MockPortal(snapshot="updated"))
+    monkeypatch.setattr(setup, "generate_plans_for_missing_students", plans)
+    job = start_import(db)
+
+    in_loop(runner.run_job(uuid.UUID(job["id"])))
+
+    assert job_row(db, job["id"])["status"] == "done"
+    assert calls == [{}]  # Once, for all students without a plan this week.
+
+
+def test_a_plan_error_does_not_fail_the_saved_import(db, monkeypatch):
+    """The users are saved. The weekly run makes the missing plans later."""
+
+    async def broken(**kwargs):
+        raise RuntimeError("planner")
+
+    monkeypatch.setattr(setup, "get_portal", lambda: MockPortal(snapshot="updated"))
+    monkeypatch.setattr(setup, "generate_plans_for_missing_students", broken)
+    job = start_import(db)
+
+    in_loop(runner.run_job(uuid.UUID(job["id"])))
+
+    assert job_row(db, job["id"])["status"] == "done"
+    assert db("SELECT count(*) FROM users WHERE portal_id = 'OGR-1031'")[0][0] == 1
+
+
 def test_the_job_fails_when_the_portal_is_not_reachable(db, monkeypatch):
     """UC-02: the administrator sees why the import failed. Nothing changes."""
     users = db("SELECT count(*) FROM users")[0][0]

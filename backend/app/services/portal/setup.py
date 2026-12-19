@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models as m
 from app.db.session import session_factory
+from app.services.planner import generate_plans_for_missing_students
 from app.services.portal.adapter import (
     Grades,
     MockPortal,
@@ -393,6 +394,13 @@ async def run_import_job(job: m.Job, deadline: datetime | None) -> None:
         raise JobError(
             "portal_unavailable", "Portala şu an ulaşılamıyor. Lütfen daha sonra tekrar dene."
         ) from error
+    # New students get a plan for this week now, not on the next Monday (study-planner.md
+    # section 1). The import is saved, so a planner error does not fail the job: the weekly run
+    # makes the missing plans later.
+    try:
+        await generate_plans_for_missing_students()
+    except Exception:
+        log.exception("The plans of the new students failed. The weekly run makes them.")
 
 
 HANDLERS["portal_import"] = run_import_job
