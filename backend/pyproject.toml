@@ -28,12 +28,12 @@ dev = [
 
 [tool.pytest.ini_options]
 # Tests live in the root tests/ folder (AGENTS.md section 2).
-testpaths = ["../tests/backend"]
+testpaths = ["../tests/backend", "../tests/security"]
 pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
-src = [".", "../tests/backend"]
+src = [".", "../tests/backend", "../tests/security"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
