@@ -11,6 +11,7 @@ from app.api.deps import Session
 from app.api.problems import ProblemError, problem_response
 from app.db.models import User
 from app.services.auth import passwords, rate_limit, sessions
+from app.services.portal import setup
 
 PREFIX = "/api/v1/auth"
 COOKIE = "chiron_refresh"
@@ -110,6 +111,8 @@ async def activate(
             "activation_failed",
             "Hesap etkinleştirilemedi. Portal numaranı kontrol et veya giriş yapmayı dene.",
         )
+    if user.role == "student":
+        await setup.read_student_grades(session, user)  # FR-11, UC-01 step 4
     token = await sessions.start(session, user)
     await rate_limit.reset(body.portal_id)
     return _token_pair(response, user, token, web=body.client == "web")
@@ -119,7 +122,6 @@ async def activate(
 async def login(
     body: LoginRequest, request: Request, response: Response, session: Session
 ) -> TokenPair:
-    # WBS-3.3 adds the grade read of a student here (FR-11, UC-01 E3).
     await rate_limit.check_ip(rate_limit.client_ip(request))
     await rate_limit.count_attempt(body.portal_id)
     user = await session.scalar(select(User).where(User.portal_id == body.portal_id))
@@ -131,6 +133,8 @@ async def login(
     )
     if user is None or not correct:
         raise ProblemError(401, "login_failed", "Portal numarası veya şifre yanlış.")
+    if user.role == "student":
+        await setup.read_student_grades(session, user)  # FR-11, UC-01 step 4 and E3
     token = await sessions.start(session, user)
     await rate_limit.reset(body.portal_id)
     return _token_pair(response, user, token, web=body.client == "web")

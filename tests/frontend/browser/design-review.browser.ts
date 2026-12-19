@@ -24,7 +24,7 @@ else if(path.endsWith("/quizzes"))json=[{id:"quiz",source_ids:["s"],created_at:"
 else if(path.endsWith("/current"))json={week_start:"2026-12-14",status:"ready",grades_read_at:"2026-12-14T03:00:00Z",items:[{topic:{id:"t",name:"Kimyasal bağlar"},course_id:"c",reason:"below_threshold",success_rate:45,class_average:null,hours:2,steps:[{kind:"review_topic",text:"İyonik ve kovalent bağları karşılaştır."},{kind:"practice_questions",text:"Bağ türleriyle ilgili soruları çöz."}]}]};
 return route.fulfill({json});
 });
-for(const width of [1360,390]){
+for(const width of [1360,390,360]){
 await page.setViewportSize({width,height:980});
 for(const [name,path,r] of [["login","/giris","student"],["courses","/ogrenci/dersler","student"],["sources","/ogrenci/kaynaklar","student"],["questions","/ogrenci/soru-cevap","student"],["summaries","/ogrenci/ozetler","student"],["quizzes","/ogrenci/sinavlar","student"],["plan","/ogrenci/calisma-plani","student"],["teacher","/ogretmen/ogrenciler","teacher"],["admin","/yonetici/ogrenciler","administrator"],["assignments","/yonetici/hesaplar","administrator"],["account","/hesabim","administrator"]]){
 nameLogin=name==="login"; role=r; await page.goto(path);await expect(page.locator("h1")).toBeVisible();await page.waitForTimeout(150);

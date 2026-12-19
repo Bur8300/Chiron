@@ -94,7 +94,7 @@ export function CourseSources({
     setFile(undefined);
     setMessage("");
     if (!next) return;
-    if (!/\.pdf$/i.test(next.name)) setMessage(copy.invalid);
+    if (!/\.(pdf|docx|pptx)$/i.test(next.name)) setMessage(copy.invalid);
     else if (next.size > 32_000_000) setMessage(copy.large);
     else if (!next.size) setMessage(copy.empty);
     else setFile(next);
@@ -209,7 +209,7 @@ export function CourseSources({
                   <input
                     className="sr-only"
                     type="file"
-                    accept=".pdf,application/pdf"
+                    accept=".pdf,.docx,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                     disabled={full || !!busy}
                     onChange={(e) => {
                       choose(e.target.files?.[0]);

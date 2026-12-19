@@ -1,4 +1,4 @@
-"""Source endpoints of the contract (WBS-4.3, sources.md section 5; FR-13, FR-15 to FR-17)."""
+"""Source endpoints of the contract (WBS-4.3, sources.md section 5; FR-13 to FR-17)."""
 
 import logging
 import re
@@ -14,6 +14,7 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
 from app.ai.rag.errors import MESSAGES, STORAGE_UNAVAILABLE
+from app.ai.rag.office import detect_format
 from app.api.deps import OwnCourse, Session, Student
 from app.api.problems import ProblemError
 from app.db.models import MAX_SOURCE_BYTES, Job, Source, StorageDeletion
@@ -24,7 +25,6 @@ from app.worker import queue
 router = APIRouter(prefix="/api/v1", tags=["sources"])
 
 MAX_SOURCES = 20  # For each student and course (FR-13).
-PDF_SIGNATURE = b"%PDF-"
 # The multipart body is a little larger than its file: boundaries, headers and the file name.
 MAX_BODY_BYTES = MAX_SOURCE_BYTES + 64 * 1024
 MAX_FILE_NAME = 255  # sources.file_name
@@ -62,7 +62,9 @@ def _too_large() -> ProblemError:
 
 def _unsupported() -> ProblemError:
     return ProblemError(
-        415, "unsupported_format", "Bu dosya kabul edilmiyor. Kabul edilen biçim: PDF."
+        415,
+        "unsupported_format",
+        "Bu dosya kabul edilmiyor. Kabul edilen biçimler: PDF, DOCX ve PPTX.",
     )
 
 
@@ -113,12 +115,13 @@ async def _read_upload(request: Request) -> tuple[str, bytes]:
         raise _unsupported() from error
 
 
-def _clean_name(name: str) -> str:
+def _clean_name(name: str, file_format: str) -> str:
     """The base name without a path and control characters (PostgreSQL refuses NUL)."""
     name = "".join(char for char in re.split(r"[/\\]", name)[-1] if char.isprintable())
     if len(name) > MAX_FILE_NAME:
-        name = name[: MAX_FILE_NAME - 4] + ".pdf"
-    return name or "kaynak.pdf"
+        extension = f".{file_format}"
+        name = name[: MAX_FILE_NAME - len(extension)] + extension
+    return name or f"kaynak.{file_format}"
 
 
 @router.post("/courses/{course_id}/sources", response_model=SourceOut, status_code=202)
@@ -128,7 +131,10 @@ async def upload_source(
     # End the transaction of the access check. A slow upload must not keep a connection.
     await session.commit()
     name, data = await _read_upload(request)
-    if not data.startswith(PDF_SIGNATURE):
+    # Only .pdf, .docx and .pptx, and the content must match the extension (decision of Metin,
+    # 19.12.2026; rag.md section 3, FR-14).
+    file_format = detect_format(data)
+    if file_format is None or not name.lower().endswith(f".{file_format}"):
         raise _unsupported()
     # Two uploads at the same time can both pass this check. This is accepted (sources.md 5.1).
     count = await session.scalar(
@@ -143,7 +149,7 @@ async def upload_source(
 
     # This order leaves no file without a row, also if the API stops in the middle
     # (assignments.md section 3.1). If a later step fails, the cleanup deletes the file.
-    key = new_source_key()
+    key = new_source_key(file_format)
     await record_files(session, [key])
     await session.commit()
     try:
@@ -158,8 +164,8 @@ async def upload_source(
     source = Source(
         student_id=user.id,
         course_id=course.id,
-        file_name=_clean_name(name),
-        format="pdf",
+        file_name=_clean_name(name, file_format),
+        format=file_format,
         size_bytes=len(data),
         storage_key=key,
         status="processing",
