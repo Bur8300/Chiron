@@ -19,6 +19,7 @@ from app.db.models import MAX_SOURCE_BYTES
 from app.main import app
 from app.services.storage import LocalStorage, StorageError
 from app.worker import queue
+from office_factory import make_docx, make_pptx, make_zip
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
 CLASS = uuid.UUID("00000000-0000-0000-0000-000000000002")
@@ -165,7 +166,34 @@ def test_upload_that_is_not_a_pdf_is_refused(client, db, tmp_path, data):
     # The name ends with .pdf. Only the content counts.
     response = upload(client, data)
     assert_problem(response, 415, "unsupported_format")
-    assert "PDF" in response.json()["detail"]
+    # FR-15: the message lists the accepted formats (FR-13, FR-14).
+    assert all(name in response.json()["detail"] for name in ("PDF", "DOCX", "PPTX"))
+    assert_nothing_saved(db, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("data", "name", "expected"),
+    [
+        (make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.docx", "docx"),
+        (make_pptx([{"title": "Atom"}]), "sunum.pptx", "pptx"),
+        # Only the content counts, also for the name of the file.
+        (make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.pdf", "docx"),
+    ],
+)
+def test_upload_of_a_docx_or_a_pptx_is_accepted(client, db, tmp_path, data, name, expected):
+    """FR-14 (#168): the format comes from the file signature (rag.md section 3)."""
+    response = upload(client, data, name)
+
+    assert response.status_code == 202, response.text
+    assert (response.json()["format"], response.json()["file_name"]) == (expected, name)
+    [source] = db("SELECT storage_key FROM sources")
+    assert source["storage_key"].endswith(f".{expected}")
+    assert (tmp_path / source["storage_key"]).read_bytes() == data
+
+
+@pytest.mark.parametrize("members", [["notes.txt"], ["word/other.xml"], ["ppt/slides/x.xml"]])
+def test_upload_of_a_zip_that_is_not_a_docx_or_a_pptx_is_refused(client, db, tmp_path, members):
+    assert_problem(upload(client, make_zip(members), "arsiv.docx"), 415, "unsupported_format")
     assert_nothing_saved(db, tmp_path)
 
 

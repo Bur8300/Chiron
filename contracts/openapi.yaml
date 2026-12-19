@@ -337,7 +337,7 @@ paths:
       tags: [sources]
       summary: Upload a source
       description: |
-        Accepted formats: PDF (FR-13). DOCX and PPTX only if FR-14 is built.
+        Accepted formats: PDF (FR-13), DOCX and PPTX (FR-14). The content of the file decides the format, not its name.
         Limits: 32 MB (32,000,000 bytes) for each file and 20 sources for each course (FR-13).
         A student splits a larger file into parts (team decision, 06.12.2026).
         The API stores the file and starts a processing job (FR-16).

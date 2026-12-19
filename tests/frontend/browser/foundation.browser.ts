@@ -329,7 +329,7 @@ test("students upload a PDF at 360 px and see the processing result", async ({
     route.fulfill({ json: { ...source, status: "ready" } }),
   );
   await page.goto("/ogrenci/kaynaklar");
-  await page.getByLabel("PDF seç").setInputFiles({
+  await page.getByLabel("Dosya seç").setInputFiles({
     name,
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.7"),

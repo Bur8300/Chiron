@@ -65,7 +65,7 @@ test("course detail lists topics and preserves the course on the source page", a
   await userEvent.click(await screen.findByRole("button", { name: /Kimya/ }));
   await screen.findByText("Mol");
   await userEvent.click(screen.getByRole("link", { name: /Kaynakları yönet/ }));
-  await screen.findByLabelText("PDF seç");
+  await screen.findByLabelText("Dosya seç");
   expect((screen.getByLabelText("Ders") as HTMLSelectElement).value).toBe("b");
 });
 test("an unassigned student sees the administrator handoff", async () => {
@@ -85,15 +85,18 @@ test("validates the file before submitting to the selected course", async () => 
     if (r.url.endsWith("/sources/s")) return Response.json(source);
     return Response.json([]);
   });
-  const picker = await screen.findByLabelText("PDF seç");
+  const picker = await screen.findByLabelText("Dosya seç");
   const u = userEvent.setup({ applyAccept: false });
   await u.upload(picker, new File(["text"], "bad.doc"));
-  await screen.findByText(/Yalnızca PDF/);
+  await screen.findByText(/Yalnızca PDF, DOCX veya PPTX/);
   const large = new File(["x"], "large.pdf", { type: "application/pdf" });
   Object.defineProperty(large, "size", { value: 32000001 });
   await u.upload(picker, large);
   await screen.findByText(/32 MB sınırını/);
   expect(submitted).toBe("");
+  // FR-14 (#168): Word and PowerPoint files pass the check too.
+  await u.upload(picker, new File(["PK"], "notlar.docx"));
+  expect(screen.queryByText(/Yalnızca PDF/)).toBeNull();
   await u.upload(
     picker,
     new File(["%PDF-1.7"], "kitap.pdf", { type: "application/pdf" }),
@@ -136,7 +139,7 @@ test("a lost response refreshes the list without repeating the POST", async () =
     return Response.json(posted ? [source] : []);
   });
   await userEvent.upload(
-    await screen.findByLabelText("PDF seç"),
+    await screen.findByLabelText("Dosya seç"),
     new File(["%PDF-"], "kitap.pdf", { type: "application/pdf" }),
   );
   await userEvent.click(screen.getByRole("button", { name: "Yükle" }));
@@ -154,7 +157,7 @@ test("a full course cannot upload a 21st file", async () => {
     ),
   );
   await screen.findByText(/20 kaynak sınırına/);
-  expect((screen.getByLabelText("PDF seç") as HTMLInputElement).disabled).toBe(
+  expect((screen.getByLabelText("Dosya seç") as HTMLInputElement).disabled).toBe(
     true,
   );
 });
