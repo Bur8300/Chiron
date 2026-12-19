@@ -35,7 +35,7 @@ function Topic({ item }: { item: Item }) {
         { kind: "practice_questions", text: copy.practice },
       ];
   return (
-    <article className="grid min-w-0 gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5 sm:p-6">
+    <article className="plan-topic grid min-w-0 gap-4 py-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className="text-xl font-bold">{item.topic.name}</h2>
         <span className="rounded-full bg-(--soft) px-3 py-1 text-sm font-bold text-(--primary-dark)">
@@ -92,7 +92,7 @@ function Week({ plan }: { plan: Plan }) {
   const hours = plan.items.reduce((sum, item) => sum + item.hours, 0);
   return (
     <>
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-(--navigation) p-5 text-white sm:p-6">
+      <section className="flex flex-wrap items-center justify-between gap-4 week-strip bg-(--navigation) p-5 text-white sm:p-6">
         <div className="grid gap-2">
           <h2 className="flex items-center gap-3 text-lg font-bold">
             <Icon name="calendar" className="shrink-0" />
@@ -114,13 +114,13 @@ function Week({ plan }: { plan: Plan }) {
         )}
       </section>
       {ready ? (
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="grid items-start gap-x-12 lg:grid-cols-2">
           {plan.items.map((item) => (
             <Topic key={item.course_id + item.topic.id} item={item} />
           ))}
         </div>
       ) : (
-        <section className="grid justify-items-start gap-3 rounded-2xl border border-(--border) bg-(--surface) p-6">
+        <section className="grid justify-items-start gap-3 study-panel p-6">
           <h2 className="text-xl font-bold">
             {plan.status === "no_grades" ? copy.noGrades : copy.strong}
           </h2>
@@ -176,7 +176,7 @@ export function StudyPlanPage() {
         ) : state === "loading" ? (
           <p role="status">{copy.loading}</p>
         ) : (
-          <div className="grid justify-items-start gap-4 rounded-xl border border-(--border) bg-(--surface) p-5">
+          <div className="grid justify-items-start gap-4 study-panel p-5">
             <p role={state === "error" ? "alert" : "status"}>
               {state === "error" ? copy.failed : copy.pending}
             </p>

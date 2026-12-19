@@ -269,7 +269,7 @@ test("navigation updates title, focus and mobile menu state", async () => {
     }),
   );
   const heading = await screen.findByRole("heading", {
-    name: "Merak ettiğini sor.",
+    name: "Soru sor",
   });
   expect(document.activeElement).toBe(heading);
   expect(document.title).toBe("Soru sor · Chiron");

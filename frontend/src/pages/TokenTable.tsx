@@ -11,7 +11,7 @@ const dateStyle = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "UTC",
 });
 const field =
-  "min-w-0 w-full min-h-11 rounded-lg border border-(--input-border) bg-(--surface) px-3 font-normal";
+  "min-w-0 w-full min-h-11 study-control border border-(--input-border) px-3 font-normal";
 
 function currentPeriod() {
   const to = new Intl.DateTimeFormat("sv-SE", {
@@ -55,11 +55,11 @@ export function TokenTable({ members }: { members: Schema["StudentRef"][] }) {
   }
   const usage = new Map(data?.map((row) => [row.student.id, row]));
   return (
-    <section className="min-w-0 rounded-2xl border border-(--border) bg-(--surface) p-4 sm:p-6">
+    <section className="min-w-0">
       <h2 className="text-xl font-bold">{copy.usage}</h2>
       <p className="mt-1 text-sm text-(--muted)">{copy.period}</p>
       <form
-        className="my-5 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
+        className="period-form my-5 grid items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (draft.from > draft.to) {
@@ -86,7 +86,7 @@ export function TokenTable({ members }: { members: Schema["StudentRef"][] }) {
             />
           </label>
         ))}
-        <button className="primary-button" type="submit">
+        <button className="primary-button col-span-full" type="submit">
           {copy.apply}
         </button>
       </form>
