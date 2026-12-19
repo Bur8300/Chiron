@@ -185,11 +185,11 @@ The diagram does not show the data stores. All backend components use PostgreSQL
 | CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Built for PDF; FR-14 is Designed (issue #168) | `design/rag.md`, `design/sources.md` |
 | CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
 | CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
-| CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Designed | `design/study-planner.md` |
+| CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Built | `design/study-planner.md` |
 | CMP-08 | Dashboard Service | Success rates and token usage of assigned students | Filters, period | Tables for teachers and administrators | FR-32 to FR-34 | Built | `design/dashboard.md` |
 | CMP-09 | LLM Gateway | Model fallback, token records, limits | Prompt, student, purpose | Answer, token record | FR-35 to FR-37 | Built | `design/gateway.md` |
 | CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker`; `design/deployment.md` section 5 |
-| CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Designed | `design/frontend-foundation.md`, `design/mobile.md`, code in PR #122 |
+| CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Web pages are Built, mobile applications are Designed | `design/frontend-foundation.md`, `design/mobile.md` |
 
 ---
 
@@ -731,7 +731,7 @@ classDiagram
 
 `read_rates` is one SQL query. It gives the success rate of each student in each topic and the average of the class. `weak_topics` applies the rules of FR-28. Below 60% comes first; otherwise 15 points under the class average, with at least 5 graded students. `hours` gives 1 to 4 hours (FR-29).
 
-The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Status: Designed. Note: `design/study-planner.md`.
+The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Status: Built (PR #153, page in PR #156). The import does not call `plan_new_students` yet. Note: `design/study-planner.md`.
 
 #### 3.1.8 CMP-08 — Dashboard Service
 
@@ -928,7 +928,7 @@ Source processing, summary and quiz jobs have 2 minutes (NFR-18). After that, th
 
 The React client uses one session across pages. The diagram groups functions and pages by responsibility.
 The web session follows [PR #122](https://github.com/Bur8300/Chiron/pull/122).
-The role pages and native storage show the target design.
+The web pages of the three roles are built. The native storage shows the target design.
 
 ```mermaid
 classDiagram
@@ -1243,7 +1243,7 @@ sequenceDiagram
 3. The student can open another course. CMP-01 checks that the class of the student takes this course.
 4. The API returns the units and topics in the order of the curriculum. The client also asks for the sources of the student in this course and shows them.
 
-The courses, units and topics come from the portal import (CMP-03). The API reads only PostgreSQL in this use case. So the page also works when the portal is not reachable. Status: Designed, the course endpoints and the page are approved but not merged (PR #154).
+The courses, units and topics come from the portal import (CMP-03). The API reads only PostgreSQL in this use case. So the page also works when the portal is not reachable. Status: Built (PR #154).
 
 **Alternative / exception flows:**
 
@@ -1441,7 +1441,7 @@ sequenceDiagram
 5. The client gets the citations. The API saves the question, the answer and the citations, and sends `answer.done`.
 6. The student clicks a citation. The client shows the passage and its page, slide or heading.
 
-At least 90% of the answers must start in 20 seconds (NFR-09, changed from 10 seconds, issue #158). The embedding, the reranker and the first checked text share this time.
+At least 90% of the answers must start in 20 seconds (NFR-09, team decision; the Requirements Analysis has 10 seconds, issue #158). The embedding, the reranker and the first checked text share this time.
 
 **Alternative / exception flows:**
 
