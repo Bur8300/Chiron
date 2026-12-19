@@ -7,8 +7,10 @@ A second run adds only what is new, so it is safe to run again:
   portal ID is new.
 - Users are added when the portal ID is new. A deleted user comes back as a new account
   that is not active (database design, section 1).
-- Assignments and grades are added only for the new users. The assignments of existing users
-  do not change, because administrators keep them up to date in Chiron (FR-08).
+- Assignments are added when one of their users is new, and grades only for the new users.
+  The assignments of existing users do not change, because administrators keep them up to
+  date in Chiron (FR-08). A new user can only fill a place that has no user, for example the
+  course of a deleted teacher who comes back.
 
 The import reads all portal data first, then writes it in one transaction. If the portal is
 not reachable, `PortalUnavailableError` stops the import and nothing changes.
@@ -191,6 +193,18 @@ async def _insert_assignments(session, assignments, new_users, user_ids, course_
             for t in assignments["teaching"]
         ],
     )
+    # The delete of a teacher leaves the course without a teacher (ON DELETE SET NULL).
+    for t in assignments["teaching"]:
+        if t["teacher_id"] in new_users:
+            await session.execute(
+                update(m.TeachingAssignment)
+                .where(
+                    m.TeachingAssignment.course_id == course_ids[t["course_id"]],
+                    m.TeachingAssignment.class_id == class_ids[t["class_id"]],
+                    m.TeachingAssignment.teacher_id.is_(None),
+                )
+                .values(teacher_id=user_ids[t["teacher_id"]])
+            )
     await _insert_new(
         session,
         m.StudentTeacher,
@@ -201,7 +215,9 @@ async def _insert_assignments(session, assignments, new_users, user_ids, course_
                 "teacher_id": user_ids[a["teacher_id"]],
             }
             for a in assignments["student_teacher"]
-            if a["student_id"] in new_users and a["teacher_id"] in user_ids
+            if (a["student_id"] in new_users or a["teacher_id"] in new_users)
+            and a["student_id"] in user_ids
+            and a["teacher_id"] in user_ids
         ],
     )
     await _insert_new(
@@ -210,7 +226,9 @@ async def _insert_assignments(session, assignments, new_users, user_ids, course_
         [
             {"teacher_id": user_ids[a["teacher_id"]], "administrator_id": user_ids[a["admin_id"]]}
             for a in assignments["teacher_admin"]
-            if a["teacher_id"] in new_users and a["admin_id"] in user_ids
+            if (a["teacher_id"] in new_users or a["admin_id"] in new_users)
+            and a["teacher_id"] in user_ids
+            and a["admin_id"] in user_ids
         ],
     )
     await _insert_new(
@@ -219,7 +237,9 @@ async def _insert_assignments(session, assignments, new_users, user_ids, course_
         [
             {"student_id": user_ids[a["student_id"]], "administrator_id": user_ids[a["admin_id"]]}
             for a in assignments["student_admin"]
-            if a["student_id"] in new_users and a["admin_id"] in user_ids
+            if (a["student_id"] in new_users or a["admin_id"] in new_users)
+            and a["student_id"] in user_ids
+            and a["admin_id"] in user_ids
         ],
     )
 
