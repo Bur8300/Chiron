@@ -39,6 +39,12 @@ class SummaryOut(BaseModel):
     created_at: datetime
 
 
+async def lock_user(session: AsyncSession, user: User) -> None:
+    """Wait for an account deletion of the user. Call it before `check_selection` locks the
+    sources. The quiz endpoint (WBS-5.4) uses the same order."""
+    await session.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+
+
 async def check_selection(
     session: AsyncSession, user: User, course_id: uuid.UUID, source_ids: list[uuid.UUID]
 ) -> None:
@@ -122,8 +128,15 @@ async def create_summary(
     session: Session,
     gateway: Annotated[Gateway, Depends(get_gateway)],
 ) -> SummaryOut:
-    await check_selection(session, user, course.id, selection.source_ids)
+    # The limit check uses its own short session. Give the connection of this request back
+    # first, so that parallel requests do not hold one connection each and wait for a second
+    # one (deployment.md, section 4).
+    await session.commit()
     await check_token_limit(gateway, user)
+    # The account deletion locks the user, then the sources (deletion.py). Take the same order,
+    # so the two never wait for each other.
+    await lock_user(session, user)
+    await check_selection(session, user, course.id, selection.source_ids)
     job = Job(user_id=user.id, type="summary", status="waiting")
     session.add(job)
     await session.flush()

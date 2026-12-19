@@ -27,7 +27,10 @@ from app.ai.generation import PromptPassage
 
 TEMPLATES = Path(__file__).parent / "templates"
 COMPILE_TIMEOUT = 20.0  # seconds (section 3.2)
-MARKER = re.compile(r"\[P(\d+)\]")
+# `[P2]`, or a group of markers like `[P1, P3]` (section 3.1, step 2).
+MARKER = re.compile(r"\[(P\d+(?:\s*,\s*P\d+)*)\]")
+# A control character or a blank line stops the compile, also inside a heading (section 3.1).
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 # Section 3.1, step 2. A backslash first, so the other replacements keep their backslash.
 _SPECIAL = {
     "\\": r"\textbackslash{}",
@@ -80,8 +83,20 @@ class SummaryContent(BaseModel):
 
 
 def escape(text: str) -> str:
-    """Plain text for LaTeX: every special character of section 3.1 is escaped."""
+    """Plain text for LaTeX: every special character of section 3.1 is escaped. A control
+    character, a line break or a tab becomes a space."""
+    # No strip: the text between two markers keeps its spaces ("oluşur [P2]" -> "oluşur (...)").
+    text = re.sub(r"\s+", " ", _CONTROL.sub(" ", text))
     return _SPECIAL_RE.sub(lambda match: _SPECIAL[match.group()], text)
+
+
+def _file_name(name: str) -> str:
+    """A long file name can break after "_" at the end of a line."""
+    return escape(name).replace(r"\_", r"\_\allowbreak{}")
+
+
+def _numbers(group: str) -> list[int]:
+    return [int(number) for number in re.findall(r"\d+", group)]
 
 
 def parse_summary(text: str, passages: dict[int, PromptPassage]) -> SummaryContent:
@@ -92,7 +107,8 @@ def parse_summary(text: str, passages: dict[int, PromptPassage]) -> SummaryConte
     except (ValueError, ValidationError) as error:
         raise InvalidSummary(f"The answer is not the summary JSON: {error}") from error
     unknown = sorted(
-        {int(n) for value in _strings(summary) for n in MARKER.findall(value)} - set(passages)
+        {n for value in _strings(summary) for g in MARKER.findall(value) for n in _numbers(g)}
+        - set(passages)
     )
     if unknown:
         markers = ", ".join(f"P{n}" for n in unknown)
@@ -112,9 +128,9 @@ def render_summary(
     passages = passages or {}
 
     def latex(value: str) -> str:
-        parts = MARKER.split(value)  # Text, index, text, index, ...
+        parts = MARKER.split(value)  # Text, marker group, text, marker group, ...
         out = [
-            escape(part) if i % 2 == 0 else _location(passages, int(part))
+            escape(part) if i % 2 == 0 else _locations(passages, _numbers(part))
             for i, part in enumerate(parts)
         ]
         return "".join(out)
@@ -125,7 +141,7 @@ def render_summary(
     return template.render(
         **data,
         course=escape(course),
-        file_names=", ".join(escape(name) for name in file_names),
+        file_names=", ".join(_file_name(name) for name in file_names),
         day=day.strftime("%d.%m.%Y"),
     )
 
@@ -169,18 +185,22 @@ async def compile_pdf(latex: str, *, timeout: float, offline: bool = True) -> by
         return pdf.read_bytes()
 
 
-def _location(passages: dict[int, PromptPassage], index: int) -> str:
-    passage = passages.get(index)
-    if passage is None:  # parse_summary rejects it. Keep the PDF readable anyway.
-        return ""
-    name = escape(passage.file_name)
+def _locations(passages: dict[int, PromptPassage], numbers: list[int]) -> str:
+    """`(file, s.~3)`, or `(file, s.~1; file, s.~3)` for a group of markers."""
+    found = [_location(passages[n]) for n in numbers if n in passages]
+    # parse_summary rejects an unknown marker. Keep the PDF readable anyway.
+    return f"({'; '.join(found)})" if found else ""
+
+
+def _location(passage: PromptPassage) -> str:
+    name = _file_name(passage.file_name)
     if passage.page is not None:
-        return f"({name}, s.~{passage.page})"
+        return f"{name}, s.~{passage.page}"
     if passage.slide is not None:
-        return f"({name}, slayt~{passage.slide})"
+        return f"{name}, slayt~{passage.slide}"
     if passage.heading:  # A DOCX (rag.md 3.2). The heading comes from the file, so escape it.
-        return f"({name}, “{escape(passage.heading)}”)"
-    return f"({name})"
+        return f"{name}, “{escape(passage.heading)}”"
+    return name
 
 
 def _strings(summary: SummaryContent) -> list[str]:

@@ -49,7 +49,7 @@ ERRORS = {
     "ai_unavailable": (
         "Yapay zeka servisi şu an yanıt vermiyor. Lütfen daha sonra tekrar deneyin."
     ),
-    "token_limit_reached": "Aylık yapay zeka kullanım sınırına ulaştınız.",
+    "token_limit_reached": "Yapay zekâ kullanım sınırına ulaştın.",  # Daily or monthly.
     "source_not_ready": "Seçtiğin kaynaklardan biri silindi ya da hazır değil.",
 }
 

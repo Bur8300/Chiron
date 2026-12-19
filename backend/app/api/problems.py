@@ -95,7 +95,8 @@ async def validation_problem(request: Request, error: RequestValidationError) ->
     return _problem(422, "validation_error", "İstek geçerli değil.", errors=errors)
 
 
-TOKEN_LIMIT_DETAIL = "Aylık yapay zeka kullanım sınırına ulaştın."
+# The daily or the monthly limit (FR-37). The same text as the question endpoint (#126).
+TOKEN_LIMIT_DETAIL = "Yapay zekâ kullanım sınırına ulaştın."
 
 
 async def check_token_limit(gateway: "Gateway", user) -> None:

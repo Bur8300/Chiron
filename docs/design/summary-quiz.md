@@ -77,7 +77,7 @@ sequenceDiagram
 | `invalid_ai_output` | Malformed JSON, fewer than 5 valid grounded questions, invalid passage/topic IDs | `Üretilen içerik doğrulanamadı. Lütfen tekrar deneyin.` |
 | `pdf_compile_failed` | LaTeX compilation exits non-zero or produces no PDF | `Özet PDF dosyası oluşturulamadı. Lütfen tekrar deneyin.` |
 | `ai_unavailable` | All LLM gateway providers fail (`gateway.md` §4.4) | `Yapay zeka servisi şu an yanıt vermiyor. Lütfen daha sonra tekrar deneyin.` |
-| `token_limit_reached` | Monthly student token limit exceeded during execution | `Aylık yapay zeka kullanım sınırına ulaştınız.` |
+| `token_limit_reached` | Daily or monthly student token limit exceeded during execution | `Yapay zekâ kullanım sınırına ulaştın.` (the same text as the question endpoint) |
 
 **Retry rules (`POST /api/v1/jobs/{job_id}/retry`):**
 
@@ -135,7 +135,7 @@ To satisfy both **NFR-21** (≥ 95% PDF compilation rate) and **NFR-07** (no LaT
 
 - **Engine (aligned with `Charter.md`, `ProjectPlan.md` WBS-5.3, and `deployment.md` §12):** **`Tectonic`** (native XeTeX/UTF-8 engine in a single small binary, keeping the worker Docker image much smaller than TeX Live). Use `\usepackage{fontspec}` with a bundled UTF-8 font supporting all Turkish glyphs (`ç, ğ, ı, İ, ö, ş, ü`, for example `DejaVu Sans` / `Noto Sans`) and `\usepackage[turkish]{babel}` (with `shorthands=off` so `=` and `:` never break macros).
 - **Offline package bundle in Docker (`WBS-9.2`):** compile a warm-up template during the Docker image build so Tectonic's TeX bundle cache is baked into the image and worker jobs never download packages at runtime.
-  **WBS-5.3:** the warm-up command is `python -m app.ai.latex`. CI runs it before the tests. The font is TeX Gyre Heros from the Tectonic bundle, so the repository has no font file.
+  **WBS-5.3:** `backend/app/ai/templates/warmup.tex` has the preamble of `summary.tex.j2`. The Docker build (#166) compiles it, so the cache has every package and font of the template. A test checks that the two preambles stay the same. CI also runs `python -m app.ai.latex`, which compiles a sample summary. The font is DejaVu Sans from the Tectonic bundle: it has the Turkish letters and the symbols of the courses (`CO₂`, `⇌`, `∈`, Greek letters), and it needs no system font.
 - **Page setup:** A4 portrait, 18 mm margins, clean `11pt` readable typography so the PDF opens comfortably on both desktop and phone screens (`FR-21`, `FR-39`).
 - **Structure:** header block (course name, summary title, generation date, list of source file names), short overview paragraph, numbered summary sections with bullet points and key-term definitions, and a brief footer noting the summary is generated from the student's selected sources.
 - **Security sandbox:** run `tectonic --untrusted --only-cached` (disables shell-escape and network access) in an isolated temporary directory with a 20-second process timeout. Delete the temp directory after uploading the compiled PDF to Cloud Storage (`summaries.pdf_storage_key`).

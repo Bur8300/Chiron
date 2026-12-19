@@ -186,3 +186,39 @@ def test_a_docx_passage_is_located_by_its_heading(app_database, sql):
     assert passages[0].location == "notlar.docx, “Kimyasal Bağlar”"
     assert "## Kimyasal Bağlar" in block
     assert "[P1] (notlar.docx, “Kimyasal Bağlar”)" in block
+
+
+def test_many_small_groups_keep_passages_from_the_whole_file(app_database, sql):
+    """Section 2, step 4: groups are left out at even places, not from the start. Here each of
+    200 DOCX headings has one passage, and the budget is enough for about 40 of them."""
+    seed(sql, {})
+    add_source(sql, SOURCE_C, "notlar.docx", "docx")
+    texts = [f"Bölüm {n:03d} hakkında kısa bir açıklama burada yazılıdır." for n in range(200)]
+    add_docx_passages(sql, SOURCE_C, [(f"Başlık {n:03d}", [t]) for n, t in enumerate(texts)])
+    budget = sum(count_tokens(t) for t in texts) // 5
+
+    numbers = [texts.index(p.text) for p in load([SOURCE_C], budget=budget)]
+
+    assert 30 <= len(numbers) <= 40
+    assert numbers == sorted(numbers)
+    assert numbers[0] < 10 and numbers[-1] >= 190  # The start and the end of the file.
+    gaps = [b - a for a, b in zip(numbers, numbers[1:], strict=False)]
+    assert max(gaps) <= 2 * min(gaps) + 2  # Evenly spread.
+
+
+def test_each_large_source_keeps_passages(app_database, sql):
+    """Section 2, step 4: with two large sources, both keep passages. The PDF lists both."""
+    seed(sql, {})
+    add_source(sql, SOURCE_B, "birinci.docx", "docx")
+    add_source(sql, SOURCE_C, "ikinci.docx", "docx")
+    first = [f"Birinci kaynağın {n}. başlığındaki açıklama metni." for n in range(100)]
+    second = [f"İkinci kaynağın {n}. başlığındaki açıklama metni." for n in range(100)]
+    add_docx_passages(sql, SOURCE_B, [(f"A{n}", [t]) for n, t in enumerate(first)])
+    add_docx_passages(sql, SOURCE_C, [(f"B{n}", [t]) for n, t in enumerate(second)])
+    budget = sum(count_tokens(t) for t in first + second) // 10
+
+    passages = load([SOURCE_B, SOURCE_C], budget=budget)
+
+    assert sum(count_tokens(p.text) for p in passages) <= budget
+    assert any(p.text in first for p in passages)
+    assert any(p.text in second for p in passages)
