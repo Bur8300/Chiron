@@ -135,6 +135,14 @@ def test_contract_and_database_use_the_same_source_limit(contract: dict) -> None
     assert size["maximum"] == MAX_SOURCE_BYTES
 
 
+def test_source_file_operations_document_storage_errors(contract: dict) -> None:
+    """The upload and the download give 503 if the storage fails (sources.md, section 5)."""
+    for operation_id in ("uploadSource", "downloadSourceFile"):
+        response = operation(contract, operation_id)["responses"].get("503")
+        assert response == {"$ref": "#/components/responses/StorageUnavailable"}, operation_id
+    assert "StorageUnavailable" in contract["components"]["responses"]
+
+
 # ---------------------------------------------------------------- study plan design (WBS-6.1)
 
 
@@ -159,6 +167,15 @@ def test_study_plan_contract_matches_planner_design(contract: dict) -> None:
 
     step = schemas["StudyStep"]["properties"]
     assert step["kind"]["enum"] == ["review_topic", "practice_questions"]
+
+
+def test_study_plan_has_the_date_of_the_grades(contract: dict) -> None:
+    """UC-12 A1: the plan notes the date of its grades, also when the portal did not answer."""
+    plan = contract["components"]["schemas"]["StudyPlan"]
+    assert "grades_read_at" in plan["required"]
+    date = plan["properties"]["grades_read_at"]
+    assert date["type"] == ["string", "null"]
+    assert date["format"] == "date-time"
 
 
 # ---------------------------------------------------------------- mobile design (WBS-12.1)

@@ -231,3 +231,33 @@ test('activation uses the web contract and 429 keeps Retry-After without retry',
   expect(result.response.headers.get('Retry-After')).toBe('60')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+test('refresh service failures stay retryable instead of looking like an anonymous session', async () => {
+  const { api } = setup(() => Response.json({ type: 'about:blank', status: 503, code: 'unavailable', title: 'Unavailable' }, { status: 503 }))
+  await expect(api.refresh()).rejects.toMatchObject({ status: 503, problem: { code: 'unavailable' } })
+})
+
+test('terminal protected 401 notifies the session owner, but login failure does not', async () => {
+  const onSessionExpired = vi.fn()
+  const api = createWebApi({ baseUrl: origin, fetch: async () => problem(), onSessionExpired })
+  await api.login({ portal_id: 'test', password: 'test-password' })
+  expect(onSessionExpired).not.toHaveBeenCalled()
+  // A failed login blocks automatic cookie recovery on protected requests.
+  await api.client.GET('/api/v1/me')
+  expect(onSessionExpired).not.toHaveBeenCalled()
+  const active = createWebApi({ baseUrl: origin, fetch: async () => problem(), onSessionExpired })
+  await active.client.GET('/api/v1/me')
+  expect(onSessionExpired).toHaveBeenCalledTimes(1)
+})
+
+test('a failed sign-in after explicit logout cannot restore the previous session', async () => {
+  const { api, fetch } = setup(r => {
+    if (r.url.endsWith('/logout')) return new Response(null, { status: 204 })
+    if (r.url.endsWith('/refresh')) return token('previous-session')
+    return problem()
+  })
+  await api.logout()
+  await api.login({ portal_id: 'OGR-1001', password: 'wrong-password' })
+  expect(await api.refresh()).toBe(false)
+  expect(fetch.mock.calls.some(([r]) => r.url.endsWith('/refresh'))).toBe(false)
+})

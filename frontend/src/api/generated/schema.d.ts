@@ -1056,6 +1056,12 @@ export interface components {
              */
             status: "ready" | "no_weak_topics" | "no_grades";
             items: components["schemas"]["StudyPlanItem"][];
+            /**
+             * Format: date-time
+             * @description When Chiron read the grades of this plan from the portal (UC-12 A1). A later grade read does not change it.
+             *     `null`: Chiron has not read the grades of the student yet.
+             */
+            grades_read_at: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1202,6 +1208,15 @@ export interface components {
         };
         /** @description A selected source is not ready (`source_not_ready`, FR-16). */
         SourceNotReady: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The file storage does not answer (`storage_unavailable`). The user can try again. */
+        StorageUnavailable: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1579,6 +1594,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getSource: {
@@ -1652,6 +1668,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getPassage: {
