@@ -181,7 +181,7 @@ The diagram does not show the data stores. All backend components use PostgreSQL
 |---|---|---|---|---|---|---|---|
 | CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built | `design/sessions.md` |
 | CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
-| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter is built, the import is in PR #143 and PR #144 |
+| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter and the setup import are built, the import job and the grade read are in PR #144 |
 | CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF file | Passages, source status | FR-13, FR-15 to FR-17; FR-14 is not in v1.0 | Built | `design/rag.md`, `design/sources.md` |
 | CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
 | CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
@@ -399,11 +399,11 @@ classDiagram
 
 `PortalAdapter` is the only connection to the school portal. The other components do not know which portal is behind it. `MockPortal` reads JSON files with mock data (NFR-05). A real adapter can replace it. Each operation raises `PortalUnavailableError` when the portal is not reachable.
 
-`import_portal` reads all portal data first. Then it writes the data in one transaction, so a failed import changes nothing. A second import adds only new accounts with their assignments, and new courses, units and topics. It does not change the assignments of existing users, because administrators change them in Chiron (FR-08). `run_import_job` runs the import in the worker (CMP-10).
+`import_portal` reads all portal data first. Then it writes the data in one transaction, so a failed import changes nothing. A second import adds only what is new: accounts with their assignments and grades, classes, courses, units, topics and assessments. It does not change the assignments of existing users, because administrators change them in Chiron (FR-08). `run_import_job` runs the import in the worker (CMP-10).
 
 `read_student_grades` runs at activation and at login (FR-11). It replaces the stored grades of the student and saves the time of the read. If the portal is not reachable, the student keeps the last grades, and the login continues (UC-01 E3). The weekly run of CMP-07 reads the grades of each class.
 
-Status: The adapter is built. The import and the grade read are in review (PR #143, PR #144). Note: `design/portal-data.md`.
+Status: The adapter and the setup import are built (PR #143). The import job and the grade read are in review (PR #144). Note: `design/portal-data.md`.
 
 #### 3.1.4 CMP-04 — Source Service
 
@@ -582,7 +582,7 @@ classDiagram
 
 `build_messages` writes the prompt with numbered passages and escapes their text (NFR-07). `MarkerFilter` checks the citations during the stream. It holds back the text until the first valid marker and removes unknown markers. So the student never sees an answer without a citation (FR-19).
 
-The LLM request goes through the gateway (CMP-09). The embedder and the reranker call EVREN directly. They do not count for the token limit of the student. Status: Designed, the code is in a draft PR (PR #126). Note: `design/rag.md` sections 7 to 9.
+The LLM request goes through the gateway (CMP-09). The embedder and the reranker call EVREN directly. They do not count for the token limit of the student. Status: Designed, the code is in review (PR #126). Note: `design/rag.md` sections 7 to 9.
 
 `top_k` is 8 and `rerank_threshold` is 0.1.
 
@@ -1187,8 +1187,8 @@ sequenceDiagram
     alt List is empty
         C-->>U: No courses yet, contact the administrator
     else List has courses
-        C-->>U: Courses with subject and class
-        U->>C: Open a course
+        C-->>U: Courses with name and class
+        U->>C: Open a course, the first one is open at the start
         C->>X: GET /courses/{id}
         X->>D: get_own_course
         alt Not a course of the student
@@ -1209,11 +1209,11 @@ sequenceDiagram
 **Main success flow:**
 
 1. The student opens the courses page. The API reads the class of the student from the database. It returns the courses that this class takes.
-2. The client shows each course with its subject and class. The student does not type any course data.
-3. The student opens a course. CMP-01 checks that the class of the student takes this course.
+2. The client shows each course with its name and class, and opens the first course. The student does not type any course data.
+3. The student can open another course. CMP-01 checks that the class of the student takes this course.
 4. The API returns the units and topics in the order of the curriculum. The client also asks for the sources of the student in this course and shows them.
 
-The courses, units and topics come from the portal import (CMP-03). The API reads only PostgreSQL in this use case. So the page also works when the portal is not reachable. The course endpoints are in a draft PR (PR #154).
+The courses, units and topics come from the portal import (CMP-03). The API reads only PostgreSQL in this use case. So the page also works when the portal is not reachable. Status: Designed, the course endpoints and the page are approved but not merged (PR #154).
 
 **Alternative / exception flows:**
 
@@ -1639,6 +1639,7 @@ sequenceDiagram
         A-->>C: 200 with the success rates
         C-->>U: Students with topic success rates
     end
+    Note over C: The first period is the current month
     U->>C: Choose a period
     C->>X: GET /dashboard/token-usage with from and to
     X->>A: get_dashboard_token_usage(staff)
@@ -1669,9 +1670,10 @@ sequenceDiagram
 
 1. The teacher opens the dashboard. CMP-01 reads the role from the database.
 2. The service finds the students that are assigned to the teacher in the subject of the teacher. It returns their success rate in each topic of this subject.
-3. The teacher chooses a period. The client asks for the token usage with the two dates.
+3. The client first shows the token usage of the current month. The teacher can choose another period. The client asks for the token usage with the two dates.
 4. The API returns the tokens and the number of AI requests of each assigned student. The numbers include the use in all subjects.
-5. The teacher can open one student. The service checks the assignment again.
+5. The teacher can filter both tables by class. The client does this without a new request.
+6. The teacher can open one student. The service checks the assignment again.
 
 **Alternative / exception flows:**
 
@@ -1679,7 +1681,7 @@ sequenceDiagram
 - **E1, student of another teacher:** `404 not_found`, the same answer as for an unknown ID. So the API does not tell which students exist.
 - **Another subject:** if a teacher sends the ID of another subject, the API returns `403 forbidden`.
 - **Student without grades:** the student is in the list, and the client shows that there is no success data. It does not show 0%.
-- **Invalid period:** `422 validation_error` if a date is not valid or the start is after the end.
+- **Invalid period:** if the start is after the end, the client shows a message and sends no request. The API also checks the dates and returns `422 validation_error`.
 - **Student role:** a student gets `403 forbidden` for all dashboard requests.
 
 #### 3.2.11 UC-10 — Monitor students across subjects
@@ -1732,7 +1734,7 @@ sequenceDiagram
 
 1. The administrator opens the dashboard. The service finds the students that are assigned to this administrator.
 2. The API returns the success rates in all subjects. For a teacher, it returns only one subject.
-3. The administrator filters by subject and class. The client shows only the rows that fit. The API accepts the same two filters.
+3. The administrator filters by subject and class. The client shows only the rows that fit, without a new request. The class filter also changes the token table. The subject filter does not, because the usage is for all subjects. The API accepts the same two filters for the success rates.
 4. The administrator chooses a period. The API returns the token usage of each student.
 
 **Alternative / exception flows:**
@@ -1884,7 +1886,7 @@ sequenceDiagram
 | **Related functional requirement(s)** | FR-38 to FR-41 |
 | **Actor(s)** | UT-01, UT-02, UT-03 |
 | **Participating components** | CMP-01 — Auth and Access Service, CMP-04 — Source Service, CMP-06 — Summary and Quiz Service, CMP-11 — Client Application |
-| **Pre-condition(s)** | The app runs on Android 10+ or iOS 15+. |
+| **Pre-condition(s)** | The app runs on Android 10+ with an updated Android System WebView (Chrome 111+), or on iOS 16.4+. |
 | **Post-condition(s)** | Same account and data as on the web. |
 
 **Sequence diagram:**
@@ -1942,7 +1944,7 @@ sequenceDiagram
 5. The student opens a summary. The viewer of the phone cannot send the access token. So the app downloads the PDF itself.
 6. The app saves the PDF in its own storage and opens it in the viewer of the phone.
 
-On the web, the refresh token is in a cookie that JavaScript cannot read. The mobile app sends the token in the request body. Status: Designed. Note: `design/mobile.md`.
+On the web, the refresh token is in a cookie that JavaScript cannot read. The mobile app sends the token in the request body. The web build does not run on older WebViews, so the team changed the minimum versions of NFR-16 (iOS 15 before, PR #163). Status: Designed. Note: `design/mobile.md`.
 
 **Alternative / exception flows:**
 
