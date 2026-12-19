@@ -21,7 +21,7 @@
 **Dependencies and limits:**
 
 - Dependencies `WBS-4.1` (`docs/design/rag.md`, PR #111) and the RAG schema (`passages.is_short`, `source_toc_entries`, PR #113) are merged on `main`.
-- WBS-5.3 built the summary job (`backend/app/ai/summary.py`). The quiz generation code (WBS-5.4) does not exist yet. WBS-10.2 measures the compile rate (`NFR-21`, ≥ 95%).
+- WBS-5.3 built the summary job (`backend/app/ai/summary.py`). WBS-5.4 built the quiz job (`backend/app/ai/quiz.py`, `backend/app/ai/prompts/quiz.py`) and quiz API (`backend/app/api/quizzes.py`). WBS-10.2 measures the compile rate (`NFR-21`, ≥ 95%).
 - Flashcards (`FR-26`, Could) are out of the Must baseline for WBS-5.3 and WBS-5.4.
 
 ---
@@ -228,5 +228,5 @@ WBS-5.2, WBS-5.3 and WBS-5.4 write the following tests **before** implementing `
 
 - **Q1 (Proposal — Metin / Berkay, WBS-4.3 / WBS-5.3):** Confirm the 12,000-token single-pass unit-sampling budget in Section 2 (step 4) as the resolution for `rag.md` §12's large-source summary open point, and share one passage-loading helper (`source_toc_entries` + `is_short` filter) between WBS-4.4 and WBS-5.3/5.4.
 - **Q2 (Decided — Hasan / Berkay, WBS-5.1 / WBS-9.2):** Use **`Tectonic`** (aligned with `Charter.md`, `ProjectPlan.md` WBS-5.3, and `deployment.md` §12) with its package cache and Turkish UTF-8 font baked into the worker Docker image (`PR #131`) so summary jobs run offline with `--untrusted --only-cached`.
-- **Q3 (Contract check — Burak):** When a student deletes a source (`FR-17`) after taking a quiz, `quiz_questions.passage_id` becomes `NULL` (`ON DELETE SET NULL`), whereas `QuizResult.questions[].citation` in `contracts/openapi.yaml` is currently non-nullable. Propose either making `citation` nullable when the source is deleted or storing a lightweight citation snapshot (`file_name`, `location_label`, `excerpt`) on `quiz_questions` so past quiz results keep their citations.
+- **Q3 (Decided — Hasan / Faruk, 19.12.2026, WBS-5.4):** When a student deletes a source (`FR-17`) after creating or submitting a quiz, `quiz_questions.passage_id` becomes `NULL` (`ON DELETE SET NULL`). `contracts/openapi.yaml` keeps `QuizResult.questions[].citation` required and allows `null` (`anyOf: [Citation, null]`), so reopening a submitted quiz returns `citation: null` cleanly instead of failing.
 - **Q4 (Scope — Team):** Confirm `FR-26` (flashcards, Could) stays deferred until after core WBS-5.3 and WBS-5.4 pass evaluation.

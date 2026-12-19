@@ -260,5 +260,9 @@ def test_quiz_contract_hides_answers_before_submit_and_scores_after(contract: di
 
     result = schemas["QuizResult"]
     assert set(result["required"]) == {"score", "questions", "topic_scores"}
-    q_result_req = set(result["properties"]["questions"]["items"]["required"])
+    q_result = result["properties"]["questions"]["items"]
+    q_result_req = set(q_result["required"])
     assert {"correct_option_id", "is_correct", "citation"} <= q_result_req
+    citation_variants = q_result["properties"]["citation"]["anyOf"]
+    assert {"$ref": "#/components/schemas/Citation"} in citation_variants
+    assert {"type": "null"} in citation_variants

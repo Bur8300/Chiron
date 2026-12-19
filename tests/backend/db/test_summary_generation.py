@@ -207,16 +207,7 @@ def test_a_slow_job_fails_with_timeout(client, fake_llm, monkeypatch, tmp_path):
 # with all sources deleted. This is the open case of summary-quiz.md, section 1.2, rule 2.
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
-        "summaries",
-        pytest.param(
-            "quizzes",
-            marks=pytest.mark.xfail(strict=True, reason="WBS-5.4 builds the quiz endpoints"),
-        ),
-    ],
-)
+@pytest.mark.parametrize("kind", ["summaries", "quizzes"])
 def test_retry_after_one_of_two_sources_is_deleted(client, db, kind):
     """SUM-04 (FR-17, FR-25): the student selected A and B, and then deleted A. B is ready,
     but the retry must not make a summary or a quiz of B alone."""

@@ -19,6 +19,7 @@ from app.api import (
     me,
     passages,
     questions,
+    quizzes,
     sources,
     study_plans,
     summaries,
@@ -82,6 +83,7 @@ app.include_router(sources.router)
 app.include_router(questions.router)
 app.include_router(passages.router)
 app.include_router(summaries.router)
+app.include_router(quizzes.router)
 app.include_router(study_plans.router)
 
 

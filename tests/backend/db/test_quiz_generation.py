@@ -1,14 +1,12 @@
 """Tests of the quiz job and the quiz endpoints (WBS-5.2, summary-quiz.md section 6: QUZ-01 to
 QUZ-06).
 
-These tests come before the code (test-first). WBS-5.4 builds the quiz job and the endpoints.
+These tests came before the code (test-first). WBS-5.4 built the quiz job and endpoints.
 The tests use only the contract endpoints, the worker and the fake LLM provider (see
 generation_fakes.py). The fake model answers with the JSON of summary-quiz.md, section 4.2.
 The prompt gives the passages as `[P1]`, `[P2]`, ... and the topics as `[T1]`, `[T2]`, ...
 (section 2, step 5 and section 4.2, step 1). The tests use the first indexes, so they do not
 depend on the order of the prompt.
-
-The strict `xfail` keeps CI green until WBS-5.4. Then remove `pytestmark`.
 """
 
 import pytest
@@ -31,8 +29,6 @@ from generation_fakes import (
     seed,
     use_fake_gateway,
 )
-
-pytestmark = pytest.mark.xfail(strict=True, reason="WBS-5.4 builds the quiz job and endpoints")
 
 PASSAGE_COUNT = sum(len(texts) for texts in PASSAGES.values())
 
