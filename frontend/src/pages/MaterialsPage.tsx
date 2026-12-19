@@ -334,7 +334,7 @@ function JobRow({
   }
   return (
     <article className="work-row grid gap-2 border-t border-(--border) py-5">
-      <h3 className="font-semibold">{files}</h3>
+      <h3 className="font-semibold">{files || copy.missing}</h3>
       <div className="flex flex-wrap justify-between gap-2 text-sm">
         <time className="text-(--muted)" dateTime={item.created_at}>
           {date.format(new Date(item.created_at))}

@@ -79,3 +79,41 @@ test("mobile summary download and quiz generation", async ({ page }, info) => {
   await page.evaluate(() => window.scrollTo(0, 0));
   await check("quiz");
 });
+
+for (const width of [360, 1360]) {
+  test(`saved quiz after source deletion at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const topic = { id: "t", name: "Mol" };
+    const questions = Array.from({ length: 5 }, (_, i) => ({
+      id: String(i), text: "Soru " + (i + 1), topic,
+      options: ["A", "B", "C", "D"].map((text) => ({ id: text + i, text })),
+    }));
+    const quiz = {
+      id: "saved", course_id: "c", source_ids: [], submitted: true, score: 0,
+      created_at: "2026-12-18T13:00:00Z", job: { id: "j", status: "done" },
+    };
+    const result = {
+      score: 0, topic_scores: [{ topic, correct: 0, total: 5 }],
+      questions: questions.map((q) => ({
+        question_id: q.id, selected_option_id: null, correct_option_id: q.options[0].id,
+        is_correct: false, citation: null,
+      })),
+    };
+    const responses: Record<string, unknown> = {
+      refresh: { access_token: "token", token_type: "bearer", expires_in: 900 },
+      me: { id: "student", portal_id: "mock", full_name: "Test", role: "student" },
+      courses: [{ id: "c", name: "Kimya", class_name: "10-A" }],
+      sources: [], quizzes: [quiz], saved: { ...quiz, questions, result },
+    };
+    await page.route("**/api/v1/**", (route) => {
+      const key = new URL(route.request().url()).pathname.split("/").pop()!;
+      return route.fulfill({ json: responses[key] });
+    });
+    await page.goto("/ogrenci/sinavlar");
+    await expect(page.getByRole("heading", { name: "Silinmiş kaynak" })).toBeVisible();
+    await page.getByText("Sonucu gör").click();
+    await expect(page.getByText("Mol · 0/5")).toBeVisible();
+    await expect(page.getByText("Sınavı gönder")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
