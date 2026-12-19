@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
@@ -181,6 +181,30 @@ def test_usage_of_yesterday_does_not_count_today(harness):
     ask(harness)
 
     assert harness.client.called() == ["primary"]
+
+
+def test_the_day_of_the_student_starts_at_the_reset_time_of_evren(make_harness):
+    # Section 5.3: the day of the student and the day of EVREN are the same (03:00 Istanbul).
+    # START is 12:00 in Istanbul. Usage at 02:00 today belongs to yesterday.
+    settings = make_settings(evren_quota_reset=time(3, 0))
+    h = make_harness(settings)
+    h.store.add(400_000, at=TODAY + timedelta(hours=2))
+
+    ask(h)
+
+    assert h.client.called() == ["primary"]
+
+
+def test_daily_limit_after_the_reset_time_resets_at_the_next_reset_time(make_harness):
+    settings = make_settings(evren_quota_reset=time(3, 0))
+    h = make_harness(settings)
+    h.store.add(400_000, at=TODAY + timedelta(hours=3))
+
+    with pytest.raises(TokenLimitReached) as error:
+        ask(h)
+
+    assert error.value.resets_at == NEXT_DAY + timedelta(hours=3)
+    assert h.client.calls == []
 
 
 def test_both_limits_reached_resets_at_is_the_later_time(harness):
