@@ -5,7 +5,7 @@
 | WBS activity | WBS-6.1 Study plan design (task T-06, deliverables D-01, D-02, D-03, issues #67, #68) |
 | Owner | Hasan Yalçın Arıkanoğlu |
 | Reviewer | Abdullah Faruk Özbek |
-| Used by | WBS-6.2 planner tests (Metin / Hasan), WBS-6.3 planner service (Hasan), WBS-6.4 study plan page (Faruk) |
+| Used by | WBS-6.2 planner tests (Faruk, [#79](https://github.com/Bur8300/Chiron/issues/79)), WBS-6.3 planner service (Hasan), WBS-6.4 study plan page (Faruk) |
 | Status | Draft, 16.12.2026 (updated after Faruk, Burak and Berkay review) |
 
 **Sources:**
@@ -206,7 +206,10 @@ Every student with weak topics therefore still receives a valid `status = 'ready
 ## 6. Verification and test-first matrix (WBS-6.2, WBS-6.3)
 
 The contract test in `tests/backend/test_openapi_contract.py` (`test_study_plan_contract_matches_planner_design`) verifies the endpoint role, access check and schema constraints.
-WBS-6.2 and WBS-6.3 write the following tests in `tests/backend/test_study_planner.py` **before** implementing `backend/app/services/planner/`:
+The [sample tests](../../tests/backend/test_study_planner.py) check the grade inputs before WBS-6.3.
+The [database tests](../../tests/backend/db/test_study_planner_job.py) check the weekly worker and the current plan API.
+See the [hand calculations and pending checks](../testing/study-planner.md) for WBS-6.2.
+The table below defines the target cases.
 
 | Test ID | Requirement | Input / Mock case | Expected result |
 |---|---|---|---|
