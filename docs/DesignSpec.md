@@ -182,7 +182,7 @@ The diagram does not show the data stores. All backend components use PostgreSQL
 | CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built | `design/sessions.md` |
 | CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
 | CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter and the setup import are built, the import job and the grade read are in PR #144 |
-| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF file | Passages, source status | FR-13, FR-15 to FR-17; FR-14 is not in v1.0 | Built | `design/rag.md`, `design/sources.md` |
+| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Built for PDF; FR-14 is Designed (issue #168) | `design/rag.md`, `design/sources.md` |
 | CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
 | CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
 | CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Designed | `design/study-planner.md` |
@@ -425,9 +425,17 @@ classDiagram
         <<module>>
         +parse_pdf(data: bytes, deadline: datetime) ParsedPdf
     }
+    class DocxParser {
+        <<module>>
+        +parse_docx(data: bytes, deadline: datetime) ParsedDocx
+    }
+    class PptxParser {
+        <<module>>
+        +parse_pptx(data: bytes, deadline: datetime) ParsedPptx
+    }
     class PassageSplitter {
         <<module>>
-        +make_passages(pages: Page[]) PassageDraft[]
+        +make_passages(parts: TextPart[]) PassageDraft[]
     }
     class TocFinder {
         <<module>>
@@ -455,6 +463,7 @@ classDiagram
         +student_id: UUID
         +course_id: UUID
         +file_name: str
+        +format: str
         +size_bytes: int
         +storage_key: str
         +status: str
@@ -466,6 +475,8 @@ classDiagram
         +position: int
         +text: str
         +page: int?
+        +slide: int?
+        +heading: str?
         +is_short: bool
         +embedding: Vector?
     }
@@ -484,6 +495,8 @@ classDiagram
     SourcesApi ..> StorageDeletion
     SourceJob ..> Storage
     SourceJob ..> PdfParser
+    SourceJob ..> DocxParser
+    SourceJob ..> PptxParser
     SourceJob ..> PassageSplitter
     SourceJob ..> TocFinder
     SourceJob ..> Embedder
@@ -496,13 +509,28 @@ classDiagram
     Source "1" *-- "0..*" SourceTocEntry
 ```
 
-`SourcesApi` checks and stores a file. `SourceJob` runs in the worker. It calls the parser, the splitter, the table of contents finder and the embedder, and saves their results in one transaction. So a source is `ready` with all its passages, or it has none.
+`SourcesApi` checks and stores a file. `SourceJob` runs in the worker. It calls the parser of the file format, the splitter, the table of contents finder (only for a PDF) and the embedder, and saves their results in one transaction. So a source is `ready` with all its passages, or it has none.
 
-A passage is a paragraph of at most 512 tokens with its page. `TocFinder` reads the table of contents of a PDF with more than 50 pages. `Embedder` sends the texts to EVREN directly, not through the gateway (CMP-09), because it is not a language model request. CMP-05 uses the same embedder for questions.
+A passage is a paragraph of at most 512 tokens with its location. The location is the page of a PDF, the slide of a PPTX or the nearest heading of a DOCX (FR-18). A passage never crosses a page, a slide or a heading. `TocFinder` reads the table of contents of a PDF with more than 50 pages. `Embedder` sends the texts to EVREN directly, not through the gateway (CMP-09), because it is not a language model request. CMP-05 uses the same embedder for questions.
 
-`Storage` is an interface. `GcsStorage` uses Cloud Storage. `LocalStorage` uses a folder for development and tests. `Cleanup` is a loop in the worker. Every 5 minutes it deletes the files in `StorageDeletion` that are older than 45 minutes. Status: Built (PR #138). Notes: `design/sources.md`, `design/rag.md`.
+`Storage` is an interface. `GcsStorage` uses Cloud Storage. `LocalStorage` uses a folder for development and tests. `Cleanup` is a loop in the worker. Every 5 minutes it deletes the files in `StorageDeletion` that are older than 45 minutes. Status: Built for PDF (PR #138), Designed for DOCX and PPTX. Notes: `design/sources.md`, `design/rag.md`.
 
-Version 1.0 accepts only PDF. DOCX and PPTX (FR-14, "Should") are not in version 1.0.
+**DOCX and PPTX (FR-14, "Should").** On 14.12.2026 we decided to accept only PDF. On 19.12.2026 we changed this decision: Chiron also accepts DOCX and PPTX, with the same limits as PDF. The code is not written yet (issue #168).
+
+Chiron accepts only files with the extension `.pdf`, `.docx` or `.pptx`. It does not accept `.zip` files. The API checks the extension and the content, and both must match. So a `.zip` file with a new name is also refused.
+
+| Extension | Content check at the upload | Library | Location of a passage |
+|---|---|---|---|
+| `.pdf` | The file starts with `%PDF-` | pypdf | Page |
+| `.docx` | The file has the Word document part `word/document.xml` | python-docx | Nearest heading above the passage. Text before the first heading gets the document title, or the file name if there is no title. |
+| `.pptx` | The file has the PowerPoint part `ppt/presentation.xml` | python-pptx | Slide number, from 1 |
+
+- `DocxParser` reads the paragraphs and the tables in their order. It finds a heading by its Word heading style or its outline level.
+- `PptxParser` reads the title of each slide first, then the other texts, tables and groups. It does not read the speaker notes.
+- The API refuses all other files with `415 unsupported_format`. Examples are `.zip`, old `.doc` and `.ppt` files, and encrypted DOCX and PPTX files.
+- The database and the API contract already have the two formats and the fields `slide` and `heading`. So this change needs no migration and no new endpoint.
+
+In the class diagram, a `TextPart` is the text of one page, one slide or one heading. The built code has only pages. The names `DocxParser`, `PptxParser` and `TextPart` are a proposal for issue #168. `design/rag.md` section 12 has the open points.
 
 #### 3.1.5 CMP-05 — Question Service
 
@@ -549,6 +577,8 @@ classDiagram
         +source_file_name: str
         +text: str
         +page: int?
+        +slide: int?
+        +heading: str?
     }
     class Question {
         +id: UUID
@@ -648,7 +678,7 @@ classDiagram
     QuizQuestion "1" --> "0..1" QuizAnswer
 ```
 
-Both jobs run in the worker (CMP-10) and have 2 minutes. They read at most 12,000 tokens of passages, without short passages, in the order of the units. They send one request to the gateway (CMP-09).
+Both jobs run in the worker (CMP-10) and have 2 minutes. They read at most 12,000 tokens of passages, without short passages, in the order of the units. A DOCX has no units, so its passages are grouped by heading. The passages of a PPTX keep the order of the slides. If a source has fewer than 3 passages without the short ones, the jobs also read its short passages. They send one request to the gateway (CMP-09).
 
 The model returns JSON, never LaTeX. `SummaryJob` escapes each text and fills a fixed template. Tectonic compiles it without network and without shell commands. So a text in a source cannot run a command (NFR-07). `QuizJob` keeps a question only if its topic and its passage exist. It needs 5 to 10 questions, each with 4 options and 1 correct option. Status: Designed. Note: `design/summary-quiz.md`. The names of the functions are a proposal for WBS-5.3 and WBS-5.4.
 
@@ -1254,7 +1284,7 @@ sequenceDiagram
         A-->>C: 404 not_found
     else File is larger than 32,000,000 bytes
         A-->>C: 413 file_too_large
-    else File is not a PDF
+    else Extension or content is not PDF, DOCX or PPTX
         A-->>C: 415 unsupported_format
     else Course has 20 sources
         A-->>C: 409 source_limit_reached
@@ -1287,7 +1317,7 @@ sequenceDiagram
     W->>J: process_source(job, deadline)
     J->>D: Read the source of the job
     J->>F: read(key)
-    J->>J: parse_pdf, make_passages, find_toc
+    J->>J: Parse by format, make_passages, find_toc (only PDF)
     alt File is broken, encrypted or has no readable text
         J-->>W: JobError with the code
         W->>D: Set the job and the source to failed
@@ -1314,14 +1344,14 @@ sequenceDiagram
 1. The student selects a file. The API checks the course before it reads the file. Then it checks the size, the format and the number of sources.
 2. The API saves the file key in `storage_deletions` and then writes the file. If a later step fails, `Cleanup` finds the key and deletes the file.
 3. One transaction adds the source and its job, and removes the key from `storage_deletions`. The API adds the job to the queue and answers `202`.
-4. The worker parses the PDF, makes the passages, finds the table of contents and gets the vectors from EVREN.
+4. The worker parses the file with the parser of its format and makes the passages. For a PDF, it also finds the table of contents. Then it gets the vectors from EVREN.
 5. One transaction saves the passages and sets the source to `ready`. The client asks for the status and shows it. The student can now select the source.
 
 **Alternative / exception flows:**
 
 - **A1, delete a source:** one transaction deletes the source and saves its file key. The database deletes the passages and their citations. Old answers stay in the history. If the job still runs, it saves nothing.
-- **E1, invalid file:** `413`, `415` or `409` with a Turkish message. The message for a wrong format lists the accepted format. Nothing is stored.
-- **E2, no readable text:** the source is `failed` with `no_readable_text`. A broken file gives `unreadable_file`, and a file with a password gives `encrypted_file`. The student deletes the source and uploads another file.
+- **E1, invalid file:** `413`, `415` or `409` with a Turkish message. The message for a wrong format lists the accepted formats: PDF, DOCX and PPTX. Nothing is stored.
+- **E2, no readable text:** the source is `failed` with `no_readable_text`. A broken file gives `unreadable_file`, and a PDF with a password gives `encrypted_file`. The API already refuses a DOCX or PPTX with a password at the upload (E1). The student deletes the source and uploads another file.
 - **Storage not available:** `503 storage_unavailable` at the upload. In the job, the source is `failed` with the same code.
 - **EVREN not available:** each failed request gets up to 2 more attempts. Then the source is `failed` with `ai_unavailable`.
 - **Time limit:** a job that is longer than 2 minutes fails with `timeout` (FR-01).
@@ -1399,7 +1429,7 @@ sequenceDiagram
     C-->>U: Answer with citations, or a message
     U->>C: Click a citation
     C->>A: GET /passages/{id} (PassagesApi)
-    A-->>C: Text and page of the passage
+    A-->>C: Text and location of the passage
 ```
 
 **Main success flow:**
@@ -1409,7 +1439,7 @@ sequenceDiagram
 3. The API numbers the passages and sends the prompt to the gateway (UC-11). The model writes the marker `[n]` after each statement from passage n.
 4. `MarkerFilter` checks each part. After the first valid marker, the client gets the text in `answer.delta` events.
 5. The client gets the citations. The API saves the question, the answer and the citations, and sends `answer.done`.
-6. The student clicks a citation. The client shows the passage and its page.
+6. The student clicks a citation. The client shows the passage and its page, slide or heading.
 
 At least 90% of the answers must start in 20 seconds (NFR-09, changed from 10 seconds, issue #158). The embedding, the reranker and the first checked text share this time.
 
@@ -1925,7 +1955,7 @@ sequenceDiagram
     end
     U->>C: Add a source
     C->>P: Open the file picker
-    P-->>C: PDF file
+    P-->>C: PDF, DOCX or PPTX file
     C->>A: POST /courses/{id}/sources (UC-04)
     A-->>C: 202 with status processing
     U->>C: Open a summary
@@ -1939,7 +1969,7 @@ sequenceDiagram
 
 1. The user opens the app. The app reads the refresh token from the secure storage of the phone (Keychain or Keystore).
 2. The app asks for a new token pair and saves the new refresh token at once. The access token stays only in memory. Without a token, the app shows the login page (UC-01).
-3. The student selects a PDF with the file picker of the phone.
+3. The student selects a PDF, DOCX or PPTX file with the file picker of the phone.
 4. The app uploads the file. The next steps are the same as in UC-04.
 5. The student opens a summary. The viewer of the phone cannot send the access token. So the app downloads the PDF itself.
 6. The app saves the PDF in its own storage and opens it in the viewer of the phone.
