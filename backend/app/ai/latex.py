@@ -13,6 +13,7 @@ and CI run it once.
 
 import asyncio
 import contextlib
+import html
 import json
 import re
 import tempfile
@@ -29,6 +30,8 @@ TEMPLATES = Path(__file__).parent / "templates"
 COMPILE_TIMEOUT = 20.0  # seconds (section 3.2)
 # `[P2]`, or a group of markers like `[P1, P3]` (section 3.1, step 2).
 MARKER = re.compile(r"\[(P\d+(?:\s*,\s*P\d+)*)\]")
+# A bracket with P and a number that is not a marker above, for example `[P1-P3]` or `[P 1]`.
+_LOOSE_MARKER = re.compile(r"\[[^\[\]]*\b[Pp]\s*\d+[^\[\]]*\]")
 # A control character or a blank line stops the compile, also inside a heading (section 3.1).
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 # Section 3.1, step 2. A backslash first, so the other replacements keep their backslash.
@@ -103,9 +106,23 @@ def parse_summary(text: str, passages: dict[int, PromptPassage]) -> SummaryConte
     """Check the answer of the model. `passages` maps the `[P#]` index to its passage."""
     fenced = _FENCE.match(text)
     try:
-        summary = SummaryContent.model_validate(json.loads(fenced.group(1) if fenced else text))
+        data = json.loads(fenced.group(1) if fenced else text)
+        # The prompt escapes <, >, & and " of the source text (generation.passages_block). If the
+        # model copies "&lt;", the PDF must show "<". The LaTeX escape comes later.
+        if isinstance(data, dict | list):
+            _map_strings(data, html.unescape)
+        summary = SummaryContent.model_validate(data)
     except (ValueError, ValidationError) as error:
         raise InvalidSummary(f"The answer is not the summary JSON: {error}") from error
+    loose = sorted(
+        {
+            found
+            for value in _strings(summary)
+            for found in _LOOSE_MARKER.findall(MARKER.sub("", value))
+        }
+    )
+    if loose:
+        raise InvalidSummary(f"The answer has a marker that is not [P#]: {', '.join(loose)}")
     unknown = sorted(
         {n for value in _strings(summary) for g in MARKER.findall(value) for n in _numbers(g)}
         - set(passages)

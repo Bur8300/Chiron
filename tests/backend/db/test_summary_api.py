@@ -426,3 +426,35 @@ def test_create_locks_the_user_before_the_sources(client, db, app_database):
 
     assert result["waiting"] == 1
     assert result["response"].status_code == 202
+
+
+def test_parallel_creates_of_one_student_do_not_wait_for_each_other(client, db, app_database):
+    """The create locks the user only against a deletion (FOR KEY SHARE). Another create of the
+    same student holds the same lock, so the two do not wait for each other."""
+    import threading
+
+    import asyncpg
+
+    url = _asyncpg_url(app_database)
+    result: dict = {}
+
+    async def scenario() -> None:
+        other = await asyncpg.connect(url)
+        try:
+            async with other.transaction():
+                # The lock of another create of the same student at this moment.
+                await other.execute(
+                    f"SELECT id FROM users WHERE id = '{STUDENT}' FOR NO KEY UPDATE"
+                )
+                thread = threading.Thread(target=lambda: result.update(response=start(client)))
+                thread.start()
+                thread.join(5)
+                result["done"] = not thread.is_alive()
+            thread.join(10)
+        finally:
+            await other.close()
+
+    asyncio.run(scenario())
+
+    assert result["done"]
+    assert result["response"].status_code == 202

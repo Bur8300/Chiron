@@ -122,7 +122,8 @@ def passages_block(passages: list[PromptPassage]) -> str:
 
     The text of the source cannot close the block or look like a marker (rag.md sections 8.4
     and 9, NFR-07): the delimiter characters are escaped, and "[3]", "[P2]" and "[P1, P2]" in
-    the source become "(3)", "(P2)" and "(P1, P2)". The stored passages do not change.
+    the source become "(P2)" and "(P1, P2)". "[3]" and "[0, 1]" stay. The stored passages do
+    not change.
     """
     lines = ["<source_passages>"]
     unit = None
@@ -135,8 +136,10 @@ def passages_block(passages: list[PromptPassage]) -> str:
     return "\n".join(lines)
 
 
-# "[3]", "[P2]" or "[P1, P2]" in the text of a source (rag.md section 8.4).
-_BRACKET_NUMBERS = re.compile(r"\[(\s*P?\d+(?:\s*,\s*P?\d+)*\s*)\]")
+# A bracket with P and a number in the text of a source, for example "[P2]" or "[P1, P2]". It
+# looks like a marker of the summary. "[3]" and an interval like "[0, 1]" are content: the
+# summary markers always have P (rag.md section 8.4 is about the question prompt and "[3]").
+_BRACKET_NUMBERS = re.compile(r"\[([^\[\]]*\b[Pp]\s*\d+[^\[\]]*)\]")
 
 
 def _escape(text: str) -> str:

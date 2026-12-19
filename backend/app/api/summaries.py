@@ -42,7 +42,10 @@ class SummaryOut(BaseModel):
 async def lock_user(session: AsyncSession, user: User) -> None:
     """Wait for an account deletion of the user. Call it before `check_selection` locks the
     sources. The quiz endpoint (WBS-5.4) uses the same order."""
-    await session.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+    # FOR KEY SHARE: only a deletion waits for it. Two creates of one student do not.
+    await session.execute(
+        select(User.id).where(User.id == user.id).with_for_update(read=True, key_share=True)
+    )
 
 
 async def check_selection(
