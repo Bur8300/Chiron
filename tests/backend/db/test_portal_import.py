@@ -158,6 +158,40 @@ def test_a_deleted_user_comes_back_as_a_new_inactive_account(app_database, sql):
     assert sql(TEACHER_OF.format(student="OGR-1001", course="KIM10"))[0][0] == "OGT-2001"
 
 
+def test_a_teacher_who_comes_back_gets_the_assignments_again(app_database, sql):
+    """Portal data design, section 4, rule 4: a new user comes "with their assignments".
+    The delete sets `teaching_assignments.teacher_id` to NULL and removes the student links."""
+    run_import(MockPortal())
+    sql("DELETE FROM users WHERE portal_id = 'OGT-2001'")
+
+    run_import(MockPortal())
+
+    assert counts(sql) == SETUP
+    assert sql("SELECT count(*) FROM teaching_assignments WHERE teacher_id IS NULL")[0][0] == 0
+    assert sql(TEACHER_OF.format(student="OGR-1001", course="KIM10"))[0][0] == "OGT-2001"
+
+
+def test_an_administrator_who_comes_back_gets_the_assignments_again(app_database, sql):
+    """Rule 4 for a new administrator. The administrator links use ON DELETE RESTRICT, so the
+    test deletes them first."""
+    run_import(MockPortal())
+    admin = sql(
+        "SELECT a.portal_id FROM teacher_administrators ta JOIN users a "
+        "ON a.id = ta.administrator_id LIMIT 1"
+    )[0][0]
+    sql(
+        f"DELETE FROM teacher_administrators WHERE administrator_id = "
+        f"(SELECT id FROM users WHERE portal_id = '{admin}')",
+        f"DELETE FROM student_administrators WHERE administrator_id = "
+        f"(SELECT id FROM users WHERE portal_id = '{admin}')",
+        f"DELETE FROM users WHERE portal_id = '{admin}'",
+    )
+
+    run_import(MockPortal())
+
+    assert counts(sql) == SETUP
+
+
 class TooManyPoints(MockPortal):
     """The first grade row has more points than the maximum of its topic."""
 

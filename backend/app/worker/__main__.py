@@ -8,6 +8,7 @@ import logging
 import signal
 
 import app.services.sources.processing  # noqa: F401  (registers the source_processing handler)
+from app.services.portal import setup  # noqa: F401  The portal_import handler.
 from app.services.storage import get_storage
 from app.worker import cleanup, queue, runner
 
