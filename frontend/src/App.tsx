@@ -16,6 +16,7 @@ import { tr } from "./i18n/tr";
 import { EntryPage } from "./pages/EntryPage";
 import { AccountPage } from "./pages/AccountPage";
 import { StudyPage } from "./pages/StudyPage";
+import { QuestionsPage } from "./pages/QuestionsPage";
 
 function SessionGate({ role }: { role?: Role }) {
   const { session, restore } = useAuth();
@@ -101,7 +102,13 @@ function AppRoutes() {
                 <Route
                   key={route.path}
                   path={route.path}
-                  element={<StudyPage route={route} />}
+                  element={
+                    route.page === "questions" ? (
+                      <QuestionsPage />
+                    ) : (
+                      <StudyPage route={route} />
+                    )
+                  }
                 />
               ))}
           </Route>
