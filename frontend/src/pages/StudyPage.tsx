@@ -1,3 +1,4 @@
+import { CoursesPage } from "./CoursesPage";
 import { Link } from "react-router";
 import { pageRoutes, type PageRoute } from "../app/routes";
 import { EmptyState } from "../components/EmptyState";
@@ -8,6 +9,9 @@ import { tr } from "../i18n/tr";
 import { DashboardPage } from "./DashboardPage";
 
 export function StudyPage({ route }: { route: PageRoute }) {
+  if (route.page === "courses" || route.page === "sources") {
+    return <CoursesPage page={route.page} />;
+  }
   const copy = tr.pages[route.page];
   if (route.page === "summaries" || route.page === "quizzes") {
     return <MaterialsPage page={route.page} />;
