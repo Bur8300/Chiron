@@ -18,6 +18,7 @@ from app.ai.rag.errors import (
     DeadlinePassed,
     SourceError,
 )
+from app.ai.rag.office import parse_docx, parse_pptx
 from app.ai.rag.passages import PassageDraft, make_passages
 from app.ai.rag.pdf import parse_pdf
 from app.ai.rag.toc import TocEntry, find_toc
@@ -29,15 +30,28 @@ from app.worker.runner import HANDLERS, MESSAGES, JobError
 log = logging.getLogger(__name__)
 
 
-def _parse(data: bytes, deadline: datetime | None) -> tuple[list[PassageDraft], list[TocEntry]]:
-    """CPU work. It runs in a thread and checks the deadline itself (runner rules)."""
-    parsed = parse_pdf(data, deadline)
-    if parsed.skipped_pages:
-        log.warning("Skipped unreadable pages: %s", parsed.skipped_pages)
-    passages = make_passages(parsed.pages)
+def _parse(
+    source: Source, data: bytes, deadline: datetime | None
+) -> tuple[list[PassageDraft], list[TocEntry]]:
+    """CPU work. It runs in a thread and checks the deadline itself (runner rules).
+
+    Only a PDF has table of contents rows (rag.md section 4). The headings of a DOCX and the
+    slides of a PPTX are the locations of their passages (sections 3.2 and 3.3, FR-14).
+    """
+    toc: list[TocEntry] = []
+    if source.format == "docx":
+        passages = make_passages(parse_docx(data, source.file_name, deadline), "heading")
+    elif source.format == "pptx":
+        passages = make_passages(parse_pptx(data, deadline), "slide")
+    else:
+        parsed = parse_pdf(data, deadline)
+        if parsed.skipped_pages:
+            log.warning("Skipped unreadable pages: %s", parsed.skipped_pages)
+        passages = make_passages(parsed.pages)
+        toc = find_toc(parsed) if passages else []
     if not passages:
         raise SourceError(NO_READABLE_TEXT)
-    return passages, find_toc(parsed)
+    return passages, toc
 
 
 async def _save(
@@ -56,6 +70,8 @@ async def _save(
                 position=position,
                 text=draft.text,
                 page=draft.page,
+                slide=draft.slide,
+                heading=draft.heading,
                 is_short=draft.is_short,
                 embedding=vector,
             )
@@ -86,7 +102,7 @@ async def process_source(job: Job, deadline: datetime | None) -> None:
         log.error("The file of source %s cannot be read: %s", source.id, error)
         raise JobError(STORAGE_UNAVAILABLE, SourceError(STORAGE_UNAVAILABLE).message) from error
     try:
-        passages, toc = await asyncio.to_thread(_parse, data, deadline)
+        passages, toc = await asyncio.to_thread(_parse, source, data, deadline)
         vectors = await embed_texts([passage.text for passage in passages], deadline)
     except SourceError as error:
         raise JobError(error.code, error.message) from error

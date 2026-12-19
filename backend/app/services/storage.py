@@ -26,9 +26,17 @@ class Storage(Protocol):
     async def delete(self, key: str) -> None: ...
 
 
-def new_source_key() -> str:
+# The content type of each source format in Cloud Storage (FR-13, FR-14).
+CONTENT_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+
+
+def new_source_key(file_format: str = "pdf") -> str:
     """A new key for each upload. It has no name, file name or portal ID (privacy, Burak)."""
-    return f"sources/{uuid.uuid4()}.pdf"
+    return f"sources/{uuid.uuid4()}.{file_format}"
 
 
 class LocalStorage:
@@ -95,7 +103,8 @@ class GcsStorage:
             raise StorageError(str(error)) from error
 
     async def write(self, key: str, data: bytes) -> None:
-        await self._call(key, "upload_from_string", data, content_type="application/pdf")
+        content_type = CONTENT_TYPES.get(key.rsplit(".", 1)[-1], "application/octet-stream")
+        await self._call(key, "upload_from_string", data, content_type=content_type)
 
     async def read(self, key: str) -> bytes:
         return await self._call(key, "download_as_bytes")

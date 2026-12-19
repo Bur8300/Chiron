@@ -13,7 +13,7 @@ It does not repeat the decisions of that design. It adds only what is missing fo
 
 ## 1. Goal
 
-A student uploads a PDF to a course. The API stores the file and starts a `source_processing` job.
+A student uploads a PDF, DOCX or PPTX file to a course. The API stores the file and starts a `source_processing` job.
 The worker reads the file, finds the passages and the table of contents, and embeds the passages.
 Then the source is `ready`, and WBS-4.4 can search it. A student can list, download and delete their sources.
 
@@ -25,7 +25,7 @@ Requirements: FR-13, FR-15, FR-16, FR-17, NFR-02, NFR-18.
 
 | Work | Where |
 |---|---|
-| DOCX and PPTX (FR-14) | Issue #168. **Change of 19.12.2026:** the team builds FR-14. This replaces the decision of Metin of 14.12.2026 (only PDF). Chiron accepts only the extensions `.pdf`, `.docx` and `.pptx`, and the content must match the extension. It does not accept `.zip` files. The code is not written yet, so this note still describes PDF only. The design is in `rag.md`, sections 3.2 and 3.3. |
+| DOCX and PPTX (FR-14) | Issue #168. **Change of 19.12.2026:** the team builds FR-14. This replaces the decision of Metin of 14.12.2026 (only PDF). Chiron accepts only the extensions `.pdf`, `.docx` and `.pptx`, and the content must match the extension. It does not accept `.zip` files. PR #170 builds it. The design is in `rag.md`, sections 3.2 and 3.3. |
 | `getPassage` and the search | WBS-4.4 |
 | The upload page | WBS-4.5 and the sources page of the frontend |
 | The Cloud Storage bucket and its access rights | WBS-9.1 (Berkay) |
@@ -50,7 +50,7 @@ The contract does not change. This PR needs no migration.
 | Maximum passage size | 512 tokens. A longer paragraph is split at a sentence end. | Only 5.9% of the paragraphs are longer. The reranker accepts 4,096 tokens for one question and one passage. The prompt of WBS-4.4 stays small (k × 512). |
 | Short passage (`is_short`) | Fewer than 20 tokens | It finds list numbers, headers and one-line notes. A limit of 30 tokens marks a third of the passages as short, and a summary does not use short passages. |
 | Text without a letter | Not stored. For example "2." or "45". | **Change to `rag.md` section 5, step 5** ("the worker embeds every passage"). Text without a letter answers no question and adds noise to the search. Approved by Metin, 14.12.2026. |
-| `no_readable_text` | The source fails if every page has fewer than 50 characters. | Covers and full-page images have fewer than 50 characters. No real book had all pages under this value. A scanned PDF has 0 characters on each page. |
+| `no_readable_text` | The source fails if every page has fewer than 50 characters. A DOCX or a PPTX fails if the whole file has fewer than 50 characters (#168). | Covers and full-page images have fewer than 50 characters. No real book had all pages under this value. A scanned PDF has 0 characters on each page. |
 | Paragraph rule (`rag.md` section 5, step 1) | A paragraph ends at an empty line, or at a line that ends with `.`, `!`, `?`, `…` or `:` and is shorter than 0.8 × the median line length of the page. | Section 9 used this rule. |
 | Tokens of a text | The number of characters divided by 2.7. No tokenizer. | Measured: 2.79 characters per token with `qwen3-embedding-8b` on EVREN (section 9). 2.7 counts a few more tokens, to be safe. The `rag.md` value of 4.4 comes from the bge-m3 tokenizer. A tokenizer needs the model files in the worker, and the sizes are not exact limits. **Change to `rag.md` section 5** ("the tokenizer of the embedding model"). Approved by Metin, 14.12.2026. |
 | Embedding requests | 32 passages in one request. At most 4 requests at the same time in one worker process, for all jobs together. | Section 9. The EVREN account allows 8 requests at the same time. The questions of the API use the same account. |
@@ -59,7 +59,7 @@ Failure codes (`Source.failure_code` and `Job.error_code`, free strings in the c
 
 | Code | When | Message for the student (Turkish) |
 |---|---|---|
-| `unreadable_file` | pypdf cannot open the file. | "Dosya açılamadı. Dosya bozuk olabilir." |
+| `unreadable_file` | pypdf, python-docx or python-pptx cannot open the file. | "Dosya açılamadı. Dosya bozuk olabilir." |
 | `encrypted_file` | The PDF needs a password to open. | "Dosya şifreli. Şifresiz bir PDF yükle." |
 | `no_readable_text` | Every page has fewer than 50 characters. | "Dosyada okunabilir metin yok. Taranmış bir belge olabilir." |
 | `ai_unavailable` | EVREN does not give the embeddings after the attempts of section 6.3. | "Yapay zekâ hizmetine şu an ulaşılamıyor. Lütfen tekrar dene." |
@@ -84,7 +84,7 @@ The API and the worker use one small interface with three operations: write a fi
 
 ### 4.2 File keys
 
-- Each upload gets a new key: `sources/<new UUID>.pdf`. The UUID is new for each upload. It is not the source id.
+- Each upload gets a new key: `sources/<new UUID>.<format>`, for example `.pdf` or `.docx`. The UUID is new for each upload. It is not the source id.
 - A key is never used again.
 - A key has no name, no file name and no portal ID (privacy, rule of Burak).
 - The original file name stays only in `sources.file_name`.
@@ -125,7 +125,7 @@ Checks, in this order:
 
 1. `OwnCourse`. A course that the student does not take gives `404`.
 2. Size. The API stops reading a little after 32,000,000 bytes (64 KiB more, for the multipart headers). A file larger than 32,000,000 bytes gives `413 file_too_large`. An empty file, or a request without a file, gives `415 unsupported_format`.
-3. Format. The file must start with `%PDF-`. Another file gives `415 unsupported_format`. The message lists the accepted format: PDF.
+3. Format. The file name must end in `.pdf`, `.docx` or `.pptx`, and the content must match the extension (decision of Metin, 19.12.2026, `rag.md` section 3): a PDF starts with `%PDF-`, a DOCX or a PPTX is a ZIP file whose `[Content_Types].xml` gives the type of a Word document or a presentation. Another file gives `415 unsupported_format`. The message lists the accepted formats: PDF, DOCX and PPTX.
 4. Limit. If the student has 20 sources in the course, the API gives `409 source_limit_reached`. All sources count: `processing`, `ready` and `failed`. A student deletes a failed source to free its place.
 
 Then the API stores the file in this order (proposal of Burak). The order is safe if the API stops or the database fails in the middle:
@@ -217,11 +217,11 @@ A `source_processing` job does not run again: `retryJob` accepts only `summary` 
 | Endpoints | `backend/app/api/sources.py` |
 | Storage interface | `backend/app/services/storage.py` |
 | Cleanup loop | `backend/app/worker/cleanup.py`, started by `backend/app/worker/__main__.py` |
-| Parsing, paragraphs, table of contents | `backend/app/ai/rag/pdf.py`, `backend/app/ai/rag/passages.py`, `backend/app/ai/rag/toc.py` |
+| Parsing, paragraphs, table of contents | `backend/app/ai/rag/pdf.py`, `backend/app/ai/rag/office.py` (DOCX and PPTX), `backend/app/ai/rag/passages.py`, `backend/app/ai/rag/toc.py` |
 | EVREN embeddings | `backend/app/ai/rag/embedding.py` |
 | Job handler | `backend/app/services/sources/processing.py` |
 
-New dependencies: `pypdf` (BSD), `google-cloud-storage` (Apache 2.0). `httpx` and `python-multipart` come with `fastapi[standard]`.
+New dependencies: `pypdf` (BSD), `google-cloud-storage` (Apache 2.0), `python-docx` and `python-pptx` (MIT, #168). `httpx` and `python-multipart` come with `fastapi[standard]`.
 
 The builder can change the file names and add helper modules.
 
