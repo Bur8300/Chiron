@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { StudyPlanPage } from "./StudyPlanPage";
 import { tr } from "../i18n/tr";
 import { DashboardPage } from "./DashboardPage";
+import { AssignmentsPage } from "./AssignmentsPage";
 
 export function StudyPage({ route }: { route: PageRoute }) {
   const copy = tr.pages[route.page];
@@ -15,6 +16,7 @@ export function StudyPage({ route }: { route: PageRoute }) {
   const shortcuts = pageRoutes
     .filter((item) => item.role === route.role && item.page !== route.page)
     .slice(0, 3);
+  if (route.page === "accounts") return <AssignmentsPage />;
   if (route.page === "planner") return <StudyPlanPage />;
   return (
     <div className="page-content">
