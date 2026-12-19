@@ -1,8 +1,10 @@
-"""Tests of the deployment changes (WBS-9.2, deployment design sections 3, 4 and 5)."""
+"""Tests of the deployment changes (WBS-9.2, deployment design sections 3, 4, 5 and 12)."""
 
 import asyncio
 import os
+import shutil
 import signal
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -10,8 +12,10 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from starlette.exceptions import HTTPException
 
+import app
 from app.api.problems import http_problem
 from app.db.session import session_factory
 from app.main import add_web_app
@@ -180,3 +184,30 @@ def test_sigterm_sets_the_stop_event() -> None:
         await asyncio.wait_for(stop.wait(), 1)
 
     asyncio.run(scenario())
+
+
+# ---------------------------------------------------------------- LaTeX engine (section 12)
+
+TURKISH = "ÇĞİÖŞÜçğıöşü"
+
+
+def test_tectonic_compiles_turkish_text_offline(tmp_path) -> None:
+    """#165, summary-quiz.md section 3.2: the worker image and CI have Tectonic, and the
+    warm-up file put all its packages in the cache. The summary job runs Tectonic with
+    `--untrusted --only-cached`, so it never downloads a package."""
+    if not shutil.which("tectonic"):
+        if os.environ.get("CI"):
+            pytest.fail("tectonic is not installed. CI must compile the summary PDF (NFR-21).")
+        pytest.skip("tectonic is not installed.")
+    warm_up = Path(app.__file__).parent / "ai" / "templates" / "warmup.tex"
+
+    result = subprocess.run(
+        ["tectonic", "--untrusted", "--only-cached", "--outdir", str(tmp_path), str(warm_up)],
+        capture_output=True,
+        text=True,
+        timeout=20,  # The compile limit of the summary job (summary-quiz.md, section 3.2).
+    )
+
+    assert result.returncode == 0, result.stderr
+    text = PdfReader(tmp_path / "warmup.pdf").pages[0].extract_text()
+    assert TURKISH in text  # A missing glyph is left out of the PDF.
