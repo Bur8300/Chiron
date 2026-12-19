@@ -1643,6 +1643,7 @@ components:
             question:
               type: string
               minLength: 1
+              maxLength: 2000
     QuestionAnswer:
       type: object
       required: [id, question, has_answer, answer, citations, source_ids, created_at]

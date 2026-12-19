@@ -59,7 +59,7 @@ class QuestionRequest(BaseModel):
     """Contract schema `QuestionRequest`."""
 
     source_ids: list[uuid.UUID] = Field(min_length=1)
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=2000)
 
     @field_validator("source_ids")
     @classmethod

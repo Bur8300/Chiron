@@ -431,6 +431,23 @@ def test_invalid_request_gives_422(client, body):
     assert response.json()["code"] == "validation_error"
 
 
+def test_a_question_of_2000_characters_is_accepted(client):
+    """Contract `QuestionRequest`: maxLength 2000. It counts characters, not bytes."""
+    use_passages()
+
+    assert_no_answer(ask(client, "ş" * 2000))
+
+
+def test_a_question_of_2001_characters_gives_422(client, fake_llm):
+    use_passages("tenasup")
+
+    response = post_question(client, [SOURCE], question="ş" * 2001)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert fake_llm.chat_requests() == []
+
+
 def test_course_of_another_class_is_not_found(client, db):
     use_passages("tenasup")
 
