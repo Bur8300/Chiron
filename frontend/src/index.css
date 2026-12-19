@@ -973,6 +973,14 @@ h1 {
   @media(max-width:1023px){.course-spread > div {border:0;padding:20px 0;border-top:1px solid var(--border)}}
   @media(max-width:760px){
     .sidebar {padding-top:calc(10px + env(safe-area-inset-top))}
+    .nav-caption {
+      display: block;
+      margin: 0 13px 6px;
+      color: var(--muted);
+      font-size: 14px;
+      letter-spacing: normal;
+      text-transform: none;
+    }
     .cover {min-height:132px;padding:17px}
     .cover .print {width:48%;right:1%}
     .entry-intro .print {opacity:.28}
