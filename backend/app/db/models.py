@@ -644,7 +644,10 @@ class QuizAnswer(Base):
 
 
 class QuizAssignment(Base):
-    """A quiz reviewed and assigned by a teacher to a class or selected students."""
+    """A quiz reviewed and assigned by a teacher to a class or selected students.
+
+    The students are the `quiz_attempts` rows: each student gets a copy of the quiz.
+    """
 
     __tablename__ = "quiz_assignments"
 
@@ -656,7 +659,6 @@ class QuizAssignment(Base):
     class_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("classes.id", ondelete="CASCADE"), index=True
     )
-    student_id: Mapped[uuid.UUID | None] = user_fk(index=True)
     source_quiz_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("quizzes.id", ondelete="CASCADE"), unique=True
     )
@@ -725,7 +727,7 @@ class StudyPlanItem(Base):
     topic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("topics.id"))
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"))
     reason: Mapped[str] = mapped_column(
-        choice("below_threshold", "below_class_average", name="study_plan_reason")
+        choice("below_threshold", "below_class_average", "maintenance", name="study_plan_reason")
     )
     success_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     class_average: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))

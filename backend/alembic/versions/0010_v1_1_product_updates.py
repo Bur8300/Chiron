@@ -318,7 +318,6 @@ def upgrade() -> None:
         sa.Column("teacher_id", sa.Uuid(), nullable=False),
         sa.Column("course_id", sa.Uuid(), nullable=False),
         sa.Column("class_id", sa.Uuid(), nullable=True),
-        sa.Column("student_id", sa.Uuid(), nullable=True),
         sa.Column("source_quiz_id", sa.Uuid(), nullable=False),
         sa.Column("title", sa.String(length=200), nullable=True),
         sa.Column("due_at", sa.DateTime(timezone=True), nullable=True),
@@ -348,12 +347,6 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["student_id"],
-            ["users.id"],
-            name=op.f("fk_quiz_assignments_student_id_users"),
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
             ["teacher_id"],
             ["users.id"],
             name=op.f("fk_quiz_assignments_teacher_id_users"),
@@ -364,7 +357,6 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_quiz_assignments_class_id"), "quiz_assignments", ["class_id"])
     op.create_index(op.f("ix_quiz_assignments_course_id"), "quiz_assignments", ["course_id"])
-    op.create_index(op.f("ix_quiz_assignments_student_id"), "quiz_assignments", ["student_id"])
     op.create_index(op.f("ix_quiz_assignments_teacher_id"), "quiz_assignments", ["teacher_id"])
     op.create_table(
         "quiz_attempts",
@@ -426,6 +418,15 @@ def upgrade() -> None:
         op.f("ck_study_plans_weekly_hour_cap_range"),
         "study_plans",
         "weekly_hour_cap BETWEEN 2 AND 25",
+    )
+    # A strong topic of a maintenance plan has its own reason (review of #200).
+    op.drop_constraint(
+        op.f("ck_study_plan_items_study_plan_reason"), "study_plan_items", type_="check"
+    )
+    op.create_check_constraint(
+        op.f("ck_study_plan_items_study_plan_reason"),
+        "study_plan_items",
+        "reason IN ('below_threshold', 'below_class_average', 'maintenance')",
     )
     op.add_column("study_plan_items", sa.Column("priority_rank", sa.SmallInteger(), nullable=True))
     op.add_column(
@@ -503,6 +504,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
+    # The v1.0 CHECK constraints do not accept the v1.1 values. Keep the rows with the
+    # nearest v1.0 value: the token counts of teachers stay in the totals.
+    op.execute("UPDATE token_usage SET purpose = 'quiz' WHERE purpose = 'teacher_quiz'")
+    op.execute("UPDATE token_usage SET purpose = 'summary' WHERE purpose = 'teacher_summary'")
     op.drop_constraint(op.f("ck_token_usage_token_purpose"), "token_usage", type_="check")
     op.create_check_constraint(
         op.f("ck_token_usage_token_purpose"),
@@ -517,6 +522,17 @@ def downgrade() -> None:
     op.drop_column("study_plan_steps", "completed_at")
     op.drop_column("study_plan_items", "is_deferred")
     op.drop_column("study_plan_items", "priority_rank")
+    op.execute(
+        "UPDATE study_plan_items SET reason = 'below_class_average' WHERE reason = 'maintenance'"
+    )
+    op.drop_constraint(
+        op.f("ck_study_plan_items_study_plan_reason"), "study_plan_items", type_="check"
+    )
+    op.create_check_constraint(
+        op.f("ck_study_plan_items_study_plan_reason"),
+        "study_plan_items",
+        "reason IN ('below_threshold', 'below_class_average')",
+    )
     op.drop_constraint(op.f("ck_study_plans_weekly_hour_cap_range"), "study_plans", type_="check")
     op.drop_column("study_plans", "weekly_hour_cap")
     op.drop_column("study_plans", "plan_mode")

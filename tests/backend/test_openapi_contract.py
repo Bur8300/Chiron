@@ -165,7 +165,8 @@ def test_study_plan_contract_matches_planner_design(contract: dict) -> None:
     assert plan["status"]["enum"] == ["ready", "no_weak_topics", "no_grades"]
 
     item = schemas["StudyPlanItem"]["properties"]
-    assert item["reason"]["enum"] == ["below_threshold", "below_class_average"]
+    # `maintenance` is the reason of a v1.1 maintenance plan (review of #200).
+    assert item["reason"]["enum"] == ["below_threshold", "below_class_average", "maintenance"]
     assert item["hours"]["minimum"] == 1
     assert item["hours"]["maximum"] == 4
     assert item["success_rate"]["minimum"] == 0
@@ -347,3 +348,132 @@ def test_v1_1_teacher_mentor_and_token_analytics_contracts(contract: dict) -> No
         op = operation(contract, op_id)
         assert op["x-roles"] == ["student"], op_id
         assert op["x-access"] == access, op_id
+
+
+# ---------------------------------------------------------------- review of #200 (#182)
+
+
+def schema_part(schema: dict) -> dict:
+    """The object part of a schema: the schema, or the last part of its `allOf`."""
+    return schema["allOf"][-1] if "allOf" in schema else schema
+
+
+def target_choices(schema: dict) -> list[list[str]]:
+    """The `required` lists of the `oneOf` choices of a schema."""
+    return [choice["required"] for choice in schema_part(schema)["oneOf"]]
+
+
+def test_activation_code_becomes_required_with_the_backend_check(contract: dict) -> None:
+    """FR-02 (v1.1): #183 makes the code required with the backend check and the page (#193).
+
+    Until then the field is optional, so the web client of today still builds.
+    """
+    request = contract["components"]["schemas"]["ActivateRequest"]
+    assert "activation_code" not in request["required"]
+    assert "#183" in request["properties"]["activation_code"]["description"]
+
+
+def test_teacher_can_read_and_delete_own_material(contract: dict) -> None:
+    """A teacher lists their courses, sources and summaries, and deletes a source."""
+    expected = {
+        "listTeacherCourses": "self",
+        "listTeacherSources": "assigned",
+        "deleteTeacherSource": "own",
+        "listTeacherSummaries": "assigned",
+        "downloadTeacherSummaryPdf": "own",
+    }
+    for op_id, access in expected.items():
+        op = operation(contract, op_id)
+        assert op["x-roles"] == ["teacher"], op_id
+        assert op["x-access"] == access, op_id
+
+
+def test_teacher_material_needs_a_target(contract: dict) -> None:
+    """A class or a non-empty list of students. An empty request is not valid."""
+    schemas = contract["components"]["schemas"]
+    for name in ("PublishTeacherQuizRequest", "CreateTeacherSummaryRequest"):
+        assert target_choices(schemas[name]) == [["class_id"], ["student_ids"]], name
+        assert schema_part(schemas[name])["properties"]["student_ids"]["minItems"] == 1, name
+    bulk = schemas["CreateBulkAccessCodesRequest"]
+    assert target_choices(bulk) == [["class_id"], ["user_ids"]]
+    assert bulk["properties"]["user_ids"]["minItems"] == 1
+
+    upload = operation(contract, "uploadTeacherSource")["requestBody"]["content"]
+    form = upload["multipart/form-data"]["schema"]
+    assert form["required"] == ["file"]
+    assert target_choices(form) == [["class_id"], ["student_ids"]]
+    assert form["properties"]["student_ids"]["minItems"] == 1
+
+
+def test_quiz_assignment_lists_its_students(contract: dict) -> None:
+    """One assignment can go to a class or to several students."""
+    assignment = contract["components"]["schemas"]["QuizAssignmentSummary"]
+    assert "student_id" not in assignment["properties"]
+    assert "student_ids" in assignment["required"]
+    assert assignment["properties"]["student_ids"]["type"] == "array"
+
+
+def test_shared_source_is_marked_and_selectable(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+    shared_by = schemas["Source"]["properties"]["shared_by"]
+    assert {"$ref": "#/components/schemas/TeacherRef"} in shared_by["anyOf"]
+    assert {"type": "null"} in shared_by["anyOf"]
+    assert "source_shares" in schemas["SourceSelection"]["description"]
+
+
+def test_maintenance_items_have_their_own_reason(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+    reasons = schemas["StudyPlanItem"]["properties"]["reason"]["enum"]
+    assert reasons == ["below_threshold", "below_class_average", "maintenance"]
+    assert (
+        "below_class_average" not in schemas["StudyPlan"]["properties"]["plan_mode"]["description"]
+    )
+
+
+def test_teacher_quiz_question_has_a_citation(contract: dict) -> None:
+    question = contract["components"]["schemas"]["TeacherQuizQuestion"]
+    assert "citation" in question["required"]
+    assert {"$ref": "#/components/schemas/Citation"} in question["properties"]["citation"]["anyOf"]
+
+
+def test_study_plan_history_has_the_next_cursor(contract: dict) -> None:
+    response = operation(contract, "listStudyPlans")["responses"]["200"]
+    schema = response["content"]["application/json"]["schema"]
+    assert schema == {"$ref": "#/components/schemas/StudyPlanPage"}
+    page = contract["components"]["schemas"]["StudyPlanPage"]
+    assert page["required"] == ["items", "next_cursor"]
+
+
+def test_monthly_quota_percent_can_be_more_than_100(contract: dict) -> None:
+    """The gateway checks the limit only before a request, so the usage can go over it."""
+    report = contract["components"]["schemas"]["TokenAnalyticsReport"]
+    quota = report["properties"]["by_student"]["items"]["properties"]["monthly_quota_percent"]
+    assert "maximum" not in quota
+    assert quota["minimum"] == 0
+
+
+def test_old_rows_can_have_no_difficulty_or_priority_rank(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+    null = {"type": "null"}
+    for name in ("QuizQuestion", "TeacherQuizQuestion"):
+        assert null in schemas[name]["properties"]["difficulty"]["anyOf"], name
+    assert "null" in schemas["StudyPlanItem"]["properties"]["priority_rank"]["type"]
+
+
+def test_token_analytics_has_the_filters_and_class_averages(contract: dict) -> None:
+    """#189: purpose and role filters, and the average of each class."""
+    analytics = operation(contract, "getDashboardTokenAnalytics")
+    parameters = {parameter["name"]: parameter for parameter in analytics["parameters"]}
+    assert parameters["purpose"]["schema"]["enum"] == [
+        "question",
+        "summary",
+        "quiz",
+        "study_plan",
+        "teacher_quiz",
+        "teacher_summary",
+    ]
+    assert parameters["role"]["schema"]["enum"] == ["student", "teacher"]
+    report = contract["components"]["schemas"]["TokenAnalyticsReport"]
+    assert "by_class" in report["required"]
+    by_class = report["properties"]["by_class"]["items"]
+    assert {"class_id", "class_name", "average_tokens"} <= set(by_class["required"])
