@@ -354,17 +354,39 @@ class SourceShare(Base):
     """Teacher-shared source visible read-only to assigned students without duplicating vectors."""
 
     __tablename__ = "source_shares"
+    __table_args__ = (
+        CheckConstraint(
+            "(class_id IS NOT NULL) <> (student_id IS NOT NULL)",
+            name="target_class_or_student",
+        ),
+        Index(
+            "uq_source_shares_source_class",
+            "source_id",
+            "class_id",
+            unique=True,
+            postgresql_where=text("class_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_source_shares_source_student",
+            "source_id",
+            "student_id",
+            unique=True,
+            postgresql_where=text("student_id IS NOT NULL"),
+        ),
+    )
 
+    id: Mapped[uuid.UUID] = uuid_pk()
     source_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("sources.id", ondelete="CASCADE"), index=True
     )
     course_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
     )
     shared_by: Mapped[uuid.UUID] = user_fk(index=True)
     class_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("classes.id", ondelete="CASCADE"), index=True
     )
+    student_id: Mapped[uuid.UUID | None] = user_fk(index=True)
     created_at: Mapped[datetime] = created_at()
 
 
@@ -553,8 +575,8 @@ class Quiz(Base):
     score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     source_count: Mapped[int] = mapped_column(SmallInteger)  # See Summary.source_count.
     difficulty_profile: Mapped[str] = mapped_column(
-        choice("easy_review", "mixed", "challenging", name="quiz_difficulty_profile"),
-        server_default=text("'mixed'"),
+        choice("balanced", "easy", "medium", "hard", name="quiz_difficulty_profile"),
+        server_default=text("'balanced'"),
     )
     created_at: Mapped[datetime] = created_at()
 

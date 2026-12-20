@@ -85,15 +85,21 @@ def upgrade() -> None:
     # source_shares
     op.create_table(
         "source_shares",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("source_id", sa.Uuid(), nullable=False),
         sa.Column("course_id", sa.Uuid(), nullable=False),
         sa.Column("shared_by", sa.Uuid(), nullable=False),
         sa.Column("class_id", sa.Uuid(), nullable=True),
+        sa.Column("student_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
+        ),
+        sa.CheckConstraint(
+            "(class_id IS NOT NULL) <> (student_id IS NOT NULL)",
+            name=op.f("ck_source_shares_target_class_or_student"),
         ),
         sa.ForeignKeyConstraint(
             ["class_id"],
@@ -119,10 +125,33 @@ def upgrade() -> None:
             name=op.f("fk_source_shares_source_id_sources"),
             ondelete="CASCADE",
         ),
-        sa.PrimaryKeyConstraint("source_id", "course_id", name=op.f("pk_source_shares")),
+        sa.ForeignKeyConstraint(
+            ["student_id"],
+            ["users.id"],
+            name=op.f("fk_source_shares_student_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_source_shares")),
     )
     op.create_index(op.f("ix_source_shares_class_id"), "source_shares", ["class_id"])
+    op.create_index(op.f("ix_source_shares_course_id"), "source_shares", ["course_id"])
     op.create_index(op.f("ix_source_shares_shared_by"), "source_shares", ["shared_by"])
+    op.create_index(op.f("ix_source_shares_source_id"), "source_shares", ["source_id"])
+    op.create_index(op.f("ix_source_shares_student_id"), "source_shares", ["student_id"])
+    op.create_index(
+        "uq_source_shares_source_class",
+        "source_shares",
+        ["source_id", "class_id"],
+        unique=True,
+        postgresql_where=sa.text("class_id IS NOT NULL"),
+    )
+    op.create_index(
+        "uq_source_shares_source_student",
+        "source_shares",
+        ["source_id", "student_id"],
+        unique=True,
+        postgresql_where=sa.text("student_id IS NOT NULL"),
+    )
 
     # conversations & questions.conversation_id
     op.create_table(
@@ -254,15 +283,16 @@ def upgrade() -> None:
         sa.Column(
             "difficulty_profile",
             sa.Enum(
-                "easy_review",
-                "mixed",
-                "challenging",
+                "balanced",
+                "easy",
+                "medium",
+                "hard",
                 name="quiz_difficulty_profile",
                 native_enum=False,
                 create_constraint=True,
                 length=32,
             ),
-            server_default=sa.text("'mixed'"),
+            server_default=sa.text("'balanced'"),
             nullable=False,
         ),
     )
@@ -438,9 +468,9 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_token_usage_course_id_created_at"), "token_usage", ["course_id", "created_at"]
     )
-    op.drop_constraint("ck_token_usage_token_purpose", "token_usage", type_="check")
+    op.drop_constraint(op.f("ck_token_usage_token_purpose"), "token_usage", type_="check")
     op.create_check_constraint(
-        "ck_token_usage_token_purpose",
+        op.f("ck_token_usage_token_purpose"),
         "token_usage",
         "purpose IN ('question', 'summary', 'quiz', 'study_plan', "
         "'teacher_quiz', 'teacher_summary')",
@@ -449,9 +479,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.drop_constraint("ck_token_usage_token_purpose", "token_usage", type_="check")
+    op.drop_constraint(op.f("ck_token_usage_token_purpose"), "token_usage", type_="check")
     op.create_check_constraint(
-        "ck_token_usage_token_purpose",
+        op.f("ck_token_usage_token_purpose"),
         "token_usage",
         "purpose IN ('question', 'summary', 'quiz', 'study_plan')",
     )
