@@ -102,7 +102,7 @@ def test_the_role_comes_from_the_database(client) -> None:
 
 
 def test_a_role_that_is_not_allowed_is_forbidden(client) -> None:
-    response = client.get(f"/api/v1/jobs/{uuid.uuid4()}", headers=bearer(TEACHER, "teacher"))
+    response = client.post(f"/api/v1/jobs/{uuid.uuid4()}/retry", headers=bearer(TEACHER, "teacher"))
     assert response.status_code == 403
     assert response.json()["code"] == "forbidden"
 
