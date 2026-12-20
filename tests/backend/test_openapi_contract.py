@@ -323,6 +323,7 @@ def test_v1_1_teacher_mentor_and_token_analytics_contracts(contract: dict) -> No
         assert op["x-access"] == "assigned", op_id
 
     for op_id in (
+        "getTeacherQuiz",
         "removeTeacherQuizQuestion",
         "publishTeacherQuiz",
         "listTeacherQuizAssignments",

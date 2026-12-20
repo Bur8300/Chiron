@@ -1413,6 +1413,32 @@ paths:
         "429":
           $ref: "#/components/responses/TokenLimitReached"
 
+  /api/v1/teacher/quizzes/{quiz_id}:
+    parameters:
+      - $ref: "#/components/parameters/QuizId"
+    get:
+      tags: [teacher]
+      summary: Preview a teacher-owned draft or published quiz with correct options
+      description: |
+        Allows the teacher who created the quiz to review questions, difficulty tags and correct options
+        before removing unwanted questions or publishing to students.
+      operationId: getTeacherQuiz
+      x-roles: [teacher]
+      x-access: own
+      responses:
+        "200":
+          description: The teacher quiz preview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherQuizDraft"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/teacher/quizzes/{quiz_id}/questions/{question_id}:
     parameters:
       - $ref: "#/components/parameters/QuizId"
@@ -2571,6 +2597,9 @@ components:
     PublishTeacherQuizRequest:
       type: object
       properties:
+        title:
+          type: [string, "null"]
+          maxLength: 200
         class_id:
           type: string
           format: uuid
@@ -2582,6 +2611,46 @@ components:
         due_at:
           type: [string, "null"]
           format: date-time
+    TeacherQuizOption:
+      type: object
+      required: [id, text, is_correct]
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        is_correct:
+          type: boolean
+    TeacherQuizQuestion:
+      type: object
+      required: [id, text, topic, options]
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        topic:
+          $ref: "#/components/schemas/Topic"
+        difficulty:
+          $ref: "#/components/schemas/QuestionDifficulty"
+        options:
+          type: array
+          minItems: 2
+          items:
+            $ref: "#/components/schemas/TeacherQuizOption"
+    TeacherQuizDraft:
+      allOf:
+        - $ref: "#/components/schemas/QuizSummary"
+        - type: object
+          required: [questions]
+          properties:
+            questions:
+              type: array
+              maxItems: 10
+              items:
+                $ref: "#/components/schemas/TeacherQuizQuestion"
     QuizAssignmentSummary:
       type: object
       required: [id, quiz_id, course_id, published_at]
@@ -2595,6 +2664,8 @@ components:
         course_id:
           type: string
           format: uuid
+        title:
+          type: [string, "null"]
         class_id:
           type: [string, "null"]
           format: uuid
@@ -2786,7 +2857,9 @@ components:
         plan_mode:
           type: string
           enum: [remediation, maintenance]
-          description: "`remediation` for weak topics; `maintenance` for a 2 to 3 hour review plan when no weak topics exist."
+          description: |
+            `remediation` for weak topics; `maintenance` for a 2 to 3 hour review plan when no weak topics exist.
+            In `maintenance` mode, items keep `reason: below_class_average` with `class_average: null` for v1.0 compatibility.
         weekly_hour_cap:
           type: integer
           minimum: 2
@@ -2879,6 +2952,9 @@ components:
         course_id:
           type: string
           format: uuid
+        topic_id:
+          type: [string, "null"]
+          format: uuid
         week_start:
           type: string
           format: date
@@ -2900,6 +2976,9 @@ components:
           type: string
         course_id:
           type: string
+          format: uuid
+        topic_id:
+          type: [string, "null"]
           format: uuid
         week_start:
           type: string

@@ -133,8 +133,8 @@ def add_student_data(db, student: str, base: int) -> list[str]:
         "'below_threshold', 40, 2)",
         "INSERT INTO study_plan_steps (item_id, position, kind, text) VALUES "
         f"('{item}', 0, 'review_topic', 'Atom modellerini tekrar et.')",
-        "INSERT INTO study_plan_notes (plan_id, teacher_id, topic_id, note_text) VALUES "
-        f"('{plan}', '{student}', '{TOPIC}', 'Ek tekrar notu {base}.')",
+        "INSERT INTO study_plan_notes (plan_id, teacher_id, course_id, topic_id, note_text) "
+        f"VALUES ('{plan}', '{student}', '{KIM10}', '{TOPIC}', 'Ek tekrar notu {base}.')",
         "INSERT INTO token_usage (student_id, job_id, purpose, provider, model, prompt_tokens, "
         f"completion_tokens) VALUES ('{student}', '{job}', 'quiz', 'evren', 'test-model', 10, 5)",
     )

@@ -317,8 +317,10 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("teacher_id", sa.Uuid(), nullable=False),
         sa.Column("course_id", sa.Uuid(), nullable=False),
+        sa.Column("class_id", sa.Uuid(), nullable=True),
+        sa.Column("student_id", sa.Uuid(), nullable=True),
         sa.Column("source_quiz_id", sa.Uuid(), nullable=False),
-        sa.Column("title", sa.String(length=200), nullable=False),
+        sa.Column("title", sa.String(length=200), nullable=True),
         sa.Column("due_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
@@ -326,6 +328,12 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["class_id"],
+            ["classes.id"],
+            name=op.f("fk_quiz_assignments_class_id_classes"),
+            ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["course_id"],
@@ -340,6 +348,12 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
+            ["student_id"],
+            ["users.id"],
+            name=op.f("fk_quiz_assignments_student_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
             ["teacher_id"],
             ["users.id"],
             name=op.f("fk_quiz_assignments_teacher_id_users"),
@@ -348,7 +362,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_quiz_assignments")),
         sa.UniqueConstraint("source_quiz_id", name=op.f("uq_quiz_assignments_source_quiz_id")),
     )
+    op.create_index(op.f("ix_quiz_assignments_class_id"), "quiz_assignments", ["class_id"])
     op.create_index(op.f("ix_quiz_assignments_course_id"), "quiz_assignments", ["course_id"])
+    op.create_index(op.f("ix_quiz_assignments_student_id"), "quiz_assignments", ["student_id"])
     op.create_index(op.f("ix_quiz_assignments_teacher_id"), "quiz_assignments", ["teacher_id"])
     op.create_table(
         "quiz_attempts",
@@ -424,6 +440,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("plan_id", sa.Uuid(), nullable=False),
         sa.Column("teacher_id", sa.Uuid(), nullable=False),
+        sa.Column("course_id", sa.Uuid(), nullable=False),
         sa.Column("topic_id", sa.Uuid(), nullable=True),
         sa.Column("note_text", sa.Text(), nullable=False),
         sa.Column(
@@ -431,6 +448,12 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["course_id"],
+            ["courses.id"],
+            name=op.f("fk_study_plan_notes_course_id_courses"),
+            ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["plan_id"],
@@ -452,6 +475,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_study_plan_notes")),
     )
+    op.create_index(op.f("ix_study_plan_notes_course_id"), "study_plan_notes", ["course_id"])
     op.create_index(op.f("ix_study_plan_notes_plan_id"), "study_plan_notes", ["plan_id"])
     op.create_index(op.f("ix_study_plan_notes_teacher_id"), "study_plan_notes", ["teacher_id"])
 

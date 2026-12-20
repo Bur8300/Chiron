@@ -653,10 +653,14 @@ class QuizAssignment(Base):
     course_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("courses.id", ondelete="CASCADE"), index=True
     )
+    class_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("classes.id", ondelete="CASCADE"), index=True
+    )
+    student_id: Mapped[uuid.UUID | None] = user_fk(index=True)
     source_quiz_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("quizzes.id", ondelete="CASCADE"), unique=True
     )
-    title: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str | None] = mapped_column(String(200))
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at()
@@ -756,6 +760,9 @@ class StudyPlanNote(Base):
         ForeignKey("study_plans.id", ondelete="CASCADE"), index=True
     )
     teacher_id: Mapped[uuid.UUID] = user_fk(index=True)
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
     topic_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"))
     note_text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = created_at()
