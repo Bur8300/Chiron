@@ -406,7 +406,7 @@ function questions(send: (r: Request) => Response, history = false) {
   });
 }
 async function submitQuestion() {
-  await userEvent.click(await screen.findByLabelText("Kimya.pdf"));
+  await screen.findByRole("button", { name: /Kimya.pdf/ });
   await userEvent.type(screen.getByLabelText("Sorun"), "Mol nedir?");
   await userEvent.click(screen.getByRole("button", { name: "Gönder" }));
 }

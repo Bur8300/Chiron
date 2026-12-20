@@ -475,9 +475,17 @@ test("phone question, source passage and no horizontal overflow", async ({
     r.fulfill({ json: { id: "p", source_id: "s", text: "Kitaptan alıntı." } }),
   );
   await page.goto("/ogrenci/soru-cevap");
-  await page.getByLabel(fileName).check();
-  await page.getByLabel("Sorun", { exact: true }).fill("Mol nedir?");
-  await page.getByRole("button", { name: "Gönder" }).click();
+  await page.getByRole("button", { name: fileName }).click();
+  const question = page.getByRole("textbox", { name: "Sorun" });
+  await question.fill("Mol nedir?");
+  await expect(page.getByRole("button", { name: "Gönder" })).toBeDisabled();
+  await page.locator("summary").filter({ hasText: "Kaynak seç" }).click();
+  await page.getByLabel(fileName, { exact: true }).check();
+  await page.locator("summary").filter({ hasText: "1 kaynak" }).click();
+  await question.press("End");
+  await question.press("Shift+Enter");
+  await expect(question).toHaveValue("Mol nedir?\n");
+  await question.press("Enter");
   await page.getByRole("button", { name: /Sayfa 4/ }).press("Enter");
   await expect(page.getByText("Kitaptan alıntı.")).toBeVisible();
   expect(
