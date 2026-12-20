@@ -11,7 +11,7 @@
 | **Group members** | Burak Emre Polat — 150230328, Metin Furkan Amarat — 150230301, Hasan Yalçın Arıkanoğlu — 150220341, Berkay Türk — 150220320, Abdullah Faruk Özbek — 150220327 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun |
 | **Submission date** | 2026-12-20 |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 
 ---
 
@@ -157,17 +157,17 @@ flowchart TB
 
 | Component ID | Component | Responsibility | Input | Output | Requirements | Status | Source |
 |---|---|---|---|---|---|---|---|
-| CMP-01 | Auth and Access Service | Activation and password reset with 14-day one-time codes (single/bulk), login, sessions, rate limits, role and data checks | Portal ID, one-time code, password, tokens | Token pair, one-time code(s), user, `401` or `403` | FR-02 to FR-07 | Core Built; one-time codes Designed | `design/sessions.md` |
+| CMP-01 | Auth and Access Service | Activation and password reset with 14-day one-time codes (single/bulk), login, sessions, rate limits, role and data checks | Portal ID, one-time code, password, tokens | Token pair, one-time code(s), user, `401` or `403` | FR-02 to FR-07 | Core Built; one-time codes Planned (contract/schema in PR #200) | `design/sessions.md` |
 | CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
-| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter and the setup import are built, the import job and the grade read are in PR #144 |
-| CMP-04 | Source Service | Upload, parsing (with selective EVREN `dots-ocr` and `pypdf` fallback), passages, embedding, teacher source sharing, deletion | PDF, DOCX or PPTX file | Passages, shared sources, source status | FR-13 to FR-17 | Built for PDF; FR-14, `dots-ocr` and `source_shares` Designed | `design/rag.md`, `design/sources.md` |
-| CMP-05 | Question Service | Multi-turn conversations, search (`prev + current` query), citations, "no answer", history | Question, conversation ID, selected sources | Cited answer stream, conversation list | FR-18 to FR-20 | Core Designed (PR #126); conversations Designed | `design/rag.md` |
-| CMP-06 | Summary and Quiz Service | Scoped summary PDFs (`topic_ids`, 3 styles, 800-char custom prompt, JSON→LaTeX), Bloom-rubric quizzes with Pydantic retry, teacher quiz/summary assignments | Selected sources, scope, prompt, quiz answers | PDF, quiz, assignment results, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
-| CMP-07 | Study Planner Service | Success rates, weak topics, weekly hour cap (default 10h) and deferred backlog, maintenance mode, step completion, past-week adherence feedback, teacher notes | Grades, past adherence, weekly cap, teacher notes | Weekly plan, history, adherence rate | FR-27 to FR-31 | Core Built; v2 planner and teacher notes Designed | `design/study-planner.md` |
-| CMP-08 | Dashboard Service | 3-tier performance (official portal rates with `↑/↓/→` trends, separate assigned-quiz scores) and course-level AI token analytics (`UI-10`, global ≥15 avg, CSV) | Filters, period, role | Performance tables, analytics series, CSV | FR-32 to FR-34 | Core Built; trends and `UI-10` analytics Designed | `design/dashboard.md` |
-| CMP-09 | LLM Gateway | Model fallback, per-course token records (`course_id`), student limits and separate teacher AI billing | Prompt, actor, course, purpose | Answer, token record | FR-35 to FR-37 | Core Built; `course_id`, teacher billing and timeout tuning Designed | `design/gateway.md` |
+| CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Built | `design/portal-data.md` |
+| CMP-04 | Source Service | Upload, parsing (with selective EVREN `dots-ocr` and `pypdf` fallback), passages, embedding, teacher source sharing, deletion | PDF, DOCX or PPTX file | Passages, shared sources, source status | FR-13 to FR-17 | Built for PDF, DOCX and PPTX (PR #170); `dots-ocr` and `source_shares` Planned (schema in PR #200) | `design/rag.md`, `design/sources.md` |
+| CMP-05 | Question Service | Multi-turn conversations, search (`prev + current` query), citations, "no answer", history | Question, conversation ID, selected sources | Cited answer stream, conversation list | FR-18 to FR-20 | Core Built; conversations Planned (contract/schema in PR #200) | `design/rag.md` |
+| CMP-06 | Summary and Quiz Service | Scoped summary PDFs (`topic_ids`, 3 styles, 800-char custom prompt, JSON→LaTeX), Bloom-rubric quizzes with Pydantic retry, teacher quiz/summary assignments | Selected sources, scope, prompt, quiz answers | PDF, quiz, assignment results, score | FR-21 to FR-25; FR-26 is not in v1.0 | Core Built (PR #161, #166); v1.1 scope, Bloom retry and teacher assignments Planned (PR #200) | `design/summary-quiz.md` |
+| CMP-07 | Study Planner Service | Success rates, weak topics, weekly hour cap (default 10h) and deferred backlog, maintenance mode, step completion, past-week adherence feedback, teacher notes | Grades, past adherence, weekly cap, teacher notes | Weekly plan, history, adherence rate | FR-27 to FR-31 | Core Built; v2 planner and teacher notes Planned (contract/schema in PR #200) | `design/study-planner.md` |
+| CMP-08 | Dashboard Service | 3-tier performance (official portal rates with `↑/↓/→` trends, separate assigned-quiz scores) and course-level AI token analytics (`UI-10`, global ≥15 avg, CSV) | Filters, period, role | Performance tables, analytics series, CSV | FR-32 to FR-34 | Core Built (PR #157); trends and `UI-10` analytics Planned (contract/schema in PR #200) | `design/dashboard.md` |
+| CMP-09 | LLM Gateway | Model fallback, per-course token records (`course_id`), student limits and separate teacher AI billing | Prompt, actor, course, purpose | Answer, token record | FR-35 to FR-37 | Core Built; `course_id`, teacher billing and timeout tuning Planned (schema in PR #200) | `design/gateway.md` |
 | CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker`; `design/deployment.md` section 5 |
-| CMP-11 | Client Application | Turkish interface (`DESIGN.md` warm editorial workspace, KaTeX, 3-pane `UI-04`, `UI-10` analytics, teacher mentor flows) on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Base web Built; `DESIGN.md` refresh and mobile Designed | `DESIGN.md`, `design/frontend-foundation.md`, `design/mobile.md` |
+| CMP-11 | Client Application | Turkish interface (`docs/DESIGN.md` warm editorial workspace, KaTeX, 3-pane `UI-04`, `UI-10` analytics, teacher mentor flows) on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Base web Built (PR #160); mobile Designed (`design/mobile.md`); v1.1 UI refresh Planned | `docs/DESIGN.md`, `design/frontend-foundation.md`, `design/mobile.md` |
 
 ---
 
@@ -241,7 +241,7 @@ classDiagram
 
 `AuthApi` exposes public auth endpoints; `Passwords` uses Argon2id and blocks common passwords; `RateLimit` tracks attempts in Redis; `Sessions` signs 15-min JWTs and stores SHA-256 refresh hashes grouped by `family_id`. `Deps` verifies role from PostgreSQL on every request (NFR-03). Status: Core Built (`design/sessions.md`).
 
-**One-time activation/reset codes (Designed, 20.12.2026):** `ActivationCodes` issues single-use 8-char codes (`XXXX-XXXX`, 14-day TTL, hashed as `activation_codes.code_hash`, `purpose: activation | password_reset`) via single/bulk teacher or admin endpoints (initial admin codes printed by `setup import`). New codes invalidate prior unused codes; `POST /auth/activate` and `POST /auth/reset-password` return generic errors (FR-05).
+**One-time activation/reset codes (Planned, 20.12.2026; contract/schema in PR #200):** `ActivationCodes` issues single-use 8-char codes (`XXXX-XXXX`, 14-day TTL, hashed as `activation_codes.code_hash`, `purpose: activation | password_reset`) via single/bulk teacher or admin endpoints (initial admin codes printed by `setup import`). New codes invalidate prior unused codes; `POST /auth/activate` and `POST /auth/reset-password` return generic errors (FR-05).
 
 #### 3.1.2 CMP-02 — Assignment and Account Service
 
@@ -479,9 +479,9 @@ classDiagram
     Source "1" *-- "0..*" SourceTocEntry
 ```
 
-`SourcesApi` validates and stores files (`GcsStorage` in prod, `LocalStorage` in tests); `SourceJob` parses (PDF via `pypdf`, DOCX via `python-docx`, PPTX via `python-pptx`; FR-14 in issue #168, validating both extension and archive structure and rejecting encrypted or mismatched files with `415`), splits into ≤512-token passages with page/heading/slide location, extracts PDF ToC (>50 pages), embeds via EVREN directly, and saves atomically. `Cleanup` deletes `StorageDeletion` entries older than 45 minutes every 5 minutes. Status: Built for PDF (PR #138), Designed for DOCX/PPTX (`design/sources.md`, `design/rag.md`).
+`SourcesApi` validates and stores files (`GcsStorage` in prod, `LocalStorage` in tests); `SourceJob` parses (PDF via `pypdf`, DOCX via `python-docx`, PPTX via `python-pptx`; FR-14 in PR #170, validating both extension and archive structure and rejecting encrypted or mismatched files with `415`), splits into ≤512-token passages with page/heading/slide location, extracts PDF ToC (>50 pages), embeds via EVREN directly, and saves atomically. `Cleanup` deletes `StorageDeletion` entries older than 45 minutes every 5 minutes. Status: Built (PDF in PR #138, DOCX/PPTX in PR #170; `design/sources.md`, `design/rag.md`).
 
-**Selective `dots-ocr` & teacher sharing (Designed, 20.12.2026):** On formula-heavy PDF pages (~20%), `PdfParser` selectively calls EVREN's free `dots-ocr` with a short per-page timeout and `pypdf` fallback, avoiding local OCR RAM overhead. Teachers share course sources via `source_shares` (embedded once, read-only selectable by assigned students; student sources stay private).
+**Selective `dots-ocr` & teacher sharing (Planned, 20.12.2026; contract/schema in PR #200):** On formula-heavy PDF pages (~20%), `PdfParser` selectively calls EVREN's free `dots-ocr` with a short per-page timeout and `pypdf` fallback, avoiding local OCR RAM overhead. Teachers share course sources via `source_shares` (embedded once, read-only selectable by assigned class or students; student sources stay private).
 
 #### 3.1.5 CMP-05 — Question Service
 
@@ -559,9 +559,9 @@ classDiagram
     Question "1" *-- "0..*" QuestionCitation
 ```
 
-`Retriever` embeds the query (Qwen3 instruction prefix), fetches nearest `top_k = 8` passages (100 HNSW candidates) from selected ready sources, and filters via `Reranker` (`rerank_threshold = 0.1`). `build_messages` escapes passages (NFR-07); `MarkerFilter` withholds text until the first valid `[n]` citation (FR-19). LLM calls use CMP-09; embeddings/reranking call EVREN directly. Status: Core Designed (PR #126; `design/rag.md` §7–9).
+`Retriever` embeds the query (Qwen3 instruction prefix), fetches nearest `top_k = 8` passages (100 HNSW candidates) from selected ready sources, and filters via `Reranker` (`rerank_threshold = 0.1`). `build_messages` escapes passages (NFR-07); `MarkerFilter` withholds text until the first valid `[n]` citation (FR-19). LLM calls use CMP-09; embeddings/reranking call EVREN directly. Status: Core Built (`design/rag.md` §7–9).
 
-**Multi-turn conversations (Designed, 20.12.2026):** `conversations` (`ON DELETE CASCADE`) groups per-course chat threads with list/rename/delete endpoints and optional `conversation_id` on `POST /courses/{id}/questions`. `build_messages` includes the last 3–5 turns and `Retriever` combines `previous + current` question for follow-up search without an extra LLM call.
+**Multi-turn conversations (Planned, 20.12.2026; contract/schema in PR #200):** `conversations` (`ON DELETE CASCADE`) groups per-course chat threads with list/rename/delete endpoints and optional `conversation_id` on `POST /courses/{id}/questions`. `build_messages` includes the last 3–5 turns and `Retriever` combines `previous + current` question for follow-up search without an extra LLM call.
 
 #### 3.1.6 CMP-06 — Summary and Quiz Service
 
@@ -627,9 +627,9 @@ classDiagram
 
 Both jobs run in the worker (CMP-10) and have 2 minutes. They read at most 12,000 tokens of passages, without short passages, in the order of the units. A DOCX has no units, so its passages are grouped by heading. The passages of a PPTX keep the order of the slides. If a source has fewer than 3 passages without the short ones, the jobs also read its short passages. They send one request to the gateway (CMP-09).
 
-The model returns JSON, never LaTeX. `SummaryJob` escapes each text and fills a fixed template. Tectonic compiles it without network and without shell commands. So a text in a source cannot run a command (NFR-07). `QuizJob` keeps a question only if its topic and its passage exist. It needs 5 to 10 questions, each with 4 options and 1 correct option. Status: Designed. Note: `design/summary-quiz.md`. The names of the functions are a proposal for WBS-5.3 and WBS-5.4.
+The model returns JSON, never LaTeX. `SummaryJob` escapes each text and fills a fixed template. Tectonic compiles it without network and without shell commands. So a text in a source cannot run a command (NFR-07). `QuizJob` keeps a question only if its topic and its passage exist. It needs 5 to 10 questions, each with 4 options and 1 correct option. Status: Core Built (PR #161, #166; `design/summary-quiz.md`).
 
-**Scoped summaries, Bloom-rubric quizzes and teacher assignments (Designed, 20.12.2026).**
+**Scoped summaries, Bloom-rubric quizzes and teacher assignments (Planned, 20.12.2026; contract/schema in PR #200).**
 - **Summaries (`POST /courses/{id}/summaries`):** Accepts optional `topic_ids` (narrowing retrieval to selected curriculum topics), `style` (`quick_review`, `detailed`, `exam_prep`) and `custom_prompt` (up to 800 characters, treated as untrusted user guidance under NFR-07; no `page_range`). Curated Turkish few-shot examples in `backend/app/ai/prompts/` guide JSON output (LaTeX template and few-shot prompt require Product Owner approval before merge).
 - **Quizzes & Bloom difficulty:** Quiz prompts define observable Bloom's Taxonomy levels (`easy`, `medium`, `hard`) with compact few-shot JSON examples, LiteLLM `response_format` and Pydantic v2 validation with up to 1–2 error-feedback retries (no DSPy). Self-study quizzes default to mixed difficulty; teachers select a difficulty profile.
 - **Teacher quiz and summary assignments (`customer-requests`):** Teachers generate quizzes and summaries from their own sources, preview the quiz before publishing (removing unwanted questions or regenerating the quiz — single-question regeneration is deferred past v1.0.0), set an optional `due_at`, and assign to their class or selected assigned students (`quiz_assignments`, `quiz_attempts`, `summary_shares`). Teachers see results only for quizzes they assigned; student self-study quizzes remain private. Assigned quiz scores stay separate from official portal grades.
@@ -640,8 +640,8 @@ The model returns JSON, never LaTeX. `SummaryJob` escapes each text and fills a 
 classDiagram
     class Planner {
         <<module>>
-        +run_weekly(job: Job) None
-        +plan_new_students(week_start: date) None
+        +run_weekly_planning(job: Job) None
+        +generate_plans_for_missing_students(week_start: date) None
         -read_rates(session) TopicRate[]
         -weak_topics(rates: TopicRate[]) WeakTopic[]
         -hours(rate: decimal, reason: str) int
@@ -683,9 +683,9 @@ classDiagram
 
 `read_rates` is one SQL query. It gives the success rate of each student in each topic and the average of the class. `weak_topics` applies the rules of FR-28. Below 60% comes first; otherwise 15 points under the class average, with at least 5 graded students. `hours` gives 1 to 4 hours (FR-29).
 
-The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Status: Core Built (PR #153, page in PR #156); v2 planner and teacher notes Designed. The import does not call `plan_new_students` yet. Note: `design/study-planner.md`.
+The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Portal import calls `generate_plans_for_missing_students` so newly imported students receive a plan for the current week. Status: Core Built (PR #153, page in PR #156); v2 planner and teacher notes Planned (contract/schema in PR #200). Note: `design/study-planner.md`.
 
-**Weekly hour cap, maintenance mode, adherence history and teacher notes (Designed, 20.12.2026).**
+**Weekly hour cap, maintenance mode, adherence history and teacher notes (Planned, 20.12.2026; contract/schema in PR #200).**
 - **Weekly hour cap & deferred backlog:** Each student has a configurable weekly hour budget (default 10 hours, `PUT /me/study-preferences`). When weak topics exceed the cap, `Planner` ranks topics by severity and subject balance, places top items in the active week, and marks the rest `is_deferred = true`.
 - **Maintenance mode:** Students with no weak topics receive a light 2–3 hour reinforcement plan (`plan_mode = maintenance`) targeting their two relatively lowest topics (hard practice) and spaced repetition of their oldest assessed topic. Mock portal `contents` links are not attached to plans.
 - **Checklist & adherence feedback:** Students mark steps complete (`PATCH /study-plans/steps/{id}`) and view past weeks with completion percentages (`GET /study-plans`). Monday runs read previous-week adherence to prioritize unfinished weak topics and suggest smaller steps or lighter caps after consecutive low-adherence weeks.
@@ -749,9 +749,9 @@ The service only reads data. Every query starts with `assigned_students_query`. 
 
 The success rate of a topic is the sum of the points divided by the sum of the maximum points, in percent (FR-27). An assessment without a grade of the student does not count. A topic without grades is not in the list. A student without grades is in the list with no topics.
 
-The token usage is the sum of the prompt and completion tokens in the period (FR-34). Both dates are included, in Turkish time. A student with no requests has 0. Status: Core Built; trends and `UI-10` analytics Designed. Note: `design/dashboard.md`.
+The token usage is the sum of the prompt and completion tokens in the period (FR-34). Both dates are included, in Turkish time. A student with no requests has 0. Status: Core Built (PR #157); trends and `UI-10` analytics Planned (contract/schema in PR #200). Note: `design/dashboard.md`.
 
-**3-tier performance trends and course-level AI token analytics (Designed, 20.12.2026).**
+**3-tier performance trends and course-level AI token analytics (Planned, 20.12.2026; contract/schema in PR #200).**
 - **Performance trends & assigned quizzes (`UI-08`):** Official portal success rates keep the FR-27 formula, gain a recent-assessment trend indicator (`up | down | flat`), and appear alongside a separate assigned-quiz score column (self-study quizzes remain private).
 - **Independent AI Token Analytics (`UI-10`, `GET /dashboard/token-analytics`):** `token_usage` records nullable `course_id` (`null` for `study_plan`). The analytics endpoint supports date range, class, course, student, purpose and (for administrators) role filters, returning daily time series, class averages, an anonymous school/global average only when at least 15 students have data, and CSV export. Teachers see their own subject breakdown plus each assigned student's overall monthly quota percentage without seeing other subjects' details (FR-07).
 
@@ -824,9 +824,9 @@ classDiagram
 
 `stream` answers a question in parts. `complete` gives the full text for a job. Both use the same steps: check the limits, try the models in order, record the tokens. `ModelConfig` comes from `gateway.toml`, so a change of a model needs no code change.
 
-`ProviderClient` and `UsageStore` are interfaces. `RouterClient` uses LiteLLM, and `SqlUsageStore` uses PostgreSQL. The tests give the gateway other classes, so they send no real request. Status: Core Built; `course_id`, teacher billing and timeout tuning Designed. Note: `design/gateway.md`.
+`ProviderClient` and `UsageStore` are interfaces. `RouterClient` uses LiteLLM, and `SqlUsageStore` uses PostgreSQL. The tests give the gateway other classes, so they send no real request. Status: Core Built; `course_id`, teacher billing and timeout tuning Planned (schema in PR #200). Note: `design/gateway.md`.
 
-**Gateway updates (Designed, 20.12.2026).** `UsageRecord` includes nullable `course_id` and records teacher AI generation (`teacher_quiz`, `teacher_summary`) under the teacher so teacher actions never consume student quotas. Because live Cloud Run tests on 6–11 page MEB PDFs hit the 45-second per-request timeout twice (90s → `ai_unavailable`), the EVREN spike evaluates raising `JOB_REQUEST_TIMEOUT` (to 75–85s within the 120s job limit) and tightening the passage token budget (4,000–6,000 tokens).
+**Gateway updates (Planned, 20.12.2026).** `UsageRecord` includes nullable `course_id` and records teacher AI generation (`teacher_quiz`, `teacher_summary`) under the teacher so teacher actions never consume student quotas. Because live Cloud Run tests on 6–11 page MEB PDFs hit the 45-second per-request timeout twice (90s → `ai_unavailable`), the EVREN spike evaluates raising `JOB_REQUEST_TIMEOUT` (to 75–85s within the 120s job limit) and tightening the passage token budget (4,000–6,000 tokens).
 
 #### 3.1.10 CMP-10 — Job Queue and Worker
 
@@ -945,7 +945,7 @@ The [mobile client](design/mobile.md) uses protected storage backed by Keychain 
 It replaces the refresh token after rotation. Logout invalidates the session before pending requests finish.
 A late response cannot sign the user back in.
 
-**Design system and workspace updates (Designed, 20.12.2026).** All web and mobile screens follow `DESIGN.md` (warm editorial academic palette, unified bordered cards, semantic `<header>` navigation, Markdown + KaTeX math rendering). Key UI additions include the 3-pane `UI-04` Q&A workspace (conversations, teacher/student sources, inline clickable `[1]` citation drawer, monthly quota bar), `UI-05` scoped summary controls, `UI-07` interactive checklist and teacher note callout, `UI-08/09` teacher mentor and bulk activation-code modals, and the independent `UI-10` AI Token Analytics page with `Recharts` visualizations and CSV export.
+**Design system and workspace updates (Planned, 20.12.2026).** All web and mobile screens will follow `docs/DESIGN.md` (warm editorial academic palette, unified bordered cards, semantic `<header>` navigation, Markdown + KaTeX math rendering). Key UI additions include the 3-pane `UI-04` Q&A workspace (conversations, teacher/student sources, inline clickable `[1]` citation drawer, monthly quota bar), `UI-05` scoped summary controls, `UI-07` interactive checklist and teacher note callout, `UI-08/09` teacher mentor and bulk activation-code modals, and the independent `UI-10` AI Token Analytics page with `Recharts` visualizations and CSV export.
 
 ### 3.2 Sequence or Collaboration Diagrams
 
@@ -1052,7 +1052,7 @@ sequenceDiagram
 
 **Main flow:** Client sends portal ID, password (and 14-day one-time code for activation/reset). `RateLimit` counts the attempt. Activation verifies the code hash and sets the Argon2id password; login checks the hash. `Sessions` starts a token family (`HttpOnly` cookie on web, body on mobile). Client calls `/me`, CMP-03 reads student grades (designed), and the role's start page opens.
 
-**Alt / errors:** **A1** returning login; **A2** logout revokes only this device's family; **A3** password reset via one-time code (Designed); **E1/E2** generic `401` (FR-05); **E3** portal unreachable keeps stored grades; **Rate limit** 5 fails/15m per ID, 20/min per IP (bypassed if Redis fails); **Refresh reuse** (>10s) revokes all user sessions.
+**Alt / errors:** **A1** returning login; **A2** logout revokes only this device's family; **A3** password reset via one-time code (Planned); **E1/E2** generic `401` (FR-05); **E3** portal unreachable keeps stored grades; **Rate limit** 5 fails/15m per ID, 20/min per IP (bypassed if Redis fails); **Refresh reuse** (>10s) revokes all user sessions.
 
 #### 3.2.3 UC-02 — Manage assignments and accounts
 
@@ -1229,9 +1229,9 @@ sequenceDiagram
     C-->>U: Ready, or failed with the reason
 ```
 
-**Main flow:** API checks course, size, format and 20-source cap, writes a recovery key to `storage_deletions`, uploads to Cloud Storage, then atomically creates the source and job and enqueues (`202`). Worker parses (with selective EVREN `dots-ocr` and `pypdf` fallback, Designed), extracts PDF ToC, embeds via EVREN, saves passages and sets `ready`.
+**Main flow:** API checks course, size, format and 20-source cap, writes a recovery key to `storage_deletions`, uploads to Cloud Storage, then atomically creates the source and job and enqueues (`202`). Worker parses (with selective EVREN `dots-ocr` and `pypdf` fallback, Planned), extracts PDF ToC, embeds via EVREN, saves passages and sets `ready`.
 
-**Alt / errors:** **A1** source deletion removes passages/citations and queues file cleanup while keeping answer history; **A2** teacher upload shares source via `source_shares` (Designed); **E1** `413/415/409` with Turkish message; **E2** `no_readable_text`, `unreadable_file`, `encrypted_file`; storage error `503`; EVREN retries twice then `ai_unavailable`; >2 min fails with `timeout`.
+**Alt / errors:** **A1** source deletion removes passages/citations and queues file cleanup while keeping answer history; **A2** teacher upload shares source via `source_shares` (Planned); **E1** `413/415/409` with Turkish message; **E2** `no_readable_text`, `unreadable_file`, `encrypted_file`; storage error `503`; EVREN retries twice then `ai_unavailable`; >2 min fails with `timeout`.
 
 #### 3.2.6 UC-05 — Ask a question about my sources (critical)
 
@@ -1300,7 +1300,7 @@ sequenceDiagram
     A-->>C: Text and location of the passage
 ```
 
-**Main flow:** API verifies ready sources (own or teacher-shared), releases DB connection, checks token limits, and starts SSE streaming (90% start within 20s, NFR-09, issue #158). `Retriever` embeds (combining `previous + current` in multi-turn conversations, Designed), retrieves via pgvector, and reranks. Gateway streams numbered citations filtered by `MarkerFilter`, saves the answer, and clicking `[n]` opens the passage drawer.
+**Main flow:** API verifies ready sources (own or teacher-shared), releases DB connection, checks token limits, and starts SSE streaming (90% start within 20s, NFR-09, issue #158). `Retriever` embeds (combining `previous + current` in multi-turn conversations, Planned), retrieves via pgvector, and reranks. Gateway streams numbered citations filtered by `MarkerFilter`, saves the answer, and clicking `[n]` opens the passage drawer.
 
 **Alt / errors:** **A1** no fitting passage or `CEVAP_YOK` / missing valid marker returns `has_answer: false` without hallucinating (NFR-07); **E1** `429 token_limit_reached` with `resets_at`; **E2** fallback then `ai_unavailable` event; invalid/unready source returns `404`/`409`.
 
@@ -1347,7 +1347,7 @@ sequenceDiagram
     A-->>C: application/pdf
 ```
 
-**Main flow:** Student (or teacher for shared summaries) selects sources, optional `topic_ids`, `style` and `custom_prompt` (≤800 chars; Designed). API checks sources and token limit and returns `202`. Worker calls gateway for structured Turkish JSON, escapes text into the fixed LaTeX template, compiles via Tectonic (no network/shell), stores the PDF and marks `done`.
+**Main flow:** Student (or teacher for shared summaries) selects sources, optional `topic_ids`, `style` and `custom_prompt` (≤800 chars; Planned). API checks sources and token limit and returns `202`. Worker calls gateway for structured Turkish JSON, escapes text into the fixed LaTeX template, compiles via Tectonic (no network/shell), stores the PDF and marks `done`.
 
 **Alt / errors:** **A1** job continues if user leaves; **E1** `invalid_ai_output`, `pdf_compile_failed`, `ai_unavailable` or >2 min `timeout` fails with Turkish message and `POST /jobs/{id}/retry` (FR-25); **Limit reached** returns `429` before queuing.
 
@@ -1391,9 +1391,9 @@ sequenceDiagram
     end
 ```
 
-**Main flow:** API queues quiz job (`202`). Worker requests 5–10 Bloom-rubric JSON questions (with Pydantic validation retry, Designed), validates topics/passages and shuffles 4 options. API hides correct options until `POST /quizzes/{id}/submission`, then saves answers/score atomically and returns correct options, citations and topic scores (FR-23, FR-24).
+**Main flow:** API queues quiz job (`202`). Worker requests 5–10 Bloom-rubric JSON questions (with Pydantic validation retry, Planned), validates topics/passages and shuffles 4 options. API hides correct options until `POST /quizzes/{id}/submission`, then saves answers/score atomically and returns correct options, citations and topic scores (FR-23, FR-24).
 
-**Alt / errors:** **A1** flashcards (FR-26) deferred; **A2** teacher preview (remove question / regenerate quiz) and class/student assignment (`due_at`, Designed); **E1** <5 valid questions, `ai_unavailable` or >2 min fails with retry (FR-25); repeat submit returns `409`; unanswered counts wrong; deleted source clears citation while keeping question text.
+**Alt / errors:** **A1** flashcards (FR-26) deferred; **A2** teacher preview (remove question / regenerate quiz) and class/student assignment (`due_at`, Planned); **E1** <5 valid questions, `ai_unavailable` or >2 min fails with retry (FR-25); repeat submit returns `409`; unanswered counts wrong; deleted source clears citation while keeping question text.
 
 #### 3.2.9 UC-08 — Follow my weekly study plan (critical)
 
@@ -1426,9 +1426,9 @@ sequenceDiagram
     end
 ```
 
-**Main flow:** API reads the stored Monday plan (fast, no recompute) and returns weak topics with success rates, class average (class rule only), hours, steps, `grades_read_at`, deferred backlog and teacher notes (Designed). Students check off steps (`PATCH`), view past weeks (`GET /study-plans`) and adjust weekly hour cap.
+**Main flow:** API reads the stored Monday plan (fast, no recompute) and returns weak topics with success rates, class average (class rule only), hours, steps, `grades_read_at`, deferred backlog and teacher notes (Planned). Students check off steps (`PATCH`), view past weeks (`GET /study-plans`) and adjust weekly hour cap.
 
-**Alt / errors:** **A1** no weak topics receives a 2–3h `maintenance` reinforcement plan (Designed; built v1 shows `no_weak_topics`); **E1** `no_grades`; missing plan returns `404 plan_not_created` until `plan_new_students` runs.
+**Alt / errors:** **A1** no weak topics receives a 2–3h `maintenance` reinforcement plan (Planned; built v1 shows `no_weak_topics`); **E1** `no_grades`; missing plan returns `404 plan_not_created` until `generate_plans_for_missing_students` runs.
 
 #### 3.2.10 UC-09 — Monitor my students
 
@@ -1486,7 +1486,7 @@ sequenceDiagram
     end
 ```
 
-**Main flow:** CMP-01 verifies role. `Dashboard` returns only assigned students in the teacher's subject with official topic rates, trend indicators (`↑/↓/→`) and separate assigned-quiz scores (Designed). On `UI-10`, the teacher views own-subject token analytics plus each student's overall monthly quota % (Designed). Teacher can also add subject study-plan notes and generate student activation codes.
+**Main flow:** CMP-01 verifies role. `Dashboard` returns only assigned students in the teacher's subject with official topic rates, trend indicators (`↑/↓/→`) and separate assigned-quiz scores (Planned). On `UI-10`, the teacher views own-subject token analytics plus each student's overall monthly quota % (Planned). Teacher can also add subject study-plan notes and generate student activation codes.
 
 **Alt / errors:** **A1** no assigned students returns empty list; **E1** unassigned student returns `404`; other subject or student role returns `403`; invalid date range returns `422`; ungraded students show "no data" rather than `0%`.
 
@@ -1528,7 +1528,7 @@ sequenceDiagram
     end
 ```
 
-**Main flow:** Same checks as UC-09, scoped to `StudentAdministrator` across all subjects. Administrator filters performance by subject and class, and uses `UI-10` AI Token Analytics with date, class, course, student, purpose and role filters, anonymous school average (≥15 students) and CSV export (Designed).
+**Main flow:** Same checks as UC-09, scoped to `StudentAdministrator` across all subjects. Administrator filters performance by subject and class, and uses `UI-10` AI Token Analytics with date, class, course, student, purpose and role filters, anonymous school average (≥15 students) and CSV export (Planned).
 
 **Alt / errors:** **A1** no requests in period shows `0` tokens; unassigned student returns `404`; empty filter match shows Turkish message.
 
@@ -1598,7 +1598,7 @@ sequenceDiagram
     alt No job yet
         W->>D: Add weekly_planning job
     end
-    W->>P: run_weekly(job)
+    W->>P: run_weekly_planning(job)
     P->>R: get_class_grades for each class
     alt Portal answers
         R-->>P: Grades
@@ -1620,7 +1620,7 @@ sequenceDiagram
     end
 ```
 
-**Main flow:** Worker checks every 30s after Monday 06:00 and enqueues one weekly job (unique per week). Planner reads class grades (FR-11), runs one SQL rate/average query (FR-27–29), applies weekly hour cap, prior-week adherence and `maintenance` mode (Designed), saves default-step plans in Phase 1, then replaces steps via gateway in batches of 5 students in Phase 2.
+**Main flow:** Worker checks every 30s after Monday 06:00 and enqueues one weekly job (unique per week). Planner reads class grades (FR-11), runs one SQL rate/average query (FR-27–29), applies weekly hour cap, prior-week adherence and `maintenance` mode (Planned), saves default-step plans in Phase 1, then replaces steps via gateway in batches of 5 students in Phase 2.
 
 **Alt / errors:** **A1** portal unreachable keeps stored grades (`grades_read_at`); **E1** AI failure keeps default steps per student; crashed worker is swept after 30 minutes while Phase 1 plans stay intact.
 
@@ -1693,15 +1693,15 @@ flowchart LR
     P0(("0 Chiron"))
     Portal[School portal]
     AI[AI providers]
-    Stu -- "login, files, questions, requests, quiz answers" --> P0
-    P0 -- "session, courses, source status, answers, PDFs, quiz results, plan" --> Stu
-    Tea -- "login, period" --> P0
-    P0 -- "session, success rates, usage" --> Tea
-    Adm -- "login, assignment changes, deletions, import request, filters" --> P0
-    P0 -- "session, import status, success rates, usage" --> Adm
+    Stu -- "login, activation/reset code, files, conversations, scoped requests, quiz answers, step checks, hour cap" --> P0
+    P0 -- "session, courses, source status, cited answers, PDFs, quiz results, plans, history, teacher notes" --> Stu
+    Tea -- "login, code requests, shared sources, quiz/summary assignments, study plan notes, period, filters" --> P0
+    P0 -- "session, one-time codes, success rates, trends, assignment results, course token analytics, CSV" --> Tea
+    Adm -- "login, code requests, assignment changes, deletions, import request, filters" --> P0
+    P0 -- "session, one-time codes, import status, success rates, trends, course token analytics, CSV" --> Adm
     Portal -- "accounts, assignments, curriculum, grades" --> P0
-    P0 -- "prompts, texts to embed" --> AI
-    AI -- "text, vectors, token counts" --> P0
+    P0 -- "prompts, texts to embed, formula pages (dots-ocr)" --> AI
+    AI -- "text, vectors, OCR text, token counts" --> P0
 ```
 
 **Diagram notes:** Chiron is one system boundary containing the API, worker, databases and file storage. Only anonymized prompts and texts to embed leave Chiron to EVREN (no names, portal IDs or user IDs); Chiron never writes back to the school portal.
@@ -1728,24 +1728,25 @@ flowchart TB
     D3[("D3 Sources and passages")]
     D7[("D7 Token usage")]
     D8[("D8 Files")]
-    Stu & Tea & Adm <-- "login, session" --> P1
+    Stu & Tea & Adm <-- "login, one-time codes, session" --> P1
+    Tea & Adm -- "issue activation/reset codes" --> P1
     Adm -- "assignment changes, deletions" --> P1
-    P1 <-- "accounts, assignments" --> D1
+    P1 <-- "accounts, assignments, code hashes" --> D1
     P1 -- "files to delete" --> D8
     P1 -- "student login" --> P2
     Adm <-- "import request, import status" --> P2
     Portal -- "accounts, assignments, curriculum, grades" --> P2
     P2 -- "accounts, assignments" --> D1
     P2 -- "curriculum, grades" --> D2
-    Stu <-- "files, courses, source status" --> P3
+    Stu & Tea <-- "files, shared sources, courses, source status" --> P3
     D2 -- curriculum --> P3
-    P3 <-- "sources, passages" --> D3
+    P3 <-- "sources, source shares, passages" --> D3
     P3 <-- "source files" --> D8
-    P3 <-- "texts to embed, vectors" --> AI
+    P3 <-- "texts to embed, formula pages (dots-ocr), vectors" --> AI
     D1 -- assignments --> P7
     D2 -- grades --> P7
-    D7 -- usage --> P7
-    Tea & Adm <-- "period, filters, success rates, usage" --> P7
+    D7 -- "course/student usage" --> P7
+    Tea & Adm <-- "period, filters, success rates, trends, UI-10 analytics, CSV" --> P7
 ```
 
 Part B — functions that use the AI provider:
@@ -1753,6 +1754,7 @@ Part B — functions that use the AI provider:
 ```mermaid
 flowchart TB
     Stu[Student]
+    Tea[Teacher]
     Portal[School portal]
     AI[AI provider]
     P4("4 Answer questions")
@@ -1761,25 +1763,27 @@ flowchart TB
     D1[("D1 Users and assignments")]
     D2[("D2 Curriculum and grades")]
     D3[("D3 Sources and passages")]
-    D4[("D4 Questions")]
-    D5[("D5 Summaries and quizzes")]
-    D6[("D6 Study plans")]
+    D4[("D4 Conversations and questions")]
+    D5[("D5 Summaries, quizzes and assignments")]
+    D6[("D6 Study plans and notes")]
     D7[("D7 Token usage")]
     D8[("D8 Files")]
-    Stu <-- "questions, answers" --> P4
-    Stu <-- "requests, quiz answers, PDFs, quiz results" --> P5
-    P6 -- plan --> Stu
+    Stu <-- "conversations, questions, cited answers" --> P4
+    Stu <-- "scoped requests, quiz answers, PDFs, quiz results" --> P5
+    Tea <-- "teacher quiz/summary drafts, publish, assignment results" --> P5
+    Stu <-- "hour cap, step checks, weekly plan, history" --> P6
+    Tea -- "subject study plan notes" --> P6
     Portal -- grades --> P6
-    D3 -- passages --> P4 & P5
-    P4 <-- "questions, answers" --> D4
-    P5 <-- "summaries, quizzes" --> D5
+    D3 -- "own and shared passages" --> P4 & P5
+    P4 <-- "conversations, questions, answers" --> D4
+    P5 <-- "summaries, quizzes, assignments" --> D5
     P5 <-- "summary PDFs" --> D8
     P6 <-- grades --> D2
-    D1 -- classes --> P6
-    P6 <-- plans --> D6
+    D1 -- "classes, hour cap" --> P6
+    P6 <-- "plans, adherence, notes" --> D6
     P4 & P5 & P6 <-- "prompts, text, token counts" --> AI
     P4 <-- "texts to embed, vectors" --> AI
-    P4 & P5 & P6 <-- tokens --> D7
+    P4 & P5 & P6 <-- "course_id, actor tokens" --> D7
 ```
 
 | Process ID | Process name | Input data flows | Output data flows | Related data store(s) | Related FR / UC ID(s) |
@@ -1809,32 +1813,36 @@ flowchart TB
     Portal[School portal]
     AI[AI providers]
     Stu[Student]
+    Tea[Teacher]
     D1[("D1 Users and assignments")]
     D2[("D2 Curriculum and grades")]
-    D6[("D6 Study plans")]
+    D6[("D6 Study plans and notes")]
     D7[("D7 Token usage")]
     S1("6.1 Read latest grades")
     S2("6.2 Compute rates and class averages")
-    S3("6.3 Mark weak topics")
-    S4("6.4 Set study hours")
+    S3("6.3 Mark weak topics / maintenance")
+    S4("6.4 Rank, cap hours & defer backlog")
     S5("6.5 Write study steps")
     S6("6.6 Save plan")
-    S7("6.7 Show plan")
+    S7("6.7 Show plan, checklist & history")
     Portal -- grades --> S1
     S1 -- grades --> D2
     D2 -- grades --> S2
     D1 -- classes --> S2
     S2 -- "rates, averages" --> S3
-    S3 -- "weak topics" --> S4
-    S4 -- hours --> S6
+    D6 -- "past-week adherence" --> S3 & S4
+    D1 -- "weekly hour cap" --> S4
+    S3 -- "weak or maintenance topics" --> S4
+    S4 -- "capped hours, deferred backlog" --> S6
     S6 -- "plans with default steps" --> D6
-    D6 -- "weak topics, hours" --> S5
+    D6 -- "active topics, hours" --> S5
     S5 -- prompts --> AI
     AI -- "text, token counts" --> S5
     S5 <-- tokens --> D7
     S5 -- "AI steps" --> D6
-    D6 -- plans --> S7
-    S7 -- plan --> Stu
+    Tea -- "subject mentor notes" --> D6
+    D6 -- "plans, notes, history" --> S7
+    S7 <-- "plan, step checks, hour cap" --> Stu
 ```
 
 | Subprocess ID | Subprocess name | Input data | Output data | Purpose |
