@@ -17,6 +17,8 @@ ROLES = ("primary", "secondary", "external")
 TIERS = ("free", "paid")
 # Values of the reasoning_effort parameter of LiteLLM. "none" turns off the thinking step.
 REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high")
+# The purposes of jobs (`complete`) that can ask for a JSON object (section 8.2).
+JSON_PURPOSES = ("summary", "quiz", "study_plan")
 
 
 class ConfigError(ValueError):
@@ -53,6 +55,10 @@ class GatewaySettings:
     daily_token_limit: int
     evren_daily_quota: int
     evren_quota_reset: time
+    # Section 8.2 (#181): the order of the models for jobs (`complete`). None: the chain order.
+    job_models: list[ModelConfig] | None = None
+    # Section 8.2 (#181): the job purposes that ask the provider for a JSON object.
+    json_purposes: tuple[str, ...] = ()
 
 
 def _int(env: Mapping[str, str], name: str, default: int) -> int:
@@ -92,6 +98,27 @@ def _model(entry: dict) -> ModelConfig:
     return model
 
 
+def _job_order(data: dict) -> tuple[str, ...]:
+    """The roles in the order of the jobs. Without `job_order`, the order of the chain."""
+    order = data.get("job_order", list(ROLES))
+    if not isinstance(order, list) or not all(isinstance(role, str) for role in order):
+        raise ConfigError("job_order must be a list of roles")
+    if len(set(order)) != len(order):
+        raise ConfigError("job_order has a role two times")
+    if unknown := [role for role in order if role not in ROLES]:
+        raise ConfigError(f"job_order has an unknown role {unknown[0]!r}")
+    if not {"primary", "secondary"} <= set(order):
+        raise ConfigError("job_order must have the primary and the secondary")
+    return tuple(order)
+
+
+def _json_purposes(data: dict) -> tuple[str, ...]:
+    purposes = data.get("json_purposes", [])
+    if not isinstance(purposes, list) or any(p not in JSON_PURPOSES for p in purposes):
+        raise ConfigError(f"json_purposes must be a list of {JSON_PURPOSES}")
+    return tuple(purposes)
+
+
 def load_settings(
     path: Path = DEFAULT_CONFIG, env: Mapping[str, str] | None = None
 ) -> GatewaySettings:
@@ -119,8 +146,13 @@ def load_settings(
     except ValueError as error:
         raise ConfigError("evren.quota_reset must be HH:MM") from error
 
+    def active(roles) -> list[ModelConfig]:
+        return [by_role[r] for r in roles if r in by_role and env.get(by_role[r].api_key_env)]
+
     return GatewaySettings(
-        models=[by_role[r] for r in ROLES if r in by_role and env.get(by_role[r].api_key_env)],
+        models=active(ROLES),
+        job_models=active(_job_order(data)),
+        json_purposes=_json_purposes(data),
         timezone=ZoneInfo(data.get("timezone", "Europe/Istanbul")),
         monthly_token_limit=_int(
             env, "CHIRON_MONTHLY_TOKEN_LIMIT", limits.get("monthly_tokens", 5_000_000)

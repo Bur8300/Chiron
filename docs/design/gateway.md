@@ -51,7 +51,7 @@ The gateway has one entry point for each kind of call:
 Each call does these steps (UC-11):
 
 1. Check the monthly limit of the student (section 5). If the student is over the limit, stop. Do not send a request.
-2. Send the request to the first provider of the chain (section 3).
+2. Send the request to the first provider of the chain (section 3). Jobs can use another order (`job_order`, section 3.3).
 3. If the provider fails, apply the rules of section 4.
 4. Record the tokens of the request in `token_usage` (section 5.1).
 5. Return the answer, or an error if all providers fail.
@@ -115,6 +115,8 @@ WBS-8.3 chooses the primary and the secondary from the EVREN models. Each model 
 The chain is in the configuration, not in the code. A change of a model does not need a code change.
 
 - The order of the chain and the model names are in a configuration file in `backend/`.
+- Jobs (`complete`) can have another order of the roles (`job_order`). Without it, jobs use the order of the chain. Questions (`stream`) always use the order of the chain (section 8.2).
+- The configuration names the job purposes that ask for a JSON object (`json_purposes`). The gateway then sends `response_format: json_object`. The application still checks the JSON (section 8.2).
 - Each model has a `tier` value in the configuration: `free` or `paid`. The EVREN models are `free`. Section 5.1 uses this value for `cost_usd`.
 - A model can have a `reasoning_effort` value: `none`, `minimal`, `low`, `medium` or `high`. The gateway sends it with each request of that model. With no value, the gateway does not send it, and the provider uses its default.
   - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (the first-part time-out is 8 seconds, section 4.2). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
@@ -432,9 +434,9 @@ Decisions of the Product Owner (Burak, 21.12.2026):
 
 | Point | Decision | Built in |
 |---|---|---|
-| Order of the models for jobs (`complete`) | `gemma-4-31b` first, then `deepseek-v4.1-flash`. Questions (`stream`) keep `deepseek-v4.1-flash` first, because its first part comes quickly. | A follow-up PR: the configuration gets an order for each kind of call |
-| Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. | This PR (`JOB_REQUEST_TIMEOUT`) |
-| `response_format` of the quiz and summary jobs | `json_object`. The application still checks the JSON (summary-quiz.md, sections 3.2 and 4.1). | The follow-up PR |
+| Order of the models for jobs (`complete`) | `gemma-4-31b` first, then `deepseek-v4.1-flash`. Questions (`stream`) keep `deepseek-v4.1-flash` first, because its first part comes quickly. | `job_order` in `gateway.toml` (section 3.3) |
+| Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. | `JOB_REQUEST_TIMEOUT` in `core.py` (#206) |
+| `response_format` of the quiz and summary jobs | `json_object`. The application still checks the JSON (summary-quiz.md, sections 3.2 and 4.1). | `json_purposes` in `gateway.toml` (section 3.3) |
 | Passage budget | Stays 12,000 tokens. The spike showed no clear gain with less. | No change |
 
 Limits: one night and one book only. Repeat the spike on a weekday afternoon (peak hours) before the demo.

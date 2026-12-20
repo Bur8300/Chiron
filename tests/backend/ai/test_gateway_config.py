@@ -161,3 +161,75 @@ def test_the_repository_configuration_is_valid():
 
 def test_the_api_key_is_not_in_the_configuration_file():
     assert "sk-" not in DEFAULT_CONFIG.read_text()
+
+
+# ---------------------------------------------------------------- jobs (section 8.2, #181)
+
+
+def write_with(tmp_path: Path, extra: str) -> Path:
+    """The chain of CHAIN with top-level keys before the first table."""
+    path = write(tmp_path)
+    path.write_text(extra + "\n" + path.read_text())
+    return path
+
+
+def test_without_job_order_jobs_use_the_chain_order(tmp_path):
+    settings = load_settings(write(tmp_path), env=KEYS)
+
+    assert [m.role for m in settings.job_models] == ["primary", "secondary"]
+    assert settings.json_purposes == ()
+
+
+def test_the_job_order_comes_from_the_file(tmp_path):
+    env = {**KEYS, "EXTERNAL_API_KEY": "test"}
+    path = write_with(tmp_path, 'job_order = ["secondary", "primary", "external"]')
+
+    settings = load_settings(path, env=env)
+
+    assert [m.role for m in settings.job_models] == ["secondary", "primary", "external"]
+    assert [m.role for m in settings.models] == ["primary", "secondary", "external"]
+
+
+def test_the_job_order_skips_a_role_with_no_api_key(tmp_path):
+    path = write_with(tmp_path, 'job_order = ["secondary", "primary", "external"]')
+
+    settings = load_settings(path, env=KEYS)
+
+    assert [m.role for m in settings.job_models] == ["secondary", "primary"]
+
+
+@pytest.mark.parametrize(
+    "order",
+    ['["secondary", "secondary", "primary"]', '["secondary", "unknown"]', '["secondary"]'],
+)
+def test_a_wrong_job_order_the_configuration_check_fails(tmp_path, order):
+    with pytest.raises(ConfigError, match="job_order"):
+        load_settings(write_with(tmp_path, f"job_order = {order}"), env=KEYS)
+
+
+def test_the_json_purposes_come_from_the_file(tmp_path):
+    path = write_with(tmp_path, 'json_purposes = ["summary", "quiz"]')
+
+    settings = load_settings(path, env=KEYS)
+
+    assert settings.json_purposes == ("summary", "quiz")
+
+
+def test_an_unknown_json_purpose_the_configuration_check_fails(tmp_path):
+    with pytest.raises(ConfigError, match="json_purposes"):
+        load_settings(write_with(tmp_path, 'json_purposes = ["chat"]'), env=KEYS)
+
+
+def test_the_repository_runs_jobs_on_gemma_first_with_json():
+    """Decisions of 21.12.2026 after the spike of #181 (gateway.md, section 8.2)."""
+    settings = load_settings(DEFAULT_CONFIG, env=KEYS)
+
+    assert [m.model for m in settings.models] == [
+        "openai/deepseek-v4.1-flash",
+        "openai/gemma-4-31b",
+    ]
+    assert [m.model for m in settings.job_models] == [
+        "openai/gemma-4-31b",
+        "openai/deepseek-v4.1-flash",
+    ]
+    assert settings.json_purposes == ("summary", "quiz")
