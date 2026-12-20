@@ -329,6 +329,10 @@ test("students upload a PDF at 360 px and see the processing result", async ({
     route.fulfill({ json: { ...source, status: "ready" } }),
   );
   await page.goto("/ogrenci/kaynaklar");
+  const picker = page.locator("label").filter({ hasText: "Dosya seç" });
+  await expect(picker).toHaveCSS("border-top-style", "solid");
+  await expect(picker).toHaveCSS("border-top-width", "1px");
+  await expect(picker).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await page.getByLabel("Dosya seç").setInputFiles({
     name,
     mimeType: "application/pdf",
