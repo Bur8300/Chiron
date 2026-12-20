@@ -21,7 +21,7 @@ The LLM is the fake provider of WBS-1.5 on localhost. The real gateway sends the
 import asyncio
 import json
 import uuid
-from datetime import time
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -215,6 +215,31 @@ def test_answer_with_a_valid_marker_streams_the_events_of_the_contract(client, f
     assert done(events)["answer"] == answer_text(events)
     assert done(events)["question"] == QUESTION
     assert done(events)["source_ids"] == [SOURCE]
+
+
+def test_gateway_gets_the_sent_time_plus_20_seconds(client, fake_llm, gateway, monkeypatch):
+    """NFR-09: at least 90% of the cited answers start within 20 seconds (#158).
+
+    The 20 seconds start when the client sends the question (gateway design, section 4.2).
+    """
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp, ilgili kelimelerin bir arada kullanılmasıdır [1].")
+    deadlines = []
+    original = gateway.stream
+
+    def recording_stream(student_id, purpose, messages, deadline):
+        deadlines.append(deadline)
+        return original(student_id, purpose, messages, deadline)
+
+    monkeypatch.setattr(gateway, "stream", recording_stream)
+
+    before = datetime.now(UTC)
+    events = ask(client)
+    after = datetime.now(UTC)
+
+    assert done(events)["has_answer"] is True
+    [deadline] = deadlines
+    assert before + timedelta(seconds=20) <= deadline <= after + timedelta(seconds=20)
 
 
 def test_citations_map_the_markers_to_the_passages(client, fake_llm):

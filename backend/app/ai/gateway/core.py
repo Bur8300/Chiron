@@ -157,7 +157,7 @@ class Gateway:
         messages: list[dict],
         deadline: datetime,
     ) -> AsyncIterator[str]:
-        """Answer a question in parts (section 2). `deadline` is the sent time + 10 seconds."""
+        """Answer a question in parts (section 2). `deadline` is the sent time + 20 seconds."""
         _check_purpose(purpose)
         await self._check_limits(student_id)
         start = self._clock()

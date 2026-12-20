@@ -30,8 +30,8 @@ from app.ai.gateway import AiUnavailable, ProviderBadRequest, StreamInterrupted
 JOB = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 
 
-def ask(h, seconds_left: float = 10):
-    """Stream a question with the deadline of NFR-09 (sent time + 10 seconds)."""
+def ask(h, seconds_left: float = 20):
+    """Stream a question with the deadline of NFR-09 (sent time + 20 seconds)."""
     return run(collect(h.gateway.stream(STUDENT, "question", MESSAGES, h.later(seconds_left))))
 
 
@@ -167,7 +167,7 @@ def test_no_provider_started_the_answer_after_30_seconds_the_result_is_an_error(
 def test_fallback_after_the_question_deadline_uses_the_30_second_limit(harness):
     harness.client.script["primary"] = [hang()]  # 8 s of the 10 s are used
 
-    ask(harness)
+    ask(harness, seconds_left=10)
 
     # The secondary is not limited to the 2 seconds left of the question deadline.
     assert harness.time.timeouts == [8, 8]
