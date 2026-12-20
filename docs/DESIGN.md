@@ -126,7 +126,7 @@ Define all tokens in `frontend/src/index.css` under `@layer base` as CSS custom 
 ### 5.4 Dashed Upload Dropzone (`UI-03` & Teacher Upload)
 - Styled as a genuine interactive dropzone: `border: 2px dashed #CFC7BA; background: #F3EFE8; border-radius: 12px; padding: 24px;`.
 - Drag-over state: `border-color: #C94A32; background: #FBECE8;`.
-- Contains: upload icon, clear primary `"Dosya seç veya buraya sürükle"` button, accepted format & size hint (`PDF, DOCX, PPTX · En fazla 20 MB`), and explicit `"Yükle"` action.
+- Contains: upload icon, clear primary `"Dosya seç veya buraya sürükle"` button, accepted format & size hint (`PDF, DOCX, PPTX · En fazla 32 MB`), and explicit `"Yükle"` action.
 
 ### 5.5 Inline Citations `[1]` & Right Citation Drawer (`UI-04`, `UI-06`)
 - Every `[1]`, `[2]` marker inside AI answers is an interactive `<button>` styled as a crisp cobalt pill (`bg-[#EDF0FC] text-[#2D42B8] hover:bg-[#2D42B8] hover:text-white rounded-full px-1.5 py-0.5 text-xs font-semibold`).
@@ -219,7 +219,7 @@ Define all tokens in `frontend/src/index.css` under `@layer base` as CSS custom 
 - **Filter Bar:** Subject (fixed for Teacher, selectable for Admin), Class (`10-A`, `10-B`), Student search.
 - **3-Tier Clarity:** Student table cleanly separates **Resmi Portal Başarısı** (with **`↑ / ↓ / →` trend arrows** and weak-topic text badges) and **Atanan Quiz Başarısı** (separate column/tab).
 - **Teacher Active Mentor Toolbar & Row Actions:**
-  - `"Kaynak Yükle & Paylaş"`, `"Quiz / Özet Oluştur ve Ata"` (opens AI generation → **Preview modal** where teacher sees `Kolay / Orta / Zor` tags, can drop or regenerate individual questions, set optional `due_at`, and target whole class or selected weak students — e.g., *"Bu konuda zayıf 7 öğrenciye ata"*!),
+  - `"Kaynak Yükle & Paylaş"`, `"Quiz / Özet Oluştur ve Ata"` (opens AI generation → **Preview modal** where teacher sees `Kolay / Orta / Zor` tags, can remove individual questions or regenerate the whole quiz, set optional `due_at`, and target whole class or selected weak students — e.g., *"Bu konuda zayıf 7 öğrenciye ata"*!),
   - Per-student row actions: `"Çalışma Planına Not Ekle"` (scoped to teacher's subject) and `"Aktivasyon / Şifre Kodu Üret"`.
   - Bulk button: `"Sınıf İçin Toplu Kod Üret"` (printable/copyable modal).
 - *(Old inline token block is completely removed from `UI-08` and moved to `UI-10`.)*
