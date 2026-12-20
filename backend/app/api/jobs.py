@@ -17,7 +17,7 @@ from app.worker import queue
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
-StudentOrAdministrator = Annotated[User, Depends(require_role("student", "administrator"))]
+JobViewer = Annotated[User, Depends(require_role("student", "teacher", "administrator"))]
 
 
 class JobOut(BaseModel):
@@ -61,7 +61,7 @@ async def _sources_ready(session: AsyncSession, job: Job) -> bool:
 
 
 @router.get("/{job_id}", response_model=JobOut)
-async def get_job(job_id: uuid.UUID, user: StudentOrAdministrator, session: Session) -> Job:
+async def get_job(job_id: uuid.UUID, user: JobViewer, session: Session) -> Job:
     return await _own_job(session, job_id, user)
 
 
