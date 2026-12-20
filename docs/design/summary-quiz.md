@@ -5,7 +5,7 @@
 | WBS activity | WBS-5.1 Summary and quiz design (task T-05, deliverables D-02, D-03, D-05, issue #61) |
 | Owner | Hasan Yalçın Arıkanoğlu |
 | Reviewer | Abdullah Faruk Özbek |
-| Used by | WBS-5.2 summary and quiz tests (Metin), WBS-5.3 summary generation (Metin), WBS-5.4 quiz generation (Hasan), WBS-5.5 summary and quiz pages (Faruk) |
+| Used by | WBS-5.2 summary and quiz tests (Metin), WBS-5.3 summary generation (Burak), WBS-5.4 quiz generation (Hasan), WBS-5.5 summary and quiz pages (Faruk) |
 | Status | Draft, 16.12.2026 (updated after Faruk and Berkay review) |
 
 **Sources:**
@@ -21,7 +21,7 @@
 **Dependencies and limits:**
 
 - Dependencies `WBS-4.1` (`docs/design/rag.md`, PR #111) and the RAG schema (`passages.is_short`, `source_toc_entries`, PR #113) are merged on `main`.
-- No summary LaTeX compilation or quiz generation code has run yet. Compile rate (`NFR-21`, ≥ 95%) will be measured in WBS-5.2 and WBS-10.2.
+- WBS-5.3 built the summary job (`backend/app/ai/summary.py`). WBS-5.4 built the quiz job (`backend/app/ai/quiz.py`, `backend/app/ai/prompts/quiz.py`) and quiz API (`backend/app/api/quizzes.py`). WBS-10.2 measures the compile rate (`NFR-21`, ≥ 95%).
 - Flashcards (`FR-26`, Could) are out of the Must baseline for WBS-5.3 and WBS-5.4.
 
 ---
@@ -77,12 +77,13 @@ sequenceDiagram
 | `invalid_ai_output` | Malformed JSON, fewer than 5 valid grounded questions, invalid passage/topic IDs | `Üretilen içerik doğrulanamadı. Lütfen tekrar deneyin.` |
 | `pdf_compile_failed` | LaTeX compilation exits non-zero or produces no PDF | `Özet PDF dosyası oluşturulamadı. Lütfen tekrar deneyin.` |
 | `ai_unavailable` | All LLM gateway providers fail (`gateway.md` §4.4) | `Yapay zeka servisi şu an yanıt vermiyor. Lütfen daha sonra tekrar deneyin.` |
-| `token_limit_reached` | Monthly student token limit exceeded during execution | `Aylık yapay zeka kullanım sınırına ulaştınız.` |
+| `token_limit_reached` | Daily or monthly student token limit exceeded during execution | `Yapay zekâ kullanım sınırına ulaştın.` (the same text as the question endpoint) |
 
 **Retry rules (`POST /api/v1/jobs/{job_id}/retry`):**
 
 1. Allowed only when `job.status == "failed"` (`409 job_not_failed`) and `job.type in ("summary", "quiz")` (`409 job_not_retryable`).
 2. Re-verifies that **every originally selected source** still exists and has `status == "ready"` (`409 source_not_ready` if **any** selected source was deleted under `FR-17` or is not ready). Because `summary_sources` and `quiz_sources` use `ON DELETE CASCADE`, deleting one source A from a two-source `{A, B}` job removes A's join row while leaving B intact — checking only non-empty remaining rows would wrongly permit retrying with B alone. Implementation (`WBS-5.3`/`WBS-5.4`) must therefore either store the original selection snapshot (`expected_source_count` or original `source_ids` on the job/summary/quiz record) and verify `len(ready_linked_sources) == expected_source_count`, or mark affected failed summary/quiz jobs non-retryable when a selected source is deleted.
+   **Decided (Burak, 18.12.2026, WBS-5.3):** `summaries` and `quizzes` have the column `source_count` (migration 0009). The retry compares the ready linked sources with it. The summary job does the same check when it starts.
 3. Re-checks monthly token limit (`429 token_limit_reached`).
 4. Resets `status = "waiting"`, clears `error_code`/`error_message`, increments `attempts`, and re-enqueues the job.
 
@@ -127,13 +128,14 @@ To satisfy both **NFR-21** (≥ 95% PDF compilation rate) and **NFR-07** (no LaT
      "review_questions": ["İyonik ve kovalent bağ arasındaki temel fark nedir?"]
    }
    ```
-2. Python deterministically escapes all LaTeX special characters (`\`, `{`, `}`, `$`, `%`, `&`, `#`, `_`, `~`, `^`) in every string field and resolves `[P#]` markers to human-readable source locations (`Kimya notları.pdf, s. 3`).
+2. Python deterministically escapes all LaTeX special characters (`\`, `{`, `}`, `$`, `%`, `&`, `#`, `_`, `~`, `^`) in every string field and resolves `[P#]` markers to human-readable source locations (`Kimya notları.pdf, s. 3`). A PPTX passage shows its slide (`sunum.pptx, slayt 4`). A DOCX passage shows its heading (`notlar.docx, “Kimyasal Bağlar”`, `rag.md` §3.2); the heading is escaped like the model output.
 3. Python fills a fixed Jinja2 LaTeX template (`backend/app/ai/templates/summary.tex.j2`) and compiles it to PDF.
 
 ### 3.2 LaTeX template specification
 
 - **Engine (aligned with `Charter.md`, `ProjectPlan.md` WBS-5.3, and `deployment.md` §12):** **`Tectonic`** (native XeTeX/UTF-8 engine in a single small binary, keeping the worker Docker image much smaller than TeX Live). Use `\usepackage{fontspec}` with a bundled UTF-8 font supporting all Turkish glyphs (`ç, ğ, ı, İ, ö, ş, ü`, for example `DejaVu Sans` / `Noto Sans`) and `\usepackage[turkish]{babel}` (with `shorthands=off` so `=` and `:` never break macros).
 - **Offline package bundle in Docker (`WBS-9.2`):** compile a warm-up template during the Docker image build so Tectonic's TeX bundle cache is baked into the image and worker jobs never download packages at runtime.
+  **WBS-5.3:** `backend/app/ai/templates/warmup.tex` has the preamble of `summary.tex.j2`. The Docker build (#166) compiles it, so the cache has every package and font of the template. A test checks that the two preambles stay the same. CI compiles the same `warmup.tex` after it installs Tectonic with its SHA-256 check (#166). `python -m app.ai.latex` compiles a sample summary on a developer computer. The font is DejaVu Sans from the Tectonic bundle: it has the Turkish letters and the symbols of the courses (`CO₂`, `⇌`, `∈`, Greek letters), and it needs no system font.
 - **Page setup:** A4 portrait, 18 mm margins, clean `11pt` readable typography so the PDF opens comfortably on both desktop and phone screens (`FR-21`, `FR-39`).
 - **Structure:** header block (course name, summary title, generation date, list of source file names), short overview paragraph, numbered summary sections with bullet points and key-term definitions, and a brief footer noting the summary is generated from the student's selected sources.
 - **Security sandbox:** run `tectonic --untrusted --only-cached` (disables shell-escape and network access) in an isolated temporary directory with a 20-second process timeout. Delete the temp directory after uploading the compiled PDF to Cloud Storage (`summaries.pdf_storage_key`).
@@ -226,5 +228,5 @@ WBS-5.2, WBS-5.3 and WBS-5.4 write the following tests **before** implementing `
 
 - **Q1 (Proposal — Metin / Berkay, WBS-4.3 / WBS-5.3):** Confirm the 12,000-token single-pass unit-sampling budget in Section 2 (step 4) as the resolution for `rag.md` §12's large-source summary open point, and share one passage-loading helper (`source_toc_entries` + `is_short` filter) between WBS-4.4 and WBS-5.3/5.4.
 - **Q2 (Decided — Hasan / Berkay, WBS-5.1 / WBS-9.2):** Use **`Tectonic`** (aligned with `Charter.md`, `ProjectPlan.md` WBS-5.3, and `deployment.md` §12) with its package cache and Turkish UTF-8 font baked into the worker Docker image (`PR #131`) so summary jobs run offline with `--untrusted --only-cached`.
-- **Q3 (Contract check — Burak):** When a student deletes a source (`FR-17`) after taking a quiz, `quiz_questions.passage_id` becomes `NULL` (`ON DELETE SET NULL`), whereas `QuizResult.questions[].citation` in `contracts/openapi.yaml` is currently non-nullable. Propose either making `citation` nullable when the source is deleted or storing a lightweight citation snapshot (`file_name`, `location_label`, `excerpt`) on `quiz_questions` so past quiz results keep their citations.
+- **Q3 (Decided — Hasan / Faruk, 19.12.2026, WBS-5.4):** When a student deletes a source (`FR-17`) after creating or submitting a quiz, `quiz_questions.passage_id` becomes `NULL` (`ON DELETE SET NULL`). `contracts/openapi.yaml` keeps `QuizResult.questions[].citation` required and allows `null` (`anyOf: [Citation, null]`), so reopening a submitted quiz returns `citation: null` cleanly instead of failing.
 - **Q4 (Scope — Team):** Confirm `FR-26` (flashcards, Could) stays deferred until after core WBS-5.3 and WBS-5.4 pass evaluation.

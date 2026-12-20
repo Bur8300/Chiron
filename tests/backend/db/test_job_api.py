@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 
+from app.ai.gateway import get_gateway
 from app.api.deps import get_current_user
 from app.api.problems import validation_problem
 from app.main import app
@@ -49,9 +50,13 @@ def db(app_database, redis_url, sql):
 
 @pytest.fixture
 def client():
+    # The retry checks the token limit (FR-37). The cached gateway keeps the database of the
+    # test that made it, so each test gets a new one.
+    get_gateway.cache_clear()
     with TestClient(app) as client:
         yield client
     app.dependency_overrides.clear()
+    get_gateway.cache_clear()
 
 
 def login(user_id: uuid.UUID, role: str = "student") -> None:
@@ -76,9 +81,10 @@ def add_job(sql, job_type="summary", status="failed", user_id=STUDENT) -> uuid.U
 
 def add_summary(sql, job_id: uuid.UUID, *source_statuses: str) -> None:
     summary_id = uuid.uuid4()
+    count = max(1, len(source_statuses))  # A summary has at least one selected source.
     sql(
-        "INSERT INTO summaries (id, student_id, course_id, job_id) "
-        f"VALUES ('{summary_id}', '{STUDENT}', '{COURSE}', '{job_id}')"
+        "INSERT INTO summaries (id, student_id, course_id, job_id, source_count) "
+        f"VALUES ('{summary_id}', '{STUDENT}', '{COURSE}', '{job_id}', {count})"
     )
     for status in source_statuses:
         source_id = uuid.uuid4()
@@ -211,13 +217,37 @@ def test_retry_a_failed_summary(db, client, redis_url) -> None:
     assert queued(redis_url) == [str(job_id)]
 
 
+def test_retry_checks_the_limit_when_the_request_holds_no_connection(
+    db, client, monkeypatch
+) -> None:
+    """The limit check opens its own connection. If the request still holds one, parallel
+    retries wait for each other and the small pool runs out (deployment.md, section 4)."""
+    from app.ai.gateway import Gateway
+    from app.db.session import session_factory
+
+    held: list[int] = []
+    original = Gateway.check_limits
+
+    async def check_limits(self, student_id):
+        held.append(session_factory().kw["bind"].pool.checkedout())
+        return await original(self, student_id)
+
+    monkeypatch.setattr(Gateway, "check_limits", check_limits)
+    job_id = add_job(db)
+    add_summary(db, job_id, "ready", "ready")
+    login(STUDENT)
+
+    assert client.post(f"/api/v1/jobs/{job_id}/retry").status_code == 202
+    assert held == [0]
+
+
 def test_retry_a_failed_quiz(db, client) -> None:
     job_id = add_job(db, "quiz")
     quiz_id = uuid.uuid4()
     source_id = uuid.uuid4()
     db(
-        f"INSERT INTO quizzes (id, student_id, course_id, job_id) "
-        f"VALUES ('{quiz_id}', '{STUDENT}', '{COURSE}', '{job_id}')",
+        f"INSERT INTO quizzes (id, student_id, course_id, job_id, source_count) "
+        f"VALUES ('{quiz_id}', '{STUDENT}', '{COURSE}', '{job_id}', 1)",
         "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
         f"storage_key, status) VALUES ('{source_id}', '{STUDENT}', '{COURSE}', 'a.pdf', 'pdf', "
         "100, 'key', 'ready')",
@@ -255,6 +285,50 @@ def test_retry_with_a_source_that_is_not_ready(db, client, source_statuses) -> N
     login(STUDENT)
 
     assert_problem(client.post(f"/api/v1/jobs/{job_id}/retry"), 409, "source_not_ready")
+
+
+@pytest.mark.parametrize("kind", ["summary", "quiz"])
+def test_retry_after_one_of_two_sources_is_deleted(db, client, kind) -> None:
+    """summary-quiz.md 1.2, rule 2: the cascade removes the link of the deleted source, so the
+    retry compares the ready links with `source_count`. B alone must not run."""
+    job_id = add_job(db, kind)
+    table = "summaries" if kind == "summary" else "quizzes"
+    links = "summary_sources" if kind == "summary" else "quiz_sources"
+    row_id, kept, deleted = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    db(
+        f"INSERT INTO {table} (id, student_id, course_id, job_id, source_count) "
+        f"VALUES ('{row_id}', '{STUDENT}', '{COURSE}', '{job_id}', 2)"
+    )
+    for source_id in (kept, deleted):
+        db(
+            "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
+            f"storage_key, status) VALUES ('{source_id}', '{STUDENT}', '{COURSE}', 'a.pdf', "
+            f"'pdf', 100, 'key-{source_id}', 'ready')",
+            f"INSERT INTO {links} VALUES ('{row_id}', '{source_id}')",
+        )
+    db(f"DELETE FROM sources WHERE id = '{deleted}'")
+    login(STUDENT)
+
+    assert_problem(client.post(f"/api/v1/jobs/{job_id}/retry"), 409, "source_not_ready")
+    assert db(f"SELECT status FROM jobs WHERE id = '{job_id}'")[0][0] == "failed"
+
+
+def test_retry_over_the_token_limit(db, client, redis_url) -> None:
+    """summary-quiz.md 1.2, rule 3 and contract retryJob: 429 with `resets_at` (FR-37)."""
+    job_id = add_job(db)
+    add_summary(db, job_id, "ready")
+    db(
+        "INSERT INTO token_usage (student_id, purpose, provider, model, prompt_tokens, "
+        f"completion_tokens) VALUES ('{STUDENT}', 'summary', 'evren', 'test', 100000000, 0)"
+    )
+    login(STUDENT)
+
+    response = client.post(f"/api/v1/jobs/{job_id}/retry")
+
+    assert_problem(response, 429, "token_limit_reached")
+    assert response.json()["resets_at"]
+    assert db(f"SELECT status FROM jobs WHERE id = '{job_id}'")[0][0] == "failed"
+    assert queued(redis_url) == []
 
 
 def test_retry_a_job_of_another_student(db, client) -> None:

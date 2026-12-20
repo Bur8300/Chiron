@@ -11,6 +11,8 @@ export function AppShell({ role }: { role: Role }) {
   const [menu, setMenu] = useState({ locationKey: location.key, open: false });
   const menuButton = useRef<HTMLButtonElement>(null);
 
+  const panel = useRef<HTMLDivElement>(null);
+
   // Reset only the disclosure on navigation, including browser history changes.
   if (menu.locationKey !== location.key) {
     setMenu({ locationKey: location.key, open: false });
@@ -25,6 +27,20 @@ export function AppShell({ role }: { role: Role }) {
     // A same-page link also closes the menu. Do not leave focus in hidden navigation.
     document.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [location.key]);
+
+  useEffect(() => {
+    const phone = window.matchMedia?.("(max-width: 760px)");
+    if (!phone) return;
+    function handleLayoutChange(event: MediaQueryListEvent) {
+      if (!event.matches) return;
+      if (panel.current?.contains(document.activeElement)) {
+        menuButton.current?.focus();
+      }
+      setMenu((current) => ({ ...current, open: false }));
+    }
+    phone.addEventListener("change", handleLayoutChange);
+    return () => phone.removeEventListener("change", handleLayoutChange);
+  }, []);
 
   function closeMenu() {
     setMenuOpen(false);
@@ -68,9 +84,10 @@ export function AppShell({ role }: { role: Role }) {
         </div>
         <div
           className={`navigation-panel ${menuOpen ? "is-open" : ""}`}
+          ref={panel}
           id="workspace-navigation"
         >
-          <p className="nav-caption">{tr.navigation[role]}</p>
+          <p className="nav-caption">{tr.roles[role]}</p>
           <nav aria-label={tr.navigation[role]}>
             {pageRoutes
               .filter((route) => route.role === role)
