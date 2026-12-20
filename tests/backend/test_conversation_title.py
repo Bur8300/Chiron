@@ -10,13 +10,14 @@ from app.services.conversations import conversation_title
     [
         ("Tenasüp nedir?", "Tenasüp nedir?"),
         ("  Tenasüp\n nedir?  ", "Tenasüp nedir?"),
-        ("a" * 60, "a" * 60),
-        ("a" * 61, "a" * 60 + "…"),
-        ("kelime " * 10, "kelime kelime kelime kelime kelime kelime kelime kelime…"),
-        ("a" * 60 + " son", "a" * 60 + "…"),
+        ("a" * 120, "a" * 120),
+        ("a" * 121, "a" * 119 + "…"),
+        ("kelime " * 20, " ".join(["kelime"] * 17) + "…"),
+        ("a" * 119 + " son", "a" * 119 + "…"),
         ("   ", "Yeni sohbet"),
     ],
-    ids=["short", "one line", "60", "one long word", "end of a word", "word of 60", "only spaces"],
+    ids=["short", "one line", "120", "one long word", "word end", "word of 119", "only spaces"],
 )
 def test_title_is_the_first_question_in_one_line(question: str, title: str) -> None:
     assert conversation_title(question) == title
+    assert len(title) <= 120  # The limit of a renamed title, so the student can save it again.

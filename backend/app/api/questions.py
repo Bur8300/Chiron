@@ -19,7 +19,7 @@ from typing import Annotated, Protocol
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, tuple_, update
+from sqlalchemy import Select, func, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -312,7 +312,7 @@ def _encode_cursor(row: Question) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         created_at, question_id = json.loads(raw)
@@ -360,24 +360,9 @@ async def _sources_of(session: AsyncSession, question_ids: list[uuid.UUID]) -> d
     return result
 
 
-@router.get("")
-async def list_questions(
-    course: OwnCourse,
-    user: Student,
-    session: Session,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    cursor: str | None = None,
-) -> dict:
-    """Newest first (FR-20). The cursor is the time and the id of the last question."""
-    query = (
-        select(Question)
-        .where(Question.student_id == user.id, Question.course_id == course.id)
-        .order_by(Question.created_at.desc(), Question.id.desc())
-        .limit(limit + 1)
-    )
-    if cursor is not None:
-        query = query.where(tuple_(Question.created_at, Question.id) < _decode_cursor(cursor))
-    rows = list(await session.scalars(query))
+async def question_page(session: AsyncSession, query: Select, limit: int) -> dict:
+    """Contract schema `QuestionPage`. The query has the order and the cursor condition."""
+    rows = list(await session.scalars(query.limit(limit + 1)))
     page, more = rows[:limit], len(rows) > limit
     ids = [row.id for row in page]
     cited = await _citations_of(session, ids)
@@ -396,3 +381,22 @@ async def list_questions(
         for row in page
     ]
     return {"items": items, "next_cursor": _encode_cursor(page[-1]) if more else None}
+
+
+@router.get("")
+async def list_questions(
+    course: OwnCourse,
+    user: Student,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: str | None = None,
+) -> dict:
+    """Newest first (FR-20). The cursor is the time and the id of the last question."""
+    query = (
+        select(Question)
+        .where(Question.student_id == user.id, Question.course_id == course.id)
+        .order_by(Question.created_at.desc(), Question.id.desc())
+    )
+    if cursor is not None:
+        query = query.where(tuple_(Question.created_at, Question.id) < decode_cursor(cursor))
+    return await question_page(session, query, limit)

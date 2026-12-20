@@ -45,7 +45,7 @@ Metin selected A on 20.12.2026. If the AI evaluation (WBS-10.2) shows a problem 
 
 The API creates a new conversation in the same transaction that saves the first question. A request that fails leaves no empty conversation. A result with `has_answer: false` is also saved, so it also creates a conversation.
 
-The title of a new conversation is the first question in one line. If it is longer than 60 characters, the API cuts it at the end of a word and adds "…".
+The title of a new conversation is the first question in one line. If it is longer than 120 characters, the API cuts it at the end of a word and adds "…". The title then has at most 120 characters, the same limit as a renamed title.
 
 `answer.done` has the `conversation_id`. The page uses it for the next question.
 
@@ -68,13 +68,14 @@ The earlier turns make the prompt longer, so a follow-up uses more tokens of the
 | Operation | Behavior |
 |---|---|
 | `listConversations` | The conversations of the student in the course. The last updated is first. |
-| `renameConversation` | Removes spaces at both ends of the title. An empty title gives `422`. |
+| `renameConversation` | Removes spaces at both ends of the title. An empty title or a title of more than 120 characters gives `422`. |
 | `deleteConversation` | Deletes the conversation, its questions and their citations (`ON DELETE CASCADE`). |
 | `listConversationQuestions` | The oldest question is first. The cursor works as in `listQuestions`. |
 | `listQuestions` | Does not change, but each item also has `conversation_id`. |
 
 For a conversation of another student, the API returns `404`. It does not tell which IDs exist.
 A new question and a new title both update `updated_at`.
+`renameConversation` uses `PATCH`. The CORS rules of the API allow `PATCH`, so the mobile application can use it.
 
 Questions from before this change have no conversation. `listQuestions` still returns them.
 

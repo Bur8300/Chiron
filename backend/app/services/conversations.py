@@ -9,17 +9,18 @@ from app.ai.rag.answer import Turn
 from app.db.models import Conversation, Question
 
 HISTORY_TURNS = 3  # The earlier turns in the prompt of a follow-up (section 4).
-TITLE_LENGTH = 60
+TITLE_LENGTH = 120  # For a new title and a renamed one (contract `RenameConversationRequest`).
 EMPTY_TITLE = "Yeni sohbet"  # For a question of only spaces.
 
 
 def conversation_title(question: str) -> str:
-    """The first question in one line. A long one is cut at the end of a word."""
+    """The first question in one line. A long one is cut at the end of a word, with "…"."""
     title = " ".join(question.split())
     if len(title) <= TITLE_LENGTH:
         return title or EMPTY_TITLE
-    # One more character shows if a word ends exactly at the limit. A long word has no space.
-    return title[: TITLE_LENGTH + 1].rsplit(" ", 1)[0][:TITLE_LENGTH] + "…"
+    cut = TITLE_LENGTH - 1  # The "…" counts too.
+    # One more character shows if a word ends exactly at the cut. A long word has no space.
+    return title[: cut + 1].rsplit(" ", 1)[0][:cut] + "…"
 
 
 async def own_conversation(
