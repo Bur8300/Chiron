@@ -104,7 +104,11 @@ def test_rename_changes_the_title_and_moves_the_conversation_to_the_top(client):
     assert list_conversations(client)[0] == response.json()
 
 
-@pytest.mark.parametrize("title", ["", "   ", "a" * 121], ids=["empty", "only spaces", "121"])
+@pytest.mark.parametrize(
+    "title",
+    ["", "   ", "a" * 121, "a\x00b", "a\nb"],
+    ids=["empty", "only spaces", "121", "NUL", "two lines"],
+)
 def test_rename_with_an_invalid_title_gives_422(client, title):
     response = rename(client, title)
 

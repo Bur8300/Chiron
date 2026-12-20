@@ -195,6 +195,16 @@ def test_history_text_cannot_close_its_block():
     assert "&lt;b&gt;x&lt;/b&gt;" in text
 
 
+def test_bracket_numbers_in_an_earlier_question_become_round_brackets():
+    """The LLM could copy "[3]" from the history, and it would look like a citation (8.4)."""
+    history = [answer.Turn("Kitaptaki [3] numaralı kaynak nedir?", "")]
+
+    text = user_text(answer.build_messages("Peki?", [passage(TENASUP, 31)], history))
+
+    assert "Kitaptaki (3) numaralı kaynak nedir?" in text
+    assert "[3]" not in text
+
+
 def test_system_prompt_says_that_the_history_is_not_a_source():
     text = system_text(answer.build_messages(QUESTION, [passage(TENASUP, 31)]))
 

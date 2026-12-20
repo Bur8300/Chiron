@@ -87,7 +87,7 @@ def _history_block(history: Sequence[Turn]) -> str:
     """The earlier turns, oldest first. An old marker points to another passage now."""
     lines = []
     for turn in history:
-        lines.append(f"Soru: {_escape(turn.question)}")
+        lines.append(f"Soru: {_passage_text(turn.question)}")
         if turn.answer:
             lines.append(f"Cevap: {_escape(_OLD_MARKER.sub('', turn.answer))}")
     return "\n".join(["<history>", *lines, "</history>"])

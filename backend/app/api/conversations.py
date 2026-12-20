@@ -35,8 +35,15 @@ class ConversationSummary(BaseModel):
 class RenameConversationRequest(BaseModel):
     """Contract schema `RenameConversationRequest`."""
 
+    # One line. PostgreSQL does not accept a NUL character in a text.
     title: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_LENGTH)
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=TITLE_LENGTH,
+            pattern=r"^[^\x00-\x1f\x7f]+$",
+        ),
     ]
 
 
