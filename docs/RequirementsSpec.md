@@ -16,6 +16,8 @@
 ---
 
 > Working copy update, 16 December 2026. The team changed the upload limit on 6 December. See [section 11 of the retrieval design](design/rag.md#11-changes-needed-in-other-documents). The published release keeps its original text.
+>
+> Working copy update, 20 December 2026. Aligned `FR-02` (single-use activation and password-reset codes, `#183`), `FR-34` (course-level token analytics `UI-10`, `#189`), and `NFR-09` (20-second first-token target, `#158`) with the v1.1 Product Owner decisions and Design Specification. The published Deliverable 3 release keeps its original text.
 
 ## 1. Introduction
 
@@ -34,7 +36,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
 | FR-01 | T-01 | D-01 | The system shall run long tasks (processing an upload, generating a summary or a quiz) in the background and show the user their status (waiting, running, done or failed). | Must | Start a job and see its status change; a job that fails or runs longer than 2 minutes is shown as failed |
-| FR-02 | T-02 | D-01, D-03 | The system shall let a user whose account exists in the portal data activate it with their portal ID by setting a password the first time they log in. | Must | A user from the mock portal activates the account and can then log in; a portal ID that does not exist is rejected |
+| FR-02 | T-02 | D-01, D-03 | The system shall let a user whose account exists in the portal data activate it with their portal ID and a 14-day single-use activation code by setting a password the first time they log in, and reset a forgotten password with a single-use reset code issued by a teacher or administrator. | Must | A user from the mock portal activates or resets the account with a valid single-use code and can then log in; unknown portal IDs and invalid or expired codes are rejected with the same error |
 | FR-03 | T-02 | D-01, D-03 | The system shall let users log in with their portal ID and password. | Must | Log in with a valid account and reach the start page of the role |
 | FR-04 | T-02 | D-01, D-03 | The system shall let users log out, after which their session can no longer be used. | Must | Log out and try to open a page with the old session; the login page is shown |
 | FR-05 | T-02 | D-01, D-03 | The system shall answer a wrong portal ID or a wrong password with the same error message, without telling which of the two was wrong. | Must | A wrong ID and a wrong password give exactly the same message |
@@ -66,7 +68,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-31 | T-06 | D-03 | The system should show, for each topic in the plan, the success rate that put it there and, when the class rule applies, the class average. | Should | Each plan entry shows the topic's success rate, and the class average for topics added by the class rule |
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in the subject they teach. | Must | A teacher sees all and only their assigned students, with the correct rates (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | An administrator sees all and only their assigned students in every subject (WBS-7.1) |
-| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators the AI token usage of each of their assigned students for a period they choose. | Must | The shown token totals match the recorded usage for the chosen dates |
+| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators the AI token usage of their assigned students for a chosen period, including course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses and an anonymous school average when at least 15 students have data). | Must | Shown token totals, course breakdowns and CSV exports match the recorded usage for the chosen dates and respect FR-07 |
 | FR-35 | T-08 | D-02 | The system shall record the AI token usage of every request together with the student who made it. | Must | Every AI request in the tests creates a usage record with the right student and token count (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when the current one returns an error, rate-limits or does not answer in time, without the user having to do anything. | Must | With the first provider mocked as failing, the request is answered by the next one (WBS-8.2) |
 | FR-37 | T-08 | D-02 | The system shall refuse new AI requests from a student who has reached their monthly token limit, and shall tell the student when the limit resets. | Must | A student over the limit gets the limit message and no AI request is sent (WBS-8.2) |
@@ -144,7 +146,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | NFR-06 | Privacy (KVKK) | The system shall remove all of a user's personal data when the account is deleted. | FR-09, FR-17 | Deletion test that checks the database and the file storage (WBS-10.3) |
 | NFR-07 | Security | The system shall treat the text of uploaded files only as content, so that instructions written inside a file cannot change how the AI behaves or what data it shows. | FR-18, FR-21, FR-22 | Prompt-injection tests with prepared PDFs (WBS-10.3) |
 | NFR-08 | Performance | Normal API calls shall answer within 1 second on average in the load test with 20 users at the same time. | Whole system | Simple load test on the deployed system (WBS-10.3) |
-| NFR-09 | Performance | A cited answer shall start to appear within 10 seconds after the question is sent. | FR-18 | Timed questions in the load test (WBS-10.3) |
+| NFR-09 | Performance | At least 90% of cited answers shall start to appear within 20 seconds after the question is sent. | FR-18 | Timed questions in the load test (WBS-10.3, #158) |
 | NFR-10 | Performance | Summary and quiz jobs shall show their status and finish within 2 minutes. | FR-01, FR-21, FR-22 | Timed jobs in the load test (WBS-10.3) |
 | NFR-11 | Usability | The interface shall be in Turkish, and generated answers and study material shall be in Turkish, also when the question or the source is in English; quoted passages keep their original language. | UT-01, UT-02, UT-03; FR-18, FR-21, FR-22 | Review of all pages and of the evaluation answers to English questions (WBS-10.2, WBS-10.4) |
 | NFR-12 | Usability | Every role shall have clear navigation to its main functions. | UT-01, UT-02, UT-03 | Usability sessions (WBS-10.4) |

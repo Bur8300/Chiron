@@ -139,5 +139,5 @@ The tests are in `tests/backend/`. The team writes them before the code.
 | Limit | Status |
 |---|---|
 | A person who knows a portal ID can activate that account first. | Accepted for v1.0 by Burak, 14.12.2026. FR-02 does not change. Chiron has only mock data. A one-time activation code is necessary before real use. The team must confirm this. |
-| There is no password reset. | No requirement asks for it. |
+| Password reset uses a 14-day single-use reset code issued by a teacher or administrator (`POST /api/v1/auth/reset-password`, `#183`). | Added in the v1.1 working-copy update of `FR-02`; avoids storing personal e-mail or phone numbers (NFR-04). |
 | A test with the real login pages needs users in the database. | WBS-3.3 imports them. |

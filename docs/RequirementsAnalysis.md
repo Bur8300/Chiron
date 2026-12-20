@@ -43,7 +43,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
 | FR-01 | T-01 | D-01 | The system shall run upload processing, summaries and quizzes in the background and show their status (waiting, running, done, failed). | Must | Status updates to done; jobs over 2 minutes fail |
-| FR-02 | T-02 | D-01, D-03 | The system shall let a portal user activate their account with their portal ID by setting a password at the first login. | Must | Valid portal ID activates; unknown IDs are rejected |
+| FR-02 | T-02 | D-01, D-03 | The system shall let a portal user activate their account with their portal ID and a single-use activation code by setting a password at the first login, and reset a password with a single-use reset code. | Must | Valid portal ID and code activate or reset; unknown IDs or invalid codes are rejected with the same error |
 | FR-03 | T-02 | D-01, D-03 | The system shall let users log in with their portal ID and password. | Must | Login opens the role's start page |
 | FR-04 | T-02 | D-01, D-03 | The system shall let users log out, after which their session can no longer be used. | Must | The old session gets the login page |
 | FR-05 | T-02 | D-01, D-03 | The system shall give the same error for a wrong portal ID and a wrong password. | Must | Both errors read the same |
@@ -75,7 +75,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | FR-31 | T-06 | D-03 | The system should show why each topic is in the plan: its success rate and, for the class rule, the class average. | Should | Entries show their reason |
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in their subject. | Must | All and only assigned students (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | All and only assigned students (WBS-7.1) |
-| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators each assigned student's token usage for a chosen period, as a total per student and not per subject. | Must | Totals match recorded usage |
+| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators their assigned students' token usage for a chosen period with course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses). | Must | Totals and course breakdowns match recorded usage and respect FR-07 |
 | FR-35 | T-08 | D-02 | The system shall record the token usage of every AI request with the student who made it. | Must | Each test request is recorded (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when one fails, rate-limits or times out, without user action. | Must | A mocked failure is still answered (WBS-8.2) |
 | FR-37 | T-08 | D-02 | The system shall refuse AI requests of a student over the monthly token limit and say when the limit resets. | Must | No request is sent (WBS-8.2) |
@@ -101,7 +101,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | NFR-06 | Privacy (KVKK) | Deleting an account shall remove all of the user's personal data. | FR-09, FR-17 | Deletion test (WBS-10.3) |
 | NFR-07 | Security | Instructions inside uploaded files shall not change the AI's behavior or the data it shows. | FR-18, FR-21, FR-22 | Prompt-injection tests (WBS-10.3) |
 | NFR-08 | Performance | Normal API calls shall answer within 1 second on average with 20 simultaneous users. | Whole system | Load test (WBS-10.3) |
-| NFR-09 | Performance | A cited answer shall start to appear within 10 seconds. | FR-18 | Timed questions (WBS-10.3) |
+| NFR-09 | Performance | At least 90% of cited answers shall start to appear within 20 seconds. | FR-18 | Timed questions (WBS-10.3, #158) |
 | NFR-10 | Performance | Summary and quiz jobs shall show their status and finish within 2 minutes. | FR-01, FR-21, FR-22 | Timed jobs (WBS-10.3) |
 | NFR-11 | Usability | The interface, answers and material shall be in Turkish, also for English input; quotes keep their language. | All users; FR-18, FR-21, FR-22 | Review (WBS-10.2, WBS-10.4) |
 | NFR-12 | Usability | Every role shall have clear navigation to its main functions. | All users | Usability sessions (WBS-10.4) |
