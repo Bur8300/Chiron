@@ -5,6 +5,7 @@ See docs/design/study-planner.md (FR-11, FR-27 to FR-31, UC-08, UC-12).
 
 import asyncio
 import logging
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.gateway.core import JOB_MIN_LEFT
+from app.api.problems import ProblemError
 from app.db.models import (
     Assessment,
     AssessmentTopic,
@@ -25,20 +27,29 @@ from app.db.models import (
     Grade,
     Job,
     SchoolClass,
+    StudentTeacher,
     StudyPlan,
     StudyPlanItem,
+    StudyPlanNote,
     StudyPlanStep,
     Topic,
     User,
 )
 from app.db.session import session_factory
 from app.services.planner.rules import (
+    DEFAULT_WEEKLY_HOUR_CAP,
+    LOW_ADHERENCE_WEEKS,
+    PlanMode,
     PlannedItem,
     PlannedStep,
     TopicStat,
+    build_maintenance_items,
     build_planned_items,
+    compute_adherence_rate,
     current_week_start,
+    effective_weekly_cap,
     is_weekly_run_due,
+    prioritize_and_cap_items,
     week_bounds_istanbul,
 )
 from app.services.planner.steps_ai import (
@@ -54,7 +65,7 @@ log = logging.getLogger(__name__)
 # Bounded Phase 2 concurrency (study-planner.md §4.1 & deployment.md §4).
 AI_CONCURRENCY = 5
 
-# Exact PostgreSQL CTE from docs/design/study-planner.md §2.2 (with course_name for Phase 2).
+# Exact PostgreSQL CTE from docs/design/study-planner.md §2.2 (with course_name & last_assessed_at).
 _TOPIC_RATES_SQL = text("""
 WITH student_topic_rates AS (
     SELECT
@@ -65,10 +76,13 @@ WITH student_topic_rates AS (
         c.name AS course_name,
         t.portal_topic_id,
         t.name AS topic_name,
-        (100.0 * SUM(g.points)::numeric / SUM(atp.max_points)::numeric) AS success_rate
+        (100.0 * SUM(g.points)::numeric / SUM(atp.max_points)::numeric) AS success_rate,
+        MAX(a.date) AS last_assessed_at
     FROM grades g
     JOIN users u
       ON u.id = g.student_id
+    JOIN assessments a
+      ON a.id = g.assessment_id
     JOIN assessment_topics atp
       ON atp.assessment_id = g.assessment_id
      AND atp.topic_id = g.topic_id
@@ -100,13 +114,16 @@ SELECT
     str.topic_name,
     str.success_rate AS success_rate,
     COALESCE(cts.graded_students, 0) AS graded_students,
-    cts.class_average AS class_average
+    cts.class_average AS class_average,
+    str.last_assessed_at AS last_assessed_at
 FROM student_topic_rates str
 LEFT JOIN class_topic_stats cts
   ON cts.class_id = str.class_id
  AND cts.topic_id = str.topic_id
 ORDER BY str.student_id, str.portal_topic_id
 """)
+
+_ISO_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def _utcnow() -> datetime:
@@ -272,9 +289,89 @@ async def _load_topic_stats(session: AsyncSession) -> dict[uuid.UUID, list[Topic
                 class_average=(
                     Decimal(row.class_average) if row.class_average is not None else None
                 ),
+                last_assessed_at=row.last_assessed_at,
             )
         )
     return by_student
+
+
+async def _load_prior_feedback(
+    session: AsyncSession,
+    student_ids: Sequence[uuid.UUID],
+    week_start: date,
+) -> dict[uuid.UUID, tuple[set[uuid.UUID], list[float | None]]]:
+    """Load immediate prior-week unfinished topics and strictly consecutive adherence rates."""
+    if not student_ids:
+        return {}
+
+    consecutive_weeks = [
+        week_start - timedelta(days=7 * offset) for offset in range(1, LOW_ADHERENCE_WEEKS + 1)
+    ]
+    prior_plans = list(
+        await session.scalars(
+            select(StudyPlan).where(
+                StudyPlan.student_id.in_(student_ids),
+                StudyPlan.week_start.in_(consecutive_weeks),
+            )
+        )
+    )
+    if not prior_plans:
+        return {}
+
+    plans_by_student_week: dict[uuid.UUID, dict[date, StudyPlan]] = defaultdict(dict)
+    selected_plan_ids: list[uuid.UUID] = []
+    for plan in prior_plans:
+        plans_by_student_week[plan.student_id][plan.week_start] = plan
+        selected_plan_ids.append(plan.id)
+
+    active_items = list(
+        await session.scalars(
+            select(StudyPlanItem).where(
+                StudyPlanItem.plan_id.in_(selected_plan_ids),
+                StudyPlanItem.is_deferred.is_(False),
+            )
+        )
+    )
+    items_by_plan: dict[uuid.UUID, list[StudyPlanItem]] = defaultdict(list)
+    item_ids: list[uuid.UUID] = []
+    for item in active_items:
+        items_by_plan[item.plan_id].append(item)
+        item_ids.append(item.id)
+
+    steps_by_item: dict[uuid.UUID, list[StudyPlanStep]] = defaultdict(list)
+    if item_ids:
+        for step in await session.scalars(
+            select(StudyPlanStep).where(StudyPlanStep.item_id.in_(item_ids))
+        ):
+            steps_by_item[step.item_id].append(step)
+
+    prev_week = consecutive_weeks[0]
+    feedback: dict[uuid.UUID, tuple[set[uuid.UUID], list[float | None]]] = {}
+    for sid, week_map in plans_by_student_week.items():
+        unfinished: set[uuid.UUID] = set()
+        prev_plan = week_map.get(prev_week)
+        if prev_plan is not None:
+            for item in items_by_plan.get(prev_plan.id, []):
+                isteps = steps_by_item.get(item.id, [])
+                if not isteps or any(step.completed_at is None for step in isteps):
+                    unfinished.add(item.topic_id)
+
+        recent_rates: list[float | None] = []
+        for expected_week in consecutive_weeks:
+            plan = week_map.get(expected_week)
+            if plan is None:
+                recent_rates.append(None)
+                continue
+            total = 0
+            completed = 0
+            for item in items_by_plan.get(plan.id, []):
+                for step in steps_by_item.get(item.id, []):
+                    total += 1
+                    if step.completed_at is not None:
+                        completed += 1
+            recent_rates.append(compute_adherence_rate(completed, total) if total > 0 else None)
+        feedback[sid] = (unfinished, recent_rates)
+    return feedback
 
 
 async def _save_phase1_plan(
@@ -283,27 +380,59 @@ async def _save_phase1_plan(
     grades_read_at: datetime | None,
     has_grades: bool,
     items: Sequence[PlannedItem],
+    *,
+    plan_mode: PlanMode = "remediation",
+    weekly_hour_cap: int = DEFAULT_WEEKLY_HOUR_CAP,
 ) -> tuple[uuid.UUID, dict[uuid.UUID, uuid.UUID]]:
-    """Save one student's plan with default steps in its own transaction (idempotent)."""
-    status = "no_grades" if not has_grades else ("ready" if items else "no_weak_topics")
+    """Save or update one student's plan in place, preserving teacher notes and completed steps."""
+    if not has_grades:
+        status = "no_grades"
+    elif plan_mode == "maintenance" or not items:
+        status = "no_weak_topics"
+    else:
+        status = "ready"
     async with session_factory()() as session:
-        await session.execute(
-            delete(StudyPlan).where(
+        plan = await session.scalar(
+            select(StudyPlan)
+            .where(
                 StudyPlan.student_id == student_id,
                 StudyPlan.week_start == week_start,
             )
+            .with_for_update()
         )
-        await session.flush()
+        preserved_steps: dict[tuple[uuid.UUID, str], tuple[uuid.UUID, datetime | None]] = {}
+        if plan is None:
+            plan = StudyPlan(
+                id=uuid.uuid4(),
+                student_id=student_id,
+                week_start=week_start,
+                status=status,
+                plan_mode=plan_mode,
+                weekly_hour_cap=weekly_hour_cap,
+                grades_read_at=grades_read_at,
+            )
+            session.add(plan)
+            await session.flush()
+        else:
+            existing_rows = await session.execute(
+                select(
+                    StudyPlanItem.topic_id,
+                    StudyPlanStep.kind,
+                    StudyPlanStep.id,
+                    StudyPlanStep.completed_at,
+                )
+                .join(StudyPlanStep, StudyPlanStep.item_id == StudyPlanItem.id)
+                .where(StudyPlanItem.plan_id == plan.id)
+            )
+            for topic_id, kind, step_id, completed_at in existing_rows:
+                preserved_steps[(topic_id, kind)] = (step_id, completed_at)
 
-        plan = StudyPlan(
-            id=uuid.uuid4(),
-            student_id=student_id,
-            week_start=week_start,
-            status=status,
-            grades_read_at=grades_read_at,
-        )
-        session.add(plan)
-        await session.flush()
+            plan.status = status
+            plan.plan_mode = plan_mode
+            plan.weekly_hour_cap = weekly_hour_cap
+            plan.grades_read_at = grades_read_at
+            await session.execute(delete(StudyPlanItem).where(StudyPlanItem.plan_id == plan.id))
+            await session.flush()
 
         topic_to_item_id: dict[uuid.UUID, uuid.UUID] = {}
         for item in items:
@@ -317,18 +446,24 @@ async def _save_phase1_plan(
                 success_rate=item.success_rate,
                 class_average=item.class_average,
                 hours=item.hours,
+                priority_rank=item.priority_rank or item.position,
+                is_deferred=item.is_deferred,
             )
             session.add(db_item)
             await session.flush()
             topic_to_item_id[item.topic_id] = db_item.id
             for step in item.steps:
+                prev_step = preserved_steps.get((item.topic_id, step.kind))
+                step_id = prev_step[0] if prev_step is not None else uuid.uuid4()
+                completed_at = prev_step[1] if prev_step is not None else None
                 session.add(
                     StudyPlanStep(
-                        id=uuid.uuid4(),
+                        id=step_id,
                         item_id=db_item.id,
                         position=step.position,
                         kind=step.kind,
                         text=step.text,
+                        completed_at=completed_at,
                     )
                 )
         await session.commit()
@@ -340,23 +475,32 @@ async def _replace_plan_steps(
     topic_to_item_id: dict[uuid.UUID, uuid.UUID],
     ai_steps: dict[uuid.UUID, list[PlannedStep]],
 ) -> None:
-    """Open a short transaction to upgrade Phase 1 default steps with validated AI steps."""
+    """Update Phase 1 step text in place so student `completed_at` progress and IDs stay intact."""
     async with session_factory()() as session:
-        if await session.get(StudyPlan, plan_id) is None:
+        locked_plan = await session.scalar(
+            select(StudyPlan.id).where(StudyPlan.id == plan_id).with_for_update()
+        )
+        if locked_plan is None:
             return
         item_ids = list(topic_to_item_id.values())
-        await session.execute(delete(StudyPlanStep).where(StudyPlanStep.item_id.in_(item_ids)))
-        for topic_id, item_id in topic_to_item_id.items():
-            for step in ai_steps[topic_id]:
-                session.add(
-                    StudyPlanStep(
-                        id=uuid.uuid4(),
-                        item_id=item_id,
-                        position=step.position,
-                        kind=step.kind,
-                        text=step.text,
-                    )
+        if not item_ids:
+            return
+        existing_steps = list(
+            await session.scalars(
+                select(StudyPlanStep)
+                .join(StudyPlanItem, StudyPlanItem.id == StudyPlanStep.item_id)
+                .where(
+                    StudyPlanItem.plan_id == plan_id,
+                    StudyPlanStep.item_id.in_(item_ids),
                 )
+            )
+        )
+        by_item_kind = {(step.item_id, step.kind): step for step in existing_steps}
+        for topic_id, item_id in topic_to_item_id.items():
+            for ai_step in ai_steps[topic_id]:
+                existing = by_item_kind.get((item_id, ai_step.kind))
+                if existing is not None:
+                    existing.text = ai_step.text
         await session.commit()
 
 
@@ -380,32 +524,60 @@ async def run_weekly_planning(
         await refresh_grades_from_portal(portal, now=current)
 
     async with session_factory()() as session:
-        student_query = select(User.id, User.grades_read_at).where(User.role == "student")
+        student_query = select(User.id, User.grades_read_at, User.weekly_hour_cap).where(
+            User.role == "student"
+        )
         if student_ids is not None:
             if not student_ids:
                 return []
             student_query = student_query.where(User.id.in_(student_ids))
         students = list(await session.execute(student_query.order_by(User.id)))
+        target_ids = [sid for sid, _, _ in students]
         stats_by_student = await _load_topic_stats(session)
+        prior_feedback = await _load_prior_feedback(session, target_ids, week_start)
 
     # Phase 1: commit every student's plan + default Turkish steps independently.
     phase2_targets: list[
-        tuple[uuid.UUID, uuid.UUID, dict[uuid.UUID, uuid.UUID], list[PlannedItem]]
+        tuple[uuid.UUID, uuid.UUID, dict[uuid.UUID, uuid.UUID], list[PlannedItem], PlanMode, bool]
     ] = []
     processed: list[uuid.UUID] = []
-    for student_id, grades_read_at in students:
+    for student_id, grades_read_at, configured_cap in students:
         student_stats = stats_by_student.get(student_id, [])
-        items = build_planned_items(student_stats)
+        unfinished_ids, recent_rates = prior_feedback.get(student_id, (set(), []))
+        effective_cap, compact = effective_weekly_cap(configured_cap, recent_rates)
+
+        weak_items = build_planned_items(student_stats)
+        if weak_items:
+            plan_mode: PlanMode = "remediation"
+            items = prioritize_and_cap_items(
+                weak_items,
+                weekly_hour_cap=effective_cap,
+                unfinished_topic_ids=unfinished_ids,
+                compact=compact,
+            )
+        elif student_stats:
+            plan_mode = "maintenance"
+            items = build_maintenance_items(student_stats, weekly_hour_cap=effective_cap)
+        else:
+            plan_mode = "remediation"
+            items = []
+
         plan_id, topic_to_item_id = await _save_phase1_plan(
             student_id,
             week_start,
             grades_read_at,
             has_grades=bool(student_stats),
             items=items,
+            plan_mode=plan_mode,
+            weekly_hour_cap=effective_cap,
         )
         processed.append(student_id)
-        if items:
-            phase2_targets.append((student_id, plan_id, topic_to_item_id, items))
+        active_items = [item for item in items if not item.is_deferred]
+        if active_items:
+            active_map = {item.topic_id: topic_to_item_id[item.topic_id] for item in active_items}
+            phase2_targets.append(
+                (student_id, plan_id, active_map, active_items, plan_mode, compact)
+            )
 
     # Phase 2: upgrade default steps with AI in parallel (no DB connection held during LLM call).
     if gateway is not None and phase2_targets:
@@ -416,6 +588,8 @@ async def run_weekly_planning(
             pid: uuid.UUID,
             item_map: dict[uuid.UUID, uuid.UUID],
             items: list[PlannedItem],
+            mode: PlanMode,
+            use_compact: bool,
         ) -> None:
             async with semaphore:
                 call_now = now_fn()
@@ -431,6 +605,8 @@ async def run_weekly_planning(
                     items,
                     job_id=job_id,
                     deadline=call_deadline,
+                    plan_mode=mode,
+                    compact=use_compact,
                 )
                 if ai_steps is not None:
                     await _replace_plan_steps(pid, item_map, ai_steps)
@@ -503,6 +679,113 @@ async def ensure_weekly_job(redis: Redis, *, now: datetime | None = None) -> uui
     return job_id
 
 
+async def _serialize_plans(
+    session: AsyncSession, plans: Sequence[StudyPlan]
+) -> list[dict[str, Any]]:
+    """Serialize one or more StudyPlan rows with items, steps, adherence_rate and notes."""
+    if not plans:
+        return []
+
+    plan_ids = [plan.id for plan in plans]
+    plan_by_id = {plan.id: plan for plan in plans}
+
+    item_rows = list(
+        await session.execute(
+            select(StudyPlanItem, Topic.name)
+            .join(Topic, Topic.id == StudyPlanItem.topic_id)
+            .where(StudyPlanItem.plan_id.in_(plan_ids))
+            .order_by(StudyPlanItem.plan_id, StudyPlanItem.position, StudyPlanItem.id)
+        )
+    )
+    items_by_plan: dict[uuid.UUID, list[tuple[StudyPlanItem, str]]] = defaultdict(list)
+    item_ids: list[uuid.UUID] = []
+    for item, topic_name in item_rows:
+        items_by_plan[item.plan_id].append((item, topic_name))
+        item_ids.append(item.id)
+
+    steps_by_item: dict[uuid.UUID, list[StudyPlanStep]] = defaultdict(list)
+    if item_ids:
+        for step in await session.scalars(
+            select(StudyPlanStep)
+            .where(StudyPlanStep.item_id.in_(item_ids))
+            .order_by(StudyPlanStep.item_id, StudyPlanStep.position, StudyPlanStep.id)
+        ):
+            steps_by_item[step.item_id].append(step)
+
+    note_rows = list(
+        await session.execute(
+            select(StudyPlanNote, User)
+            .join(User, User.id == StudyPlanNote.teacher_id)
+            .where(StudyPlanNote.plan_id.in_(plan_ids))
+            .order_by(StudyPlanNote.plan_id, StudyPlanNote.created_at, StudyPlanNote.id)
+        )
+    )
+    notes_by_plan: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    for note, teacher in note_rows:
+        notes_by_plan[note.plan_id].append(
+            {
+                "id": note.id,
+                "teacher_id": teacher.id,
+                "teacher_name": f"{teacher.first_name} {teacher.last_name}",
+                "course_id": note.course_id,
+                "week_start": plan_by_id[note.plan_id].week_start,
+                "note_text": note.note_text,
+                "created_at": note.created_at,
+            }
+        )
+
+    serialized: list[dict[str, Any]] = []
+    for plan in plans:
+        total_active_steps = 0
+        completed_active_steps = 0
+        plan_items: list[dict[str, Any]] = []
+        for item, topic_name in items_by_plan[plan.id]:
+            item_steps = steps_by_item[item.id]
+            if not item.is_deferred:
+                total_active_steps += len(item_steps)
+                completed_active_steps += sum(1 for s in item_steps if s.completed_at is not None)
+            plan_items.append(
+                {
+                    "topic": {"id": item.topic_id, "name": topic_name},
+                    "course_id": item.course_id,
+                    "reason": item.reason,
+                    "success_rate": float(item.success_rate),
+                    "class_average": (
+                        float(item.class_average) if item.class_average is not None else None
+                    ),
+                    "hours": item.hours,
+                    "priority_rank": item.priority_rank or item.position,
+                    "is_deferred": item.is_deferred,
+                    "steps": [
+                        {
+                            "id": step.id,
+                            "kind": step.kind,
+                            "text": step.text,
+                            "completed_at": step.completed_at,
+                        }
+                        for step in item_steps
+                    ],
+                }
+            )
+
+        serialized.append(
+            {
+                "week_start": plan.week_start,
+                "status": plan.status,
+                "plan_mode": plan.plan_mode,
+                "weekly_hour_cap": plan.weekly_hour_cap,
+                "adherence_rate": compute_adherence_rate(
+                    completed_active_steps, total_active_steps
+                ),
+                "items": plan_items,
+                "notes": notes_by_plan[plan.id],
+                "grades_read_at": plan.grades_read_at,
+                "created_at": plan.created_at,
+            }
+        )
+    return serialized
+
+
 async def get_current_study_plan(
     session: AsyncSession,
     student_id: uuid.UUID,
@@ -519,43 +802,164 @@ async def get_current_study_plan(
     )
     if plan is None:
         return None
+    return (await _serialize_plans(session, [plan]))[0]
 
-    item_rows = list(
-        await session.execute(
-            select(StudyPlanItem, Topic.name)
-            .join(Topic, Topic.id == StudyPlanItem.topic_id)
-            .where(StudyPlanItem.plan_id == plan.id)
-            .order_by(StudyPlanItem.position, StudyPlanItem.id)
+
+def _parse_week_cursor(cursor: str) -> date:
+    if not _ISO_DATE_RE.fullmatch(cursor):
+        raise ProblemError(
+            422,
+            "validation_error",
+            "İstek geçerli değil.",
+            errors=[{"field": "cursor", "message": "The cursor must be a YYYY-MM-DD week date."}],
+        )
+    try:
+        return date.fromisoformat(cursor)
+    except ValueError as exc:
+        raise ProblemError(
+            422,
+            "validation_error",
+            "İstek geçerli değil.",
+            errors=[{"field": "cursor", "message": "The cursor is not a valid date."}],
+        ) from exc
+
+
+async def list_study_plans(
+    session: AsyncSession,
+    student_id: uuid.UUID,
+    *,
+    limit: int = 20,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    """List past and current weekly plans newest-first with cursor pagination (WBS-6.3)."""
+    query = (
+        select(StudyPlan)
+        .where(StudyPlan.student_id == student_id)
+        .order_by(StudyPlan.week_start.desc())
+        .limit(limit + 1)
+    )
+    if cursor is not None:
+        query = query.where(StudyPlan.week_start < _parse_week_cursor(cursor))
+    plans = list(await session.scalars(query))
+    page, has_more = plans[:limit], len(plans) > limit
+    return {
+        "items": await _serialize_plans(session, page),
+        "next_cursor": page[-1].week_start.isoformat() if has_more else None,
+    }
+
+
+async def update_study_plan_step(
+    session: AsyncSession,
+    student_id: uuid.UUID,
+    step_id: uuid.UUID,
+    *,
+    completed: bool,
+) -> dict[str, Any] | None:
+    """Toggle a study step's completion timestamp if it belongs to the student.
+
+    Locks the owning `StudyPlan` row before re-reading the step so concurrent weekly plan
+    regeneration or Phase 2 AI upgrades cannot overwrite or race past student progress.
+    """
+    plan_id = await session.scalar(
+        select(StudyPlan.id)
+        .join(StudyPlanItem, StudyPlanItem.plan_id == StudyPlan.id)
+        .join(StudyPlanStep, StudyPlanStep.item_id == StudyPlanItem.id)
+        .where(StudyPlanStep.id == step_id, StudyPlan.student_id == student_id)
+    )
+    if plan_id is None:
+        return None
+
+    await session.scalar(select(StudyPlan.id).where(StudyPlan.id == plan_id).with_for_update())
+
+    step = await session.scalar(
+        select(StudyPlanStep)
+        .join(StudyPlanItem, StudyPlanItem.id == StudyPlanStep.item_id)
+        .join(StudyPlan, StudyPlan.id == StudyPlanItem.plan_id)
+        .where(StudyPlanStep.id == step_id, StudyPlan.student_id == student_id)
+    )
+    if step is None:
+        return None
+    step.completed_at = _utcnow() if completed else None
+    await session.commit()
+    return {
+        "id": step.id,
+        "kind": step.kind,
+        "text": step.text,
+        "completed_at": step.completed_at,
+    }
+
+
+async def update_study_preferences(
+    session: AsyncSession,
+    student_id: uuid.UUID,
+    *,
+    weekly_hour_cap: int,
+) -> dict[str, int]:
+    """Persist the student's configured weekly hour cap (2..25 hours)."""
+    user = await session.get(User, student_id)
+    if user is None:
+        raise ProblemError(404, "not_found", "Kullanıcı bulunamadı.")
+    user.weekly_hour_cap = weekly_hour_cap
+    await session.commit()
+    return {"weekly_hour_cap": user.weekly_hour_cap}
+
+
+async def create_study_plan_note(
+    session: AsyncSession,
+    teacher: User,
+    student_id: uuid.UUID,
+    *,
+    course_id: uuid.UUID,
+    week_start: date,
+    note_text: str,
+) -> dict[str, Any]:
+    """Save a subject-scoped teacher guidance note on an assigned student's weekly plan (FR-07)."""
+    course = await session.get(Course, course_id)
+    if course is None:
+        raise ProblemError(404, "not_found", "Ders bulunamadı.")
+    if teacher.subject_id is None or course.subject_id != teacher.subject_id:
+        raise ProblemError(
+            403,
+            "forbidden",
+            "Yalnızca kendi branşındaki dersler için çalışma planı notu ekleyebilirsin.",
+        )
+
+    assigned = await session.scalar(
+        select(StudentTeacher.student_id).where(
+            StudentTeacher.student_id == student_id,
+            StudentTeacher.course_id == course_id,
+            StudentTeacher.teacher_id == teacher.id,
         )
     )
-    item_ids = [item.id for item, _ in item_rows]
-    steps_by_item: dict[uuid.UUID, list[dict[str, str]]] = defaultdict(list)
-    if item_ids:
-        steps = await session.scalars(
-            select(StudyPlanStep)
-            .where(StudyPlanStep.item_id.in_(item_ids))
-            .order_by(StudyPlanStep.item_id, StudyPlanStep.position, StudyPlanStep.id)
-        )
-        for step in steps:
-            steps_by_item[step.item_id].append({"kind": step.kind, "text": step.text})
+    if assigned is None:
+        raise ProblemError(403, "forbidden", "Bu öğrenci bu derste sana atanmış değil.")
 
+    plan = await session.scalar(
+        select(StudyPlan).where(
+            StudyPlan.student_id == student_id,
+            StudyPlan.week_start == week_start,
+        )
+    )
+    if plan is None:
+        raise ProblemError(404, "not_found", "Bu hafta için çalışma planı bulunamadı.")
+
+    note = StudyPlanNote(
+        id=uuid.uuid4(),
+        plan_id=plan.id,
+        teacher_id=teacher.id,
+        course_id=course_id,
+        topic_id=None,
+        note_text=note_text.strip(),
+    )
+    session.add(note)
+    await session.commit()
+    await session.refresh(note)
     return {
+        "id": note.id,
+        "teacher_id": teacher.id,
+        "teacher_name": f"{teacher.first_name} {teacher.last_name}",
+        "course_id": note.course_id,
         "week_start": plan.week_start,
-        "status": plan.status,
-        "items": [
-            {
-                "topic": {"id": item.topic_id, "name": topic_name},
-                "course_id": item.course_id,
-                "reason": item.reason,
-                "success_rate": float(item.success_rate),
-                "class_average": (
-                    float(item.class_average) if item.class_average is not None else None
-                ),
-                "hours": item.hours,
-                "steps": steps_by_item[item.id],
-            }
-            for item, topic_name in item_rows
-        ],
-        "grades_read_at": plan.grades_read_at,
-        "created_at": plan.created_at,
+        "note_text": note.note_text,
+        "created_at": note.created_at,
     }

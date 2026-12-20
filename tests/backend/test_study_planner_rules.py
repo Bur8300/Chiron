@@ -402,8 +402,422 @@ def test_study_plan_route_auth_roles_404_and_200(monkeypatch: pytest.MonkeyPatch
             body = r200.json()
             assert body["week_start"] == "2026-11-16"
             assert body["status"] == "ready"
+            assert body["plan_mode"] == "remediation"
+            assert body["weekly_hour_cap"] == 10
             assert body["grades_read_at"] == "2026-11-16T03:00:00Z"
             assert body["items"][0]["class_average"] is None
             assert body["items"][0]["hours"] == 2
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_prioritize_and_cap_items_balances_subjects_and_defers_overflow() -> None:
+    """Subject balance prevents one course from taking the entire weekly hour cap."""
+    stats = [
+        # Kimya: 3 weak topics (4h, 3h, 2h)
+        _stat(
+            course_id=10,
+            course_name="Kimya 10",
+            topic_id=101,
+            portal_topic_id="KIM-1",
+            topic_name="Kimya 1",
+            success_rate="20.00",
+        ),
+        _stat(
+            course_id=10,
+            course_name="Kimya 10",
+            topic_id=102,
+            portal_topic_id="KIM-2",
+            topic_name="Kimya 2",
+            success_rate="35.00",
+        ),
+        _stat(
+            course_id=10,
+            course_name="Kimya 10",
+            topic_id=103,
+            portal_topic_id="KIM-3",
+            topic_name="Kimya 3",
+            success_rate="45.00",
+        ),
+        # Fizik: 2 weak topics (3h, 1h)
+        _stat(
+            course_id=20,
+            course_name="Fizik 10",
+            topic_id=201,
+            portal_topic_id="FIZ-1",
+            topic_name="Fizik 1",
+            success_rate="32.00",
+        ),
+        _stat(
+            course_id=20,
+            course_name="Fizik 10",
+            topic_id=202,
+            portal_topic_id="FIZ-2",
+            topic_name="Fizik 2",
+            success_rate="55.00",
+        ),
+        # Matematik: 1 weak topic (2h)
+        _stat(
+            course_id=30,
+            course_name="Matematik 10",
+            topic_id=301,
+            portal_topic_id="MAT-1",
+            topic_name="Mat 1",
+            success_rate="42.00",
+        ),
+    ]
+    weak = rules.build_planned_items(stats)
+    capped = rules.prioritize_and_cap_items(weak, weekly_hour_cap=10)
+
+    active = [i for i in capped if not i.is_deferred]
+    deferred = [i for i in capped if i.is_deferred]
+    assert sum(i.hours for i in active) <= 10
+    # Round 1 picks one topic from each of the 3 weak courses (4+3+2=9h), then Fizik 1h fits (10h).
+    assert [i.portal_topic_id for i in active] == ["KIM-1", "FIZ-1", "MAT-1", "FIZ-2"]
+    assert [i.portal_topic_id for i in deferred] == ["KIM-2", "KIM-3"]
+    assert [i.position for i in capped] == [1, 2, 3, 4, 5, 6]
+    # Priority ranks reflect pure round-robin priority (KIM-2 was rank 4 before deferring for size).
+    assert {i.portal_topic_id: i.priority_rank for i in capped} == {
+        "KIM-1": 1,
+        "FIZ-1": 2,
+        "MAT-1": 3,
+        "KIM-2": 4,
+        "FIZ-2": 5,
+        "KIM-3": 6,
+    }
+
+    # Tiny cap (2h) keeps #1 most urgent topic active capped at 2h (never exceeding the 2h cap).
+    tiny = rules.prioritize_and_cap_items(weak, weekly_hour_cap=2)
+    tiny_active = [i for i in tiny if not i.is_deferred]
+    assert [i.portal_topic_id for i in tiny_active] == ["KIM-1"]
+    assert tiny_active[0].hours == 2
+    assert sum(i.hours for i in tiny_active) <= 2
+    assert "2 saatlik" in tiny_active[0].steps[0].text
+    assert all(i.is_deferred for i in tiny[1:])
+
+    # Unfinished prior-week weak topic is boosted to #1 priority.
+    boosted = rules.prioritize_and_cap_items(
+        weak, weekly_hour_cap=10, unfinished_topic_ids={_uid(301)}, compact=True
+    )
+    assert boosted[0].portal_topic_id == "MAT-1"
+    assert boosted[0].priority_rank == 1
+    assert "15 dakikalık" in boosted[0].steps[0].text
+
+
+def test_build_maintenance_items_picks_two_lowest_and_oldest_assessed() -> None:
+    stats = [
+        rules.TopicStat(
+            student_id=_uid(1),
+            course_id=_uid(10),
+            course_name="Kimya 10",
+            topic_id=_uid(101),
+            portal_topic_id="KIM-1",
+            topic_name="Kanunlar",
+            success_rate=Decimal("95.00"),
+            graded_students=10,
+            class_average=Decimal("85.00"),
+            last_assessed_at=date(2026, 10, 1),  # oldest!
+        ),
+        rules.TopicStat(
+            student_id=_uid(1),
+            course_id=_uid(10),
+            course_name="Kimya 10",
+            topic_id=_uid(102),
+            portal_topic_id="KIM-2",
+            topic_name="Mol",
+            success_rate=Decimal("78.00"),  # lowest #1
+            graded_students=10,
+            class_average=Decimal("80.00"),
+            last_assessed_at=date(2026, 11, 10),
+        ),
+        rules.TopicStat(
+            student_id=_uid(1),
+            course_id=_uid(20),
+            course_name="Fizik 10",
+            topic_id=_uid(201),
+            portal_topic_id="FIZ-1",
+            topic_name="Elektrik",
+            success_rate=Decimal("82.00"),  # lowest #2
+            graded_students=10,
+            class_average=Decimal("80.00"),
+            last_assessed_at=date(2026, 11, 12),
+        ),
+        rules.TopicStat(
+            student_id=_uid(1),
+            course_id=_uid(30),
+            course_name="Matematik 10",
+            topic_id=_uid(301),
+            portal_topic_id="MAT-1",
+            topic_name="Olasılık",
+            success_rate=Decimal("90.00"),
+            graded_students=10,
+            class_average=Decimal("82.00"),
+            last_assessed_at=date(2026, 11, 5),
+        ),
+    ]
+    items = rules.build_maintenance_items(stats, weekly_hour_cap=10)
+    assert [(i.portal_topic_id, i.hours, i.maintenance_kind) for i in items] == [
+        ("KIM-2", 1, "reinforcement"),
+        ("FIZ-1", 1, "reinforcement"),
+        ("KIM-1", 1, "spaced_repetition"),
+    ]
+    assert all(
+        i.reason == "maintenance" and i.class_average is None and not i.is_deferred for i in items
+    )
+    assert "zor seviye" in items[0].steps[1].text
+    assert "aralıklı tekrar" in items[2].steps[0].text
+
+    # Cap = 2 limits maintenance plan to 2 hours (the 2 lowest topics).
+    cap2 = rules.build_maintenance_items(stats, weekly_hour_cap=2)
+    assert [i.portal_topic_id for i in cap2] == ["KIM-2", "FIZ-1"]
+
+    # Single graded topic still meets the 2-3 hour maintenance plan requirement (2h).
+    single = rules.build_maintenance_items([stats[0]], weekly_hour_cap=10)
+    assert len(single) == 1
+    assert single[0].hours == 2
+    assert "2 saatlik pekiştirme" in single[0].steps[0].text
+
+
+def test_adherence_rate_and_consecutive_low_adherence_cap() -> None:
+    assert rules.compute_adherence_rate(0, 0) is None
+    assert rules.compute_adherence_rate(1, 3) == 33.33
+    assert rules.compute_adherence_rate(4, 4) == 100.0
+
+    # Two consecutive weeks below 50% -> lighter cap (-2h) and compact steps.
+    assert rules.effective_weekly_cap(10, [40.0, 25.0]) == (8, True)
+    # Floor at 4h when configured cap >= 4.
+    assert rules.effective_weekly_cap(5, [0.0, 10.0]) == (4, True)
+    # Respects configured cap when student already chose < 4h.
+    assert rules.effective_weekly_cap(3, [0.0, 20.0]) == (3, True)
+    # Only one low week -> no reduction.
+    assert rules.effective_weekly_cap(10, [40.0, 75.0]) == (10, False)
+    assert rules.effective_weekly_cap(10, [30.0]) == (10, False)
+
+
+def test_ai_messages_for_maintenance_and_compact_modes() -> None:
+    maint = rules.build_maintenance_items(
+        [
+            _stat(topic_id=1, portal_topic_id="T1", topic_name="Mol", success_rate="85.00"),
+            _stat(topic_id=2, portal_topic_id="T2", topic_name="Gazlar", success_rate="90.00"),
+        ]
+    )
+    maint_msgs = steps_ai.build_steps_messages(maint, plan_mode="maintenance")
+    assert "pekiştirme modu" in maint_msgs[0]["content"]
+    maint_body = json.loads(maint_msgs[1]["content"])
+    assert maint_body["plan_mode"] == "maintenance"
+    assert maint_body["weak_topics"][0]["maintenance_kind"] == "reinforcement"
+
+    weak = rules.build_planned_items([_stat(topic_id=1, success_rate="45.00")])
+    compact_msgs = steps_ai.build_steps_messages(weak, compact=True)
+    assert "15-20 dakikalık" in compact_msgs[0]["content"]
+    assert json.loads(compact_msgs[1]["content"])["compact"] is True
+
+
+def test_v2_study_plan_routes_auth_validation_and_responses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Router tests for listStudyPlans, updateStudyPlanStep, study-preferences & teacher notes."""
+    from pathlib import Path
+
+    import jsonschema
+    import yaml
+
+    contract = yaml.safe_load(
+        (Path(__file__).resolve().parents[2] / "contracts" / "openapi.yaml").read_text("utf-8")
+    )
+
+    def assert_matches_schema(payload: object, schema_name: str) -> None:
+        schema = {
+            "$ref": f"#/components/schemas/{schema_name}",
+            "components": contract["components"],
+        }
+        jsonschema.validate(instance=payload, schema=schema)
+
+    async def dummy_session():
+        yield None
+
+    step_id = _uid(501)
+    student_id = _uid(1)
+    teacher_id = _uid(7)
+    course_id = _uid(10)
+    note_id = _uid(901)
+    now = datetime(2026, 11, 16, 8, 0, tzinfo=UTC)
+
+    async def fake_list(session, sid, *, limit=20, cursor=None):
+        del session, sid, limit, cursor
+        return {
+            "items": [
+                {
+                    "week_start": date(2026, 11, 16),
+                    "status": "ready",
+                    "plan_mode": "remediation",
+                    "weekly_hour_cap": 8,
+                    "adherence_rate": 50.0,
+                    "items": [
+                        {
+                            "topic": {"id": _uid(101), "name": "Mol Kavramı"},
+                            "course_id": course_id,
+                            "reason": "below_threshold",
+                            "success_rate": 45.0,
+                            "class_average": None,
+                            "hours": 2,
+                            "priority_rank": 1,
+                            "is_deferred": False,
+                            "steps": [
+                                {
+                                    "id": step_id,
+                                    "kind": "review_topic",
+                                    "text": "Mol Kavramı tekrar et.",
+                                    "completed_at": now,
+                                },
+                                {
+                                    "id": _uid(502),
+                                    "kind": "practice_questions",
+                                    "text": "Kısa sınav çöz.",
+                                    "completed_at": None,
+                                },
+                            ],
+                        }
+                    ],
+                    "notes": [
+                        {
+                            "id": note_id,
+                            "teacher_id": teacher_id,
+                            "teacher_name": "Ayşe Yılmaz",
+                            "course_id": course_id,
+                            "week_start": date(2026, 11, 16),
+                            "note_text": "Mol konusuna odaklan.",
+                            "created_at": now,
+                        }
+                    ],
+                    "grades_read_at": now,
+                    "created_at": now,
+                }
+            ],
+            "next_cursor": None,
+        }
+
+    async def fake_step(session, sid, st_id, *, completed):
+        del session, sid
+        if st_id != step_id:
+            return None
+        return {
+            "id": st_id,
+            "kind": "review_topic",
+            "text": "Mol tekrar et.",
+            "completed_at": now if completed else None,
+        }
+
+    async def fake_prefs(session, sid, *, weekly_hour_cap):
+        del session, sid
+        return {"weekly_hour_cap": weekly_hour_cap}
+
+    async def fake_note(session, teacher, sid, *, course_id, week_start, note_text):
+        del session, sid
+        return {
+            "id": note_id,
+            "teacher_id": teacher.id,
+            "teacher_name": f"{teacher.first_name} {teacher.last_name}",
+            "course_id": course_id,
+            "week_start": week_start,
+            "note_text": note_text,
+            "created_at": now,
+        }
+
+    monkeypatch.setattr(service, "list_study_plans", fake_list)
+    monkeypatch.setattr(service, "update_study_plan_step", fake_step)
+    monkeypatch.setattr(service, "update_study_preferences", fake_prefs)
+    monkeypatch.setattr(service, "create_study_plan_note", fake_note)
+
+    async def student_user() -> User:
+        return _user("student", 1)
+
+    async def teacher_user() -> User:
+        return _user("teacher", 7)
+
+    # Student endpoints
+    app.dependency_overrides[deps.get_current_user] = student_user
+    app.dependency_overrides[deps.get_session] = dummy_session
+    try:
+        with TestClient(app) as client:
+            r_list = client.get("/api/v1/study-plans?limit=5")
+            assert r_list.status_code == 200
+            assert r_list.json()["items"][0]["adherence_rate"] == 50.0
+            assert r_list.json()["next_cursor"] is None
+            assert_matches_schema(r_list.json(), "StudyPlanPage")
+
+            r_step = client.patch(f"/api/v1/study-plans/steps/{step_id}", json={"completed": True})
+            assert r_step.status_code == 200
+            assert r_step.json()["completed_at"] is not None
+            assert_matches_schema(r_step.json(), "StudyStep")
+
+            r_step_404 = client.patch(
+                f"/api/v1/study-plans/steps/{_uid(999)}", json={"completed": True}
+            )
+            assert r_step_404.status_code == 404
+
+            r_pref = client.put("/api/v1/me/study-preferences", json={"weekly_hour_cap": 14})
+            assert r_pref.status_code == 200
+            assert r_pref.json() == {"weekly_hour_cap": 14}
+            assert_matches_schema(r_pref.json(), "StudyPreferences")
+
+            # Validation bounds: <2 or >25 -> 422.
+            assert (
+                client.put("/api/v1/me/study-preferences", json={"weekly_hour_cap": 1}).status_code
+                == 422
+            )
+            assert (
+                client.put("/api/v1/me/study-preferences", json={"weekly_hour_cap": 26}).status_code
+                == 422
+            )
+
+            # Student cannot post teacher mentor notes -> 403.
+            r_forb = client.post(
+                f"/api/v1/teacher/students/{student_id}/study-plan-notes",
+                json={
+                    "course_id": str(course_id),
+                    "week_start": "2026-11-16",
+                    "note_text": "Çalışmaya devam.",
+                },
+            )
+            assert r_forb.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+    # Teacher endpoint
+    app.dependency_overrides[deps.get_current_user] = teacher_user
+    app.dependency_overrides[deps.get_session] = dummy_session
+    try:
+        with TestClient(app) as client:
+            assert (
+                client.put("/api/v1/me/study-preferences", json={"weekly_hour_cap": 10}).status_code
+                == 403
+            )
+            assert client.get("/api/v1/study-plans").status_code == 403
+            assert (
+                client.post(
+                    f"/api/v1/teacher/students/{student_id}/study-plan-notes",
+                    json={
+                        "course_id": str(course_id),
+                        "week_start": "2026-11-16",
+                        "note_text": "   ",
+                    },
+                ).status_code
+                == 422
+            )
+            r_note = client.post(
+                f"/api/v1/teacher/students/{student_id}/study-plan-notes",
+                json={
+                    "course_id": str(course_id),
+                    "week_start": "2026-11-16",
+                    "note_text": "Mol konusundaki örnek soruları birlikte inceleyelim.",
+                },
+            )
+            assert r_note.status_code == 201
+            body = r_note.json()
+            assert body["teacher_id"] == str(teacher_id)
+            assert body["course_id"] == str(course_id)
+            assert body["week_start"] == "2026-11-16"
+            assert_matches_schema(body, "StudyPlanNote")
     finally:
         app.dependency_overrides.clear()

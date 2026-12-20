@@ -1,13 +1,15 @@
-"""The logged-in user: getMe in the contract (WBS-2.3, FR-06)."""
+"""The logged-in user: getMe & updateStudyPreferences in the contract (WBS-2.3, WBS-6.3, FR-06)."""
 
 import uuid
 from typing import Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import CurrentUser, Session
+from app.api.deps import CurrentUser, Session, Student
 from app.db.models import Subject
+from app.services.planner import rules as planner_rules
+from app.services.planner import service as planner_service
 
 router = APIRouter(prefix="/api/v1/me", tags=["me"])
 
@@ -31,6 +33,24 @@ class UserOut(BaseModel):
     subject: SubjectOut | None = None
 
 
+class StudyPreferencesRequest(BaseModel):
+    """Contract schema `StudyPreferencesRequest`."""
+
+    weekly_hour_cap: int = Field(
+        ge=planner_rules.MIN_WEEKLY_HOUR_CAP,
+        le=planner_rules.MAX_WEEKLY_HOUR_CAP,
+    )
+
+
+class StudyPreferencesOut(BaseModel):
+    """Contract schema `StudyPreferences`."""
+
+    weekly_hour_cap: int = Field(
+        ge=planner_rules.MIN_WEEKLY_HOUR_CAP,
+        le=planner_rules.MAX_WEEKLY_HOUR_CAP,
+    )
+
+
 @router.get("", response_model=UserOut, response_model_exclude_none=True)
 async def get_me(user: CurrentUser, session: Session) -> UserOut:
     subject = await session.get(Subject, user.subject_id) if user.subject_id else None
@@ -40,4 +60,15 @@ async def get_me(user: CurrentUser, session: Session) -> UserOut:
         full_name=f"{user.first_name} {user.last_name}",
         role=user.role,
         subject=SubjectOut.model_validate(subject) if subject else None,
+    )
+
+
+@router.put("/study-preferences", response_model=StudyPreferencesOut)
+async def update_study_preferences(
+    body: StudyPreferencesRequest,
+    student: Student,
+    session: Session,
+) -> dict[str, int]:
+    return await planner_service.update_study_preferences(
+        session, student.id, weekly_hour_cap=body.weekly_hour_cap
     )
