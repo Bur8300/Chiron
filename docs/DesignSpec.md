@@ -20,7 +20,7 @@
 | Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
 |---|---|---|---|---|---|
 | 1.0 | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | Whole document | Added | First version. |
-| 1.1 | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | 1, 2.1, 2.2, 3.1, 3.2, 3.3 | Updated | Added one-time codes (CMP-01), `dots-ocr` and teacher source sharing (CMP-04), conversations (CMP-05), scoped summaries and teacher assignments (CMP-06), planner v2 and teacher notes (CMP-07), trends and token analytics (CMP-08), teacher billing (CMP-09) and the `docs/DESIGN.md` workspace (CMP-11). |
+| 1.1 | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | 1, 2.1, 2.2, 3.1, 3.2, 3.3 | Updated | Added one-time codes (CMP-01), `dots-ocr` and teacher source sharing (CMP-04), conversations (CMP-05), scoped summaries and teacher assignments (CMP-06), planner v2 and teacher notes (CMP-07), trends and token analytics (CMP-08), teacher billing (CMP-09) and the `docs/design/DESIGN.md` workspace (CMP-11). Added the v1.1 traceability table. |
 
 ---
 
@@ -37,6 +37,22 @@ We use three status words:
 - **Built:** the code and its tests are in `main`.
 - **Designed:** a design note exists in `main` or in a PR, but the code is not complete in `main`.
 - **Planned:** there is no design note yet.
+
+#### v1.1 Traceability
+
+The Product Owner approved the v1.1 updates on 20.12.2026. PR #200 has their contract and schema. PR #201 updates FR-02, FR-34 and NFR-09. "New" means that a new requirement must follow.
+
+| Update | Issue | Requirement |
+|---|---|---|
+| One-time codes | #183 | FR-02 |
+| `dots-ocr` | #188 | FR-16 |
+| Teacher source sharing, conversations | #187 | FR-18 to FR-20, new |
+| Scoped summaries | #184 | FR-21, new |
+| Bloom quizzes, teacher assignments (customer request) | #185 | FR-22, new |
+| Planner v2, teacher notes (customer request) | #186 | FR-28 to FR-31, new |
+| Trends, token analytics | #189, #194 | FR-32 to FR-34, new |
+| Teacher AI billing | #189 | FR-35 (students only), new |
+| Interface refresh | #190 to #193, #195 | FR-06, FR-38 to FR-41 |
 
 ---
 
@@ -114,7 +130,7 @@ All components run on Google Cloud in `europe-west1` (Belgium; see `design/deplo
 
 **Token limits (19.12.2026):** 5,000,000 tokens/month and 700,000 tokens/day per student, resetting at 03:00 TR time (EVREN quota reset). Thirty students use at most 21M/day (84% of EVREN's 25M daily quota), leaving margin for embeddings, development and weekly plans (`design/gateway.md` §5.3).
 
-**Known limits:** Access tokens stay valid up to 15 minutes after logout. Both LLM models run on EVREN (an EVREN outage pauses AI features only). The secondary model can exceed NFR-09's 20-second start target; large multi-page PDF jobs require tuning `JOB_REQUEST_TIMEOUT` (75–85s inside the 120s limit) and passage budgets.
+**Known limits:** Access tokens stay valid up to 15 minutes after logout. Both LLM models run on EVREN (an EVREN outage pauses AI features only). The secondary model can exceed NFR-09's 20-second start target; jobs with large PDFs can time out (CMP-09).
 
 ### 2.2 Component (Package) Diagram
 
@@ -157,17 +173,17 @@ flowchart TB
 
 | Component ID | Component | Responsibility | Input | Output | Requirements | Status | Source |
 |---|---|---|---|---|---|---|---|
-| CMP-01 | Auth and Access Service | Activation and password reset with 14-day one-time codes (single/bulk), login, sessions, rate limits, role and data checks | Portal ID, one-time code, password, tokens | Token pair, one-time code(s), user, `401` or `403` | FR-02 to FR-07 | Core Built; one-time codes Planned (contract/schema in PR #200) | `design/sessions.md` |
+| CMP-01 | Auth and Access Service | Activation and password reset with 14-day one-time codes (single/bulk), login, sessions, rate limits, role and data checks | Portal ID, one-time code, password, tokens | Token pair, one-time code(s), user, `401` or `403` | FR-02 to FR-07 | Core Built; one-time codes Planned | `design/sessions.md` |
 | CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
 | CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Built | `design/portal-data.md` |
-| CMP-04 | Source Service | Upload, parsing (with selective EVREN `dots-ocr` and `pypdf` fallback), passages, embedding, teacher source sharing, deletion | PDF, DOCX or PPTX file | Passages, shared sources, source status | FR-13 to FR-17 | Built for PDF, DOCX and PPTX (PR #170); `dots-ocr` and `source_shares` Planned (schema in PR #200) | `design/rag.md`, `design/sources.md` |
-| CMP-05 | Question Service | Multi-turn conversations, search (`prev + current` query), citations, "no answer", history | Question, conversation ID, selected sources | Cited answer stream, conversation list | FR-18 to FR-20 | Core Built; conversations Planned (contract/schema in PR #200) | `design/rag.md` |
-| CMP-06 | Summary and Quiz Service | Scoped summary PDFs (`topic_ids`, 3 styles, 800-char custom prompt, JSON→LaTeX), Bloom-rubric quizzes with Pydantic retry, teacher quiz/summary assignments | Selected sources, scope, prompt, quiz answers | PDF, quiz, assignment results, score | FR-21 to FR-25; FR-26 is not in v1.0 | Core Built (PR #148, #161); v1.1 scope, Bloom retry and teacher assignments Planned (PR #200) | `design/summary-quiz.md` |
-| CMP-07 | Study Planner Service | Success rates, weak topics, weekly hour cap (default 10h) and deferred backlog, maintenance mode, step completion, past-week adherence feedback, teacher notes | Grades, past adherence, weekly cap, teacher notes | Weekly plan, history, adherence rate | FR-27 to FR-31 | Core Built; v2 planner and teacher notes Planned (contract/schema in PR #200) | `design/study-planner.md` |
-| CMP-08 | Dashboard Service | 3-tier performance (official portal rates with `↑/↓/→` trends, separate assigned-quiz scores) and course-level AI token analytics (`UI-10`, global ≥15 avg, CSV) | Filters, period, role | Performance tables, analytics series, CSV | FR-32 to FR-34 | Core Built (PR #157); trends and `UI-10` analytics Planned (contract/schema in PR #200) | `design/dashboard.md` |
-| CMP-09 | LLM Gateway | Model fallback, per-course token records (`course_id`), student limits and separate teacher AI billing | Prompt, actor, course, purpose | Answer, token record | FR-35 to FR-37 | Core Built; `course_id`, teacher billing and timeout tuning Planned (schema in PR #200) | `design/gateway.md` |
+| CMP-04 | Source Service | Upload, parsing (with selective EVREN `dots-ocr` and `pypdf` fallback), passages, embedding, teacher source sharing, deletion | PDF, DOCX or PPTX file | Passages, shared sources, source status | FR-13 to FR-17 | Built for PDF, DOCX and PPTX (PR #170); `dots-ocr` and `source_shares` Planned | `design/rag.md`, `design/sources.md` |
+| CMP-05 | Question Service | Multi-turn conversations, search (`prev + current` query), citations, "no answer", history | Question, conversation ID, selected sources | Cited answer stream, conversation list | FR-18 to FR-20 | Core Built; conversations Planned | `design/rag.md` |
+| CMP-06 | Summary and Quiz Service | Scoped summary PDFs (`topic_ids`, 3 styles, 800-char custom prompt, JSON→LaTeX), Bloom-rubric quizzes with Pydantic retry, teacher quiz/summary assignments | Selected sources, scope, prompt, quiz answers | PDF, quiz, assignment results, score | FR-21 to FR-25; FR-26 is not in v1.0 | Core Built (PR #148, #161); v1.1 scope, Bloom retry and teacher assignments Planned | `design/summary-quiz.md` |
+| CMP-07 | Study Planner Service | Success rates, weak topics, weekly hour cap (default 10h) and deferred backlog, maintenance mode, step completion, past-week adherence feedback, teacher notes | Grades, past adherence, weekly cap, teacher notes | Weekly plan, history, adherence rate | FR-27 to FR-31 | Core Built; v2 planner and teacher notes Planned | `design/study-planner.md` |
+| CMP-08 | Dashboard Service | 3-tier performance (official portal rates with `↑/↓/→` trends, separate assigned-quiz scores) and course-level AI token analytics (`UI-10`, global ≥15 avg, CSV) | Filters, period, role | Performance tables, analytics series, CSV | FR-32 to FR-34 | Core Built (PR #157); trends and `UI-10` analytics Planned | `design/dashboard.md` |
+| CMP-09 | LLM Gateway | Model fallback, per-course token records (`course_id`), student limits and separate teacher AI billing | Prompt, actor, course, purpose | Answer, token record | FR-35 to FR-37 | Core Built; `course_id`, teacher billing and timeout tuning Planned | `design/gateway.md` |
 | CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker`; `design/deployment.md` section 5 |
-| CMP-11 | Client Application | Turkish interface (`docs/DESIGN.md` warm editorial workspace, KaTeX, 3-pane `UI-04`, `UI-10` analytics, teacher mentor flows) on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Base web Built (PR #160); mobile Designed (`design/mobile.md`); v1.1 UI refresh Planned | `docs/DESIGN.md`, `design/frontend-foundation.md`, `design/mobile.md` |
+| CMP-11 | Client Application | Turkish interface (`docs/design/DESIGN.md` warm editorial workspace, KaTeX, 3-pane `UI-04`, `UI-10` analytics, teacher mentor flows) on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Base web Built (PR #160); mobile Designed (`design/mobile.md`); v1.1 UI refresh Planned | `design/DESIGN.md`, `design/frontend-foundation.md`, `design/mobile.md` |
 
 ---
 
@@ -241,7 +257,7 @@ classDiagram
 
 `AuthApi` exposes public auth endpoints; `Passwords` uses Argon2id and blocks common passwords; `RateLimit` tracks attempts in Redis; `Sessions` signs 15-min JWTs and stores SHA-256 refresh hashes grouped by `family_id`. `Deps` verifies role from PostgreSQL on every request (NFR-03). Status: Core Built (`design/sessions.md`).
 
-**One-time activation/reset codes (Planned, 20.12.2026):** `ActivationCodes` issues single-use 8-char codes (`XXXX-XXXX`, 14-day TTL, hashed as `activation_codes.code_hash`, `purpose: activation | password_reset`) via single/bulk teacher or admin endpoints (initial admin codes printed by `setup import`). New codes invalidate prior unused codes; `POST /auth/activate` and `POST /auth/reset-password` return generic errors (FR-05).
+**One-time activation/reset codes (Planned):** `ActivationCodes` issues single-use 8-char codes (`XXXX-XXXX`, 14-day TTL, hashed as `activation_codes.code_hash`, `purpose: activation | password_reset`) via single/bulk teacher or admin endpoints (initial admin codes printed by `setup import`). New codes invalidate prior unused codes; `POST /auth/activate` and `POST /auth/reset-password` return generic errors (FR-05).
 
 #### 3.1.2 CMP-02 — Assignment and Account Service
 
@@ -481,7 +497,7 @@ classDiagram
 
 `SourcesApi` validates and stores files (`GcsStorage` in prod, `LocalStorage` in tests); `SourceJob` parses (PDF via `pypdf`, DOCX via `python-docx`, PPTX via `python-pptx`; FR-14 in PR #170, validating both extension and archive structure and rejecting encrypted or mismatched files with `415`), splits into ≤512-token passages with page/heading/slide location, extracts PDF ToC (>50 pages), embeds via EVREN directly, and saves atomically. `Cleanup` deletes `StorageDeletion` entries older than 45 minutes every 5 minutes. Status: Built (PDF in PR #138, DOCX/PPTX in PR #170; `design/sources.md`, `design/rag.md`).
 
-**Selective `dots-ocr` & teacher sharing (Planned, 20.12.2026):** On formula-heavy PDF pages (~20%), `PdfParser` selectively calls EVREN's free `dots-ocr` with a short per-page timeout and `pypdf` fallback, avoiding local OCR RAM overhead. Teachers share course sources via `source_shares` (embedded once, read-only selectable by assigned class or students; student sources stay private).
+**Selective `dots-ocr` & teacher sharing (Planned):** On formula-heavy PDF pages (~20%), `PdfParser` selectively calls EVREN's free `dots-ocr` with a short per-page timeout and `pypdf` fallback, avoiding local OCR RAM overhead. Teachers share course sources via `source_shares` (embedded once, read-only selectable by assigned class or students; student sources stay private).
 
 #### 3.1.5 CMP-05 — Question Service
 
@@ -561,7 +577,7 @@ classDiagram
 
 `Retriever` embeds the query (Qwen3 instruction prefix), fetches nearest `top_k = 8` passages (100 HNSW candidates) from selected ready sources, and filters via `Reranker` (`rerank_threshold = 0.1`). `build_messages` escapes passages (NFR-07); `MarkerFilter` withholds text until the first valid `[n]` citation (FR-19). LLM calls use CMP-09; embeddings/reranking call EVREN directly. Status: Core Built (`design/rag.md` §7–9).
 
-**Multi-turn conversations (Planned, 20.12.2026):** `conversations` (`ON DELETE CASCADE`) groups per-course chat threads with list/rename/delete endpoints and optional `conversation_id` on `POST /courses/{id}/questions`. `build_messages` includes the last 3–5 turns and `Retriever` combines `previous + current` question for follow-up search without an extra LLM call.
+**Multi-turn conversations (Planned):** `conversations` (`ON DELETE CASCADE`) groups per-course chat threads with list/rename/delete endpoints and optional `conversation_id` on `POST /courses/{id}/questions`. `build_messages` includes the last 3–5 turns and `Retriever` combines `previous + current` question for follow-up search without an extra LLM call.
 
 #### 3.1.6 CMP-06 — Summary and Quiz Service
 
@@ -629,8 +645,8 @@ Both jobs run in the worker (CMP-10) and have 2 minutes. They read at most 12,00
 
 The model returns JSON, never LaTeX. `SummaryJob` escapes each text and fills a fixed template. Tectonic compiles it without network and without shell commands. So a text in a source cannot run a command (NFR-07). `QuizJob` keeps a question only if its topic and its passage exist. It needs 5 to 10 questions, each with 4 options and 1 correct option. Status: Core Built (PR #148, #161; `design/summary-quiz.md`).
 
-**Scoped summaries, Bloom-rubric quizzes and teacher assignments (Planned, 20.12.2026).**
-- **Summaries (`POST /courses/{id}/summaries`):** Accepts optional `topic_ids` (narrowing retrieval to selected curriculum topics), `style` (`quick_review`, `detailed`, `exam_prep`) and `custom_prompt` (up to 800 characters, treated as untrusted user guidance under NFR-07; no `page_range`). Curated Turkish few-shot examples in `backend/app/ai/prompts/` guide JSON output (LaTeX template and few-shot prompt require Product Owner approval before merge).
+**Scoped summaries, Bloom-rubric quizzes and teacher assignments (Planned).**
+- **Summaries (`POST /courses/{id}/summaries`):** Accepts optional `topic_ids` (narrowing retrieval to selected curriculum topics), `style` (`quick_review`, `detailed`, `exam_prep`) and `custom_prompt` (up to 800 characters, treated as untrusted user guidance under NFR-07; no `page_range`). Turkish few-shot examples guide the JSON output.
 - **Quizzes & Bloom difficulty:** Quiz prompts define observable Bloom's Taxonomy levels (`easy`, `medium`, `hard`) with compact few-shot JSON examples, LiteLLM `response_format` and Pydantic v2 validation with up to 1–2 error-feedback retries (no DSPy). Self-study quizzes default to mixed difficulty; teachers select a difficulty profile.
 - **Teacher quiz and summary assignments (`customer-requests`):** Teachers generate quizzes and summaries from their own sources, preview the quiz before publishing (removing unwanted questions or regenerating the quiz — single-question regeneration is deferred past v1.0.0), set an optional `due_at`, and assign to their class or selected assigned students (`quiz_assignments`, `quiz_attempts`, `summary_shares`). Teachers see results only for quizzes they assigned; student self-study quizzes remain private. Assigned quiz scores stay separate from official portal grades.
 
@@ -683,13 +699,13 @@ classDiagram
 
 `read_rates` is one SQL query. It gives the success rate of each student in each topic and the average of the class. `weak_topics` applies the rules of FR-28. Below 60% comes first; otherwise 15 points under the class average, with at least 5 graded students. `hours` gives 1 to 4 hours (FR-29).
 
-The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Portal import calls `generate_plans_for_missing_students` so newly imported students receive a plan for the current week. Status: Core Built (PR #153, page in PR #156); v2 planner and teacher notes Planned (contract/schema in PR #200). Note: `design/study-planner.md`.
+The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Portal import calls `generate_plans_for_missing_students` so newly imported students receive a plan for the current week. Status: Core Built (PR #153, page in PR #156); v2 planner and teacher notes Planned. Note: `design/study-planner.md`.
 
-**Weekly hour cap, maintenance mode, adherence history and teacher notes (Planned, 20.12.2026).**
+**Weekly hour cap, maintenance mode, adherence history and teacher notes (Planned).**
 - **Weekly hour cap & deferred backlog:** Each student has a configurable weekly hour budget (default 10 hours, `PUT /me/study-preferences`). When weak topics exceed the cap, `Planner` ranks topics by severity and subject balance, places top items in the active week, and marks the rest `is_deferred = true`.
-- **Maintenance mode:** Students with no weak topics receive a light 2–3 hour reinforcement plan (`plan_mode = maintenance`) targeting their two relatively lowest topics (hard practice) and spaced repetition of their oldest assessed topic. Mock portal `contents` links are not attached to plans.
+- **Maintenance mode:** Students with no weak topics receive a light 2–3 hour reinforcement plan (`plan_mode = maintenance`) targeting their two relatively lowest topics (hard practice) and spaced repetition of their oldest assessed topic.
 - **Checklist & adherence feedback:** Students mark steps complete (`PATCH /study-plans/steps/{id}`) and view past weeks with completion percentages (`GET /study-plans`). Monday runs read previous-week adherence to prioritize unfinished weak topics and suggest smaller steps or lighter caps after consecutive low-adherence weeks.
-- **Teacher notes (`study_plan_notes`, `customer-requests`):** Teachers add guidance notes to an assigned student's weekly plan only for topics in their own subject (FR-07).
+- **Teacher notes (`study_plan_notes`):** Teachers add guidance notes to an assigned student's weekly plan only for topics in their own subject (FR-07).
 
 #### 3.1.8 CMP-08 — Dashboard Service
 
@@ -749,9 +765,9 @@ The service only reads data. Every query starts with `assigned_students_query`. 
 
 The success rate of a topic is the sum of the points divided by the sum of the maximum points, in percent (FR-27). An assessment without a grade of the student does not count. A topic without grades is not in the list. A student without grades is in the list with no topics.
 
-The token usage is the sum of the prompt and completion tokens in the period (FR-34). Both dates are included, in Turkish time. A student with no requests has 0. Status: Core Built (PR #157); trends and `UI-10` analytics Planned (contract/schema in PR #200). Note: `design/dashboard.md`.
+The token usage is the sum of the prompt and completion tokens in the period (FR-34). Both dates are included, in Turkish time. A student with no requests has 0. Status: Core Built (PR #157); trends and `UI-10` analytics Planned. Note: `design/dashboard.md`.
 
-**3-tier performance trends and course-level AI token analytics (Planned, 20.12.2026).**
+**3-tier performance trends and course-level AI token analytics (Planned).**
 - **Performance trends & assigned quizzes (`UI-08`):** Official portal success rates keep the FR-27 formula, gain a recent-assessment trend indicator (`up | down | flat`), and appear alongside a separate assigned-quiz score column (self-study quizzes remain private).
 - **Independent AI Token Analytics (`UI-10`, `GET /dashboard/token-analytics`):** `token_usage` records nullable `course_id` (`null` for `study_plan`). The analytics endpoint supports date range, class, course, student, purpose and (for administrators) role filters, returning daily time series, class averages, an anonymous school/global average only when at least 15 students have data, and CSV export. Teachers see their own subject breakdown plus each assigned student's overall monthly quota percentage without seeing other subjects' details (FR-07).
 
@@ -824,9 +840,9 @@ classDiagram
 
 `stream` answers a question in parts. `complete` gives the full text for a job. Both use the same steps: check the limits, try the models in order, record the tokens. `ModelConfig` comes from `gateway.toml`, so a change of a model needs no code change.
 
-`ProviderClient` and `UsageStore` are interfaces. `RouterClient` uses LiteLLM, and `SqlUsageStore` uses PostgreSQL. The tests give the gateway other classes, so they send no real request. Status: Core Built; `course_id`, teacher billing and timeout tuning Planned (schema in PR #200). Note: `design/gateway.md`.
+`ProviderClient` and `UsageStore` are interfaces. `RouterClient` uses LiteLLM, and `SqlUsageStore` uses PostgreSQL. The tests give the gateway other classes, so they send no real request. Status: Core Built; `course_id`, teacher billing and timeout tuning Planned. Note: `design/gateway.md`.
 
-**Gateway updates (Planned, 20.12.2026).** `UsageRecord` includes nullable `course_id` and records teacher AI generation (`teacher_quiz`, `teacher_summary`) under the teacher so teacher actions never consume student quotas. Because live Cloud Run tests on 6–11 page MEB PDFs hit the 45-second per-request timeout twice (90s → `ai_unavailable`), the EVREN spike evaluates raising `JOB_REQUEST_TIMEOUT` (to 75–85s within the 120s job limit) and tightening the passage token budget (4,000–6,000 tokens).
+**Gateway updates (Planned).** `UsageRecord` includes nullable `course_id` and records teacher AI generation (`teacher_quiz`, `teacher_summary`) under the teacher so teacher actions never consume student quotas. Live tests with 6–11 page PDFs hit the 45-second request timeout twice, so we evaluate a longer `JOB_REQUEST_TIMEOUT` (75–85s, job limit 120s) and a smaller passage budget (4,000–6,000 tokens).
 
 #### 3.1.10 CMP-10 — Job Queue and Worker
 
@@ -945,7 +961,7 @@ The [mobile client](design/mobile.md) uses protected storage backed by Keychain 
 It replaces the refresh token after rotation. Logout invalidates the session before pending requests finish.
 A late response cannot sign the user back in.
 
-**Design system and workspace updates (Planned, 20.12.2026).** All web and mobile screens will follow `docs/DESIGN.md` (warm editorial academic palette, unified bordered cards, semantic `<header>` navigation, Markdown + KaTeX math rendering). Key UI additions include the 3-pane `UI-04` Q&A workspace (conversations, teacher/student sources, inline clickable `[1]` citation drawer, monthly quota bar), `UI-05` scoped summary controls, `UI-07` interactive checklist and teacher note callout, `UI-08/09` teacher mentor and bulk activation-code modals, and the independent `UI-10` AI Token Analytics page with `Recharts` visualizations and CSV export.
+**Design system and workspace updates (Planned).** All web and mobile screens will follow `docs/design/DESIGN.md` (warm editorial academic palette, unified bordered cards, semantic `<header>` navigation, Markdown + KaTeX math rendering). Key UI additions include the 3-pane `UI-04` Q&A workspace (conversations, sources, citation drawer, quota bar), `UI-05` scoped summary controls, `UI-07` interactive checklist and teacher note callout, `UI-08/09` teacher mentor and bulk activation-code modals, and the `UI-10` AI Token Analytics page.
 
 ### 3.2 Sequence or Collaboration Diagrams
 
@@ -967,7 +983,7 @@ A late response cannot sign the user back in.
 | UC-12 | Create the weekly study plans | FR-11, FR-27 to FR-30 | CMP-03, CMP-07, CMP-09, CMP-10 | Section 3.2.13 |
 | UC-13 | Use Chiron on the phone | FR-38 to FR-41 | CMP-01, CMP-04, CMP-06, CMP-11 | Section 3.2.14 |
 
-FR-26 (flashcards) is a "Could" requirement and an optional flow of UC-07. It is not in v1.0. If the team builds it later, it belongs to CMP-06.
+FR-26 (flashcards) is a "Could" requirement and is not in v1.0.
 
 #### 3.2.2 UC-01 — Activate account and log in
 
@@ -1926,7 +1942,7 @@ flowchart LR
     AI -- "text, vectors, OCR text, token counts" --> P0
 ```
 
-**Diagram notes:** Chiron is one system boundary containing the API, worker, databases and file storage. Only anonymized prompts and texts to embed leave Chiron to EVREN (no names, portal IDs or user IDs); Chiron never writes back to the school portal.
+**Diagram notes:** Chiron is one system boundary containing the API, worker, databases and file storage. Chiron never writes to the school portal.
 
 #### 3.3.2 Level 1 — Main System Processes
 
@@ -2081,7 +2097,7 @@ flowchart TB
 | 6.7 | Show plan, checklist and history | Plans, notes, history, step checks, hour cap | Plan of the week, step checks, hour cap | UC-08 |
 | 6.8 | Add teacher note | Subject study plan notes | Notes | A teacher guides an assigned student (UC-09) |
 
-**Diagram notes:** Subprocesses 6.1–6.4 compute rates, weak topics and hours deterministically (keeping stored grades if the portal is down). Subprocess 6.6 saves default-step plans before 6.5 replaces steps via AI, guaranteeing every student has a plan within 30 minutes even if AI fails. Flows balance with Level 1 Process 6.
+**Diagram notes:** Subprocesses 6.1–6.4 do not use AI. Subprocess 6.6 saves default-step plans before 6.5 replaces steps via AI, guaranteeing every student has a plan within 30 minutes even if AI fails. Flows balance with Level 1 Process 6.
 
 #### DFD Updates from Requirements Analysis
 
