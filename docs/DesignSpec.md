@@ -1933,10 +1933,10 @@ flowchart LR
     AI[AI providers]
     Stu -- "login, activation/reset code, files, conversations, scoped requests, quiz answers, step checks, hour cap" --> P0
     P0 -- "session, courses, source status, cited answers, PDFs, quiz results, plans, history, teacher notes" --> Stu
-    Tea -- "login, code requests, shared sources, quiz/summary assignments, study plan notes, period, filters" --> P0
-    P0 -- "session, one-time codes, success rates, trends, assignment results, course token analytics, CSV" --> Tea
-    Adm -- "login, code requests, assignment changes, deletions, import request, filters" --> P0
-    P0 -- "session, one-time codes, import status, success rates, trends, course token analytics, CSV" --> Adm
+    Tea -- "login, code requests, files, shared sources, quiz/summary assignments, study plan notes, period, filters" --> P0
+    P0 -- "session, one-time codes, courses, source status, success rates, trends, assignment results, assigned-quiz scores, course token analytics, CSV" --> Tea
+    Adm -- "login, code requests, assignment changes, deletions, import request, period, filters" --> P0
+    P0 -- "session, one-time codes, import status, success rates, trends, assigned-quiz scores, course token analytics, CSV" --> Adm
     Portal -- "accounts, assignments, curriculum, grades" --> P0
     P0 -- "prompts, texts to embed, formula pages (dots-ocr)" --> AI
     AI -- "text, vectors, OCR text, token counts" --> P0
