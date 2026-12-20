@@ -56,6 +56,18 @@ $$\text{success\_rate}(s, t) = \text{round}\left(100 \times \frac{\sum_{a} \text
 - `total_tokens = SUM(prompt_tokens + completion_tokens)` and `request_count = COUNT(token_usage.id)`.
 - Every assigned student matching the optional `class_id` filter is returned even when they made zero AI requests in the period (`total_tokens: 0, request_count: 0`, `UC-10 A1`).
 
+
+### 3.1 Course-level token analytics (`UI-10`, planned, #189)
+
+The team decided on 20.12.2026 that the anonymous school average and the CSV export are necessary.
+
+- `GET /api/v1/dashboard/token-analytics` gives the usage for a period, for each course and for each day.
+- A teacher sees the breakdown for the own subject and the overall monthly quota percentage of each assigned student. The teacher does not see the details of other subjects (`FR-07`).
+- An administrator sees all courses of the assigned students.
+- The API returns the anonymous school average only when at least 15 students have data. With 14 students it returns no average.
+- The CSV export uses the same filters and access rules as the JSON report.
+- `GET /api/v1/dashboard/token-usage` stays as it is.
+
 ---
 
 ## 4. Implementation Structure and Tests

@@ -199,7 +199,7 @@ The API holds back the stream until the first valid marker or `CEVAP_YOK` arrive
 | `CEVAP_YOK` | Only `answer.done` with `has_answer: false`. The same events as "no passage fits". |
 | Text without a valid marker, to the end | Only `answer.done` with `has_answer: false`. An answer without a citation can come from outside the sources (FR-18, FR-19). |
 
-The student never sees text that the API later takes back. The hold-back time counts in the 10 seconds of NFR-09. The first marker usually comes after the first sentence. WBS-4.4 measures this.
+The student never sees text that the API later takes back. The hold-back time counts in the 20 seconds of NFR-09. The first marker usually comes after the first sentence. The team keeps this rule (#158).
 
 In all three `has_answer: false` cases, the frontend shows the message "Seçtiğin kaynaklarda bu sorunun cevabı yok." The exact text belongs to the question answering page (WBS-4.5).
 
@@ -334,7 +334,7 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 | The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. Value for now: 0.1 (`RAG_RERANK_THRESHOLD`, Metin, 18.12.2026). Measured on TDE 9 with k = 8: the best passage has a score of 0.1 or more for 19 of 20 questions, and of 0.6 or more for only 6. The highest score of the 10 off-topic questions is 0.050. Open: check the value with all files of WBS-10.2. | Berkay |
 | The 2-minute limit of `source_processing` (contract `JobStatus`) | **Closed, 14.12.2026.** The slowest file under 32 MB took 24.4 s with the embeddings ([sources design](sources.md), section 9). The limit stays. | Metin |
 | `failure_code` values for a broken and an encrypted file | **Closed, 14.12.2026.** `unreadable_file`, `encrypted_file`, `no_readable_text`, `ai_unavailable`, `storage_unavailable` ([sources design](sources.md), section 3). | Metin |
-| The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
+| The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | **Closed, 20.12.2026.** Measured on TDE 9 (18.12.2026): 18 of 19 answers started within 20 seconds. The hold-back rule stays, and NFR-09 is now 20 seconds for at least 90% of the cited answers (#158). | Team |
 | Maximum and minimum passage size | **Closed, 14.12.2026.** 512 tokens at most, `is_short` under 20 tokens ([sources design](sources.md), section 3). | Metin |
 | Paragraph rule for pypdf lines | **Closed, 14.12.2026.** An empty line, or a line that ends a sentence and is shorter than 0.8 × the median line of the page ([sources design](sources.md), section 3). | Metin |
 | k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). Value for now: 8 (`RAG_TOP_K`, Metin, 18.12.2026). The passages have at most 8 × 512 = 4,096 tokens. The question and the instructions come on top. | Berkay, Metin |
