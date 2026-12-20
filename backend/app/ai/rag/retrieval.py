@@ -27,8 +27,8 @@ from app.ai.rag.answer import RetrievedPassage
 from app.db.models import Passage, Source
 from app.db.session import session_factory
 
-# NFR-09: the answer starts in 10 seconds. The embedding and the reranker share this time.
-QUESTION_SECONDS = 10.0
+# NFR-09: the answer starts in 20 seconds (#158). The embedding and the reranker share this time.
+QUESTION_SECONDS = 20.0
 
 # The format that the Qwen3 embedding models expect for a question. The passages have no
 # instruction. On a real book, the search found the right page in the top 8 for 20 of 20

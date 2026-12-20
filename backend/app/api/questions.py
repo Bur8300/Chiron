@@ -32,8 +32,8 @@ from app.db.session import session_factory
 
 router = APIRouter(prefix="/api/v1/courses/{course_id}/questions", tags=["questions"])
 
-# NFR-09: the answer starts in 10 seconds after the question is sent (gateway design 4.2).
-ANSWER_START_SECONDS = 10.0
+# NFR-09: the answer starts in 20 seconds after the question is sent (gateway design 4.2, #158).
+ANSWER_START_SECONDS = 20.0
 
 AI_UNAVAILABLE_DETAIL = "Yapay zekâ şu anda cevap veremiyor. Lütfen tekrar dene."
 TOKEN_LIMIT_DETAIL = "Yapay zekâ kullanım sınırına ulaştın."
