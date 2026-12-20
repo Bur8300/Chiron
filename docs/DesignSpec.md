@@ -20,12 +20,13 @@
 | Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
 |---|---|---|---|---|---|
 | 1.0 | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | Whole document | Added | First version. |
+| 1.1 | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | 1, 2.1, 2.2, 3.1, 3.3 | Updated | Added one-time activation and password-reset codes (CMP-01), selective `dots-ocr` and teacher source sharing (CMP-04), multi-turn conversations (CMP-05), scoped summaries and Bloom-rubric teacher quiz assignments (CMP-06), weekly hour cap, maintenance mode, adherence history and teacher notes (CMP-07), course-level token analytics (`UI-10`) and trend metrics (CMP-08), teacher gateway billing and `course_id` records (CMP-09), and `DESIGN.md` client workspace updates (CMP-11). |
 
 ---
 
 ## 1. Introduction
 
-Chiron is an AI study assistant for EBA-like Turkish school portals. Students get cited answers, summary PDFs, quizzes and weekly study plans from their own sources. Teachers and administrators follow the results and the AI usage of their students.
+Chiron is an AI study assistant for EBA-like Turkish school portals. Students get cited answers, summary PDFs, quizzes and weekly study plans from their sources. Teachers share sources, assign quizzes and summaries, add notes to weekly plans, and follow student results and AI usage. Administrators manage accounts, assignments, performance and course-level AI token analytics.
 
 This document tells how we build the requirements of the Requirements Analysis. Section 2 gives the architecture and the components. Section 3 gives the classes, the sequence of each use case and the data flows. All requirement, use case, task and deliverable IDs stay the same. The component IDs (`CMP-##`) are new.
 
@@ -90,28 +91,16 @@ flowchart TB
 
 **System architecture notes:**
 
-The client talks only to the API. It uses REST with JSON, and a server-sent event stream for answers. The API writes each long task to PostgreSQL as a job and puts the job ID in Redis. The worker takes the ID, reads the job from PostgreSQL and saves the result there. The client asks the API for the job status. So a slow AI request does not block the API (FR-01).
+The client communicates only with the API via REST/JSON and SSE streaming for answers. Long tasks are stored as PostgreSQL jobs with job IDs queued in Redis; the worker runs jobs asynchronously so AI work never blocks the API (FR-01). Both processes access PostgreSQL, Cloud Storage and EVREN directly (API handles questions and login grade reads; worker handles uploads, summaries, quizzes, imports and weekly plans).
 
-Both processes read and write PostgreSQL and Cloud Storage directly. The API reads the grades of a student at login. The worker reads the portal for imports and weekly plans. Both send requests to EVREN: the API for questions, the worker for all other tasks.
+All components run on Google Cloud in `europe-west1` (Belgium; see `design/deployment.md`):
+- **Client:** Served by the API service (same origin for refresh cookies); mobile apps wrap the same pages in Capacitor.
+- **API:** Cloud Run (1 vCPU, 1 GiB, max 20 concurrent requests, 0–2 instances, max 6 DB connections).
+- **Worker:** Cloud Run worker pool (1 instance, 2 GiB, 5 concurrent jobs, max 6 DB connections).
+- **Data:** Cloud SQL PostgreSQL 17 (`db-g1-small`, pgvector 0.8.5), private Memorystore for Valkey (Redis 8), private Cloud Storage bucket.
+- **Deploy:** Single Docker image; GitHub Actions runs migrations then deploys API and worker after checks pass (NFR-25). Real student data requires a KVKK review for Belgium storage.
 
-All parts run on Google Cloud in the region `europe-west1` (Belgium). `design/deployment.md` gives the details and the cost.
-
-| Part | Where it runs |
-|---|---|
-| Client application | The browser loads it from the API service. So the web application and the API have one address, and the refresh cookie works. The mobile applications have the same pages inside Capacitor. |
-| API process | Cloud Run service: 1 vCPU, 1 GiB, at most 20 requests at the same time, 0 to 2 instances |
-| Worker process | Cloud Run worker pool: 1 instance, 2 GiB, 5 jobs at the same time |
-| PostgreSQL | Cloud SQL for PostgreSQL 17 (`db-g1-small`, 50 connections), pgvector 0.8.5 |
-| Redis | Memorystore for Valkey, with a private address only |
-| Cloud Storage | One private bucket |
-
-The API and the worker use one Docker image. GitHub Actions deploys `main` after all checks pass (NFR-25): first the migrations, then the API and the worker. Each process opens at most 6 database connections.
-
-The database and the files are in Belgium, and EVREN is in Turkey. Before real student data, the team needs a KVKK decision for the data in Belgium.
-
-**Architectural decisions and constraints:**
-
-The architecture is client-server with layers. The client has the pages. The API layer (`app/api`) has the endpoints. The service layer (`app/services`, `app/ai`) has the rules. The data layer (`app/db`) has the tables. A layer uses only the layers below it.
+**Architectural decisions:** Layered client-server (`app/api` → `app/services`, `app/ai` → `app/db`).
 
 | Decision | Alternative | Reason | Requirements |
 |---|---|---|---|
@@ -119,18 +108,13 @@ The architecture is client-server with layers. The client has the pages. The API
 | REST API with a written contract first (OpenAPI) | Endpoints first, contract later | The web and the mobile application use one contract. Tests compare the code with it. | NFR-26 |
 | PostgreSQL with pgvector | A separate vector database | One transaction deletes a source and its vectors. There is one system less to run. | FR-17, NFR-06 |
 | Redis has only job IDs, PostgreSQL has the jobs | Jobs only in Redis | A Redis failure does not lose a job. The worker finds waiting jobs again. | FR-01, NFR-18 |
-| Own sessions: JWT for 15 minutes and a rotated refresh token | External identity service | Users activate an account with a portal ID, not with an e-mail. User data stays in Chiron. | FR-02 to FR-04, NFR-01 |
+| Own sessions: JWT for 15 minutes, rotated refresh token, and one-time activation/reset codes | External identity service | Users activate an account or reset a password with a portal ID and a 14-day one-time code issued by a teacher or administrator (or setup import for initial administrators). No e-mail or phone number is stored (NFR-04). | FR-02 to FR-04, NFR-01 |
 | All prompts go through one gateway | Each service calls the provider | Fallback, token records and limits are in one place. | FR-35 to FR-37, NFR-17 |
 | Capacitor for the mobile applications | Native applications | The mobile applications use the pages of the web application. | FR-38, NFR-16 |
 
-**Token limits** (team decision, 19.12.2026). Each student can use 5,000,000 tokens in a calendar month and 700,000 tokens in a day. The day of a student starts at 03:00 Turkish time, when the EVREN quota resets. With 30 students, the daily limit gives at most 21 million tokens. This is 84% of the daily quota of EVREN (25 million tokens). The rest is for embeddings, development and the weekly plans. If the day of a student started at 00:00, one EVREN day could get the tokens of two student days (42 million). Note: `design/gateway.md` section 5.3.
+**Token limits (19.12.2026):** 5,000,000 tokens/month and 700,000 tokens/day per student, resetting at 03:00 TR time (EVREN quota reset). Thirty students use at most 21M/day (84% of EVREN's 25M daily quota), leaving margin for embeddings, development and weekly plans (`design/gateway.md` §5.3).
 
-**Known limits:**
-
-- A person who knows a portal ID can activate that account first (FR-02). This is acceptable with mock data. A one-time code is necessary before real use.
-- An access token works until it expires, also after a logout. This is at most 15 minutes.
-- Both models run on EVREN. If EVREN stops, no AI function works, but the rest of Chiron works.
-- The second model is slow. A question that uses it can start after the 20 seconds of NFR-09.
+**Known limits:** Access tokens stay valid up to 15 minutes after logout. Both LLM models run on EVREN (an EVREN outage pauses AI features only). The secondary model can exceed NFR-09's 20-second start target; large multi-page PDF jobs require tuning `JOB_REQUEST_TIMEOUT` (75–85s inside the 120s limit) and passage budgets.
 
 ### 2.2 Component (Package) Diagram
 
@@ -167,29 +151,23 @@ flowchart TB
     POR --> EBA
 ```
 
-**Component diagram notes:**
-
-The API entry point checks each request and calls one service. CMP-01 gives the user, the role check and the course check to all endpoints. The worker (CMP-10) runs the same services as the API, without the API layer. Services that need a long task add a job with the queue of CMP-10.
-
-The coupling is low for three reasons. No service calls the API layer. Only the gateway (CMP-09) sends prompts to a language model. Only the Portal Service (CMP-03) knows the portal, so a change to a real portal changes one component.
-
-The diagram does not show the data stores. All backend components use PostgreSQL. CMP-01 and CMP-10 use Redis. CMP-04 and CMP-06 use Cloud Storage.
+**Component notes:** `app/api` validates requests via CMP-01 and calls one service. CMP-10 runs the same services in the worker. Coupling stays low: services never call `app/api`, only CMP-09 calls the LLM, and only CMP-03 knows the portal. All backend components use PostgreSQL; CMP-01 and CMP-10 use Redis; CMP-04 and CMP-06 use Cloud Storage.
 
 #### Component and Service Responsibilities
 
 | Component ID | Component | Responsibility | Input | Output | Requirements | Status | Source |
 |---|---|---|---|---|---|---|---|
-| CMP-01 | Auth and Access Service | Activation, login, sessions, rate limits, role and data checks | Portal ID, password, tokens | Token pair, user, `401` or `403` | FR-02 to FR-07 | Built | `design/sessions.md` |
+| CMP-01 | Auth and Access Service | Activation and password reset with 14-day one-time codes (single/bulk), login, sessions, rate limits, role and data checks | Portal ID, one-time code, password, tokens | Token pair, one-time code(s), user, `401` or `403` | FR-02 to FR-07 | Core Built; one-time codes Designed | `design/sessions.md` |
 | CMP-02 | Assignment and Account Service | Assignments of a group, account deletion | Changes of an administrator | Assignment tree, files to delete | FR-08, FR-09 | Built | `design/assignments.md` |
 | CMP-03 | Portal Service | Reads the portal through an adapter, imports accounts and grades | Portal records | Accounts, curriculum, grades | FR-10 to FR-12 | Designed | `design/portal-data.md`; the adapter and the setup import are built, the import job and the grade read are in PR #144 |
-| CMP-04 | Source Service | Upload, parsing, passages, embedding, deletion of a source | PDF, DOCX or PPTX file | Passages, source status | FR-13 to FR-17 | Built for PDF; FR-14 is Designed (issue #168) | `design/rag.md`, `design/sources.md` |
-| CMP-05 | Question Service | Search, citations, "no answer", history | Question, selected sources | Cited answer stream | FR-18 to FR-20 | Designed | `design/rag.md`, code in PR #126 |
-| CMP-06 | Summary and Quiz Service | Summary PDF, quiz, score | Selected sources, quiz answers | PDF, quiz, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
-| CMP-07 | Study Planner Service | Success rates, weak topics, hours, steps | Grades | Weekly plan | FR-27 to FR-31 | Built | `design/study-planner.md` |
-| CMP-08 | Dashboard Service | Success rates and token usage of assigned students | Filters, period | Tables for teachers and administrators | FR-32 to FR-34 | Built | `design/dashboard.md` |
-| CMP-09 | LLM Gateway | Model fallback, token records, limits | Prompt, student, purpose | Answer, token record | FR-35 to FR-37 | Built | `design/gateway.md` |
+| CMP-04 | Source Service | Upload, parsing (with selective EVREN `dots-ocr` and `pypdf` fallback), passages, embedding, teacher source sharing, deletion | PDF, DOCX or PPTX file | Passages, shared sources, source status | FR-13 to FR-17 | Built for PDF; FR-14, `dots-ocr` and `source_shares` Designed | `design/rag.md`, `design/sources.md` |
+| CMP-05 | Question Service | Multi-turn conversations, search (`prev + current` query), citations, "no answer", history | Question, conversation ID, selected sources | Cited answer stream, conversation list | FR-18 to FR-20 | Core Designed (PR #126); conversations Designed | `design/rag.md` |
+| CMP-06 | Summary and Quiz Service | Scoped summary PDFs (`topic_ids`, 3 styles, 800-char custom prompt, JSON→LaTeX), Bloom-rubric quizzes with Pydantic retry, teacher quiz/summary assignments | Selected sources, scope, prompt, quiz answers | PDF, quiz, assignment results, score | FR-21 to FR-25; FR-26 is not in v1.0 | Designed | `design/summary-quiz.md` |
+| CMP-07 | Study Planner Service | Success rates, weak topics, weekly hour cap (default 10h) and deferred backlog, maintenance mode, step completion, past-week adherence feedback, teacher notes | Grades, past adherence, weekly cap, teacher notes | Weekly plan, history, adherence rate | FR-27 to FR-31 | Core Built; v2 planner and teacher notes Designed | `design/study-planner.md` |
+| CMP-08 | Dashboard Service | 3-tier performance (official portal rates with `↑/↓/→` trends, separate assigned-quiz scores) and course-level AI token analytics (`UI-10`, global ≥15 avg, CSV) | Filters, period, role | Performance tables, analytics series, CSV | FR-32 to FR-34 | Core Built; trends and `UI-10` analytics Designed | `design/dashboard.md` |
+| CMP-09 | LLM Gateway | Model fallback, per-course token records (`course_id`), student limits and separate teacher AI billing | Prompt, actor, course, purpose | Answer, token record | FR-35 to FR-37 | Core Built; `course_id`, teacher billing and timeout tuning Designed | `design/gateway.md` |
 | CMP-10 | Job Queue and Worker | Runs and watches background jobs | Job ID | Job status | FR-01, FR-25 | Built | Code in `app/worker`; `design/deployment.md` section 5 |
-| CMP-11 | Client Application | Turkish interface for the three roles on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Web pages are Built, mobile applications are Designed | `design/frontend-foundation.md`, `design/mobile.md` |
+| CMP-11 | Client Application | Turkish interface (`DESIGN.md` warm editorial workspace, KaTeX, 3-pane `UI-04`, `UI-10` analytics, teacher mentor flows) on web, Android and iOS | User actions | Pages, API requests | FR-06, FR-38 to FR-41 | Base web Built; `DESIGN.md` refresh and mobile Designed | `DESIGN.md`, `design/frontend-foundation.md`, `design/mobile.md` |
 
 ---
 
@@ -261,9 +239,9 @@ classDiagram
     User "1" --> "0..*" RefreshToken
 ```
 
-`AuthApi` has the four public endpoints. `Passwords` makes Argon2id hashes and refuses common passwords. `RateLimit` counts attempts in Redis and raises `TooManyAttempts`. `Sessions` signs the access token and keeps only the SHA-256 hash of a refresh token. All tokens of one login have the same `family_id`, so a logout ends one device.
+`AuthApi` exposes public auth endpoints; `Passwords` uses Argon2id and blocks common passwords; `RateLimit` tracks attempts in Redis; `Sessions` signs 15-min JWTs and stores SHA-256 refresh hashes grouped by `family_id`. `Deps` verifies role from PostgreSQL on every request (NFR-03). Status: Core Built (`design/sessions.md`).
 
-`Deps` is the access check of all other endpoints. It reads the role from the database on every call, not from the token (NFR-03). Status: Built. Note: `design/sessions.md`.
+**One-time activation/reset codes (Designed, 20.12.2026):** `ActivationCodes` issues single-use 8-char codes (`XXXX-XXXX`, 14-day TTL, hashed as `activation_codes.code_hash`, `purpose: activation | password_reset`) via single/bulk teacher or admin endpoints (initial admin codes printed by `setup import`). New codes invalidate prior unused codes; `POST /auth/activate` and `POST /auth/reset-password` return generic errors (FR-05).
 
 #### 3.1.2 CMP-02 — Assignment and Account Service
 
@@ -324,9 +302,7 @@ classDiagram
     User "1" --> "0..1" TeacherAdministrator : teacher
 ```
 
-The three assignment tables are independent. So a teacher can move to another administrator, and the students stay (UC-02 A3). `has_student` and `has_teacher` check the group and lock the row until the end of the change.
-
-`Deletion` deletes a user in one transaction. The database deletes all rows of the user. The keys of the files go to `StorageDeletion`, because the database cannot delete files in Cloud Storage. A job of CMP-04 deletes them later. Status: Built. Note: `design/assignments.md`.
+The three assignment tables are independent, so moving a teacher keeps students in place (UC-02 A3). `Deletion` deletes a user atomically and queues Cloud Storage keys in `StorageDeletion` for CMP-04 cleanup. Status: Built (`design/assignments.md`).
 
 #### 3.1.3 CMP-03 — Portal Service
 
@@ -397,13 +373,7 @@ classDiagram
     AssessmentTopic "1" *-- "0..*" Grade
 ```
 
-`PortalAdapter` is the only connection to the school portal. The other components do not know which portal is behind it. `MockPortal` reads JSON files with mock data (NFR-05). A real adapter can replace it. Each operation raises `PortalUnavailableError` when the portal is not reachable.
-
-`import_portal` reads all portal data first. Then it writes the data in one transaction, so a failed import changes nothing. A second import adds only what is new: accounts with their assignments and grades, classes, courses, units, topics and assessments. It does not change the assignments of existing users, because administrators change them in Chiron (FR-08). `run_import_job` runs the import in the worker (CMP-10).
-
-`read_student_grades` runs at activation and at login (FR-11). It replaces the stored grades of the student and saves the time of the read. If the portal is not reachable, the student keeps the last grades, and the login continues (UC-01 E3). The weekly run of CMP-07 reads the grades of each class.
-
-Status: The adapter and the setup import are built (PR #143). The import job and the grade read are in review (PR #144). Note: `design/portal-data.md`.
+`PortalAdapter` isolates Chiron from the school portal (`MockPortal` reads mock JSON, NFR-05). `import_portal` writes accounts, assignments and curriculum in one transaction; later imports add only new records without overwriting admin assignment edits (FR-08). `read_student_grades` refreshes grades at login/activation (keeping stored grades if unreachable, UC-01 E3). Status: Adapter and setup import Built (PR #143); import job and grade read in review (PR #144, `design/portal-data.md`).
 
 #### 3.1.4 CMP-04 — Source Service
 
@@ -509,28 +479,9 @@ classDiagram
     Source "1" *-- "0..*" SourceTocEntry
 ```
 
-`SourcesApi` checks and stores a file. `SourceJob` runs in the worker. It calls the parser of the file format, the splitter, the table of contents finder (only for a PDF) and the embedder, and saves their results in one transaction. So a source is `ready` with all its passages, or it has none.
+`SourcesApi` validates and stores files (`GcsStorage` in prod, `LocalStorage` in tests); `SourceJob` parses (PDF via `pypdf`, DOCX via `python-docx`, PPTX via `python-pptx`; FR-14 in issue #168, validating both extension and archive structure and rejecting encrypted or mismatched files with `415`), splits into ≤512-token passages with page/heading/slide location, extracts PDF ToC (>50 pages), embeds via EVREN directly, and saves atomically. `Cleanup` deletes `StorageDeletion` entries older than 45 minutes every 5 minutes. Status: Built for PDF (PR #138), Designed for DOCX/PPTX (`design/sources.md`, `design/rag.md`).
 
-A passage is a paragraph of at most 512 tokens with its location. The location is the page of a PDF, the slide of a PPTX or the nearest heading of a DOCX (FR-18). A passage never crosses a page, a slide or a heading. `TocFinder` reads the table of contents of a PDF with more than 50 pages. `Embedder` sends the texts to EVREN directly, not through the gateway (CMP-09), because it is not a language model request. CMP-05 uses the same embedder for questions.
-
-`Storage` is an interface. `GcsStorage` uses Cloud Storage. `LocalStorage` uses a folder for development and tests. `Cleanup` is a loop in the worker. Every 5 minutes it deletes the files in `StorageDeletion` that are older than 45 minutes. Status: Built for PDF (PR #138), Designed for DOCX and PPTX. Notes: `design/sources.md`, `design/rag.md`.
-
-**DOCX and PPTX (FR-14, "Should").** On 14.12.2026 we decided to accept only PDF. On 19.12.2026 we changed this decision: Chiron also accepts DOCX and PPTX, with the same limits as PDF. The code is not written yet (issue #168).
-
-Chiron accepts only files with the extension `.pdf`, `.docx` or `.pptx`. It does not accept `.zip` files. The API checks the extension and the content, and both must match. So a `.zip` file with a new name is also refused.
-
-| Extension | Content check at the upload | Library | Location of a passage |
-|---|---|---|---|
-| `.pdf` | The file starts with `%PDF-` | pypdf | Page |
-| `.docx` | The file has the Word document part `word/document.xml` | python-docx | Nearest heading above the passage. Text before the first heading gets the document title, or the file name if there is no title. |
-| `.pptx` | The file has the PowerPoint part `ppt/presentation.xml` | python-pptx | Slide number, from 1 |
-
-- `DocxParser` reads the paragraphs and the tables in their order. It finds a heading by its Word heading style or its outline level.
-- `PptxParser` reads the title of each slide first, then the other texts, tables and groups. It does not read the speaker notes.
-- The API refuses all other files with `415 unsupported_format`. Examples are `.zip`, old `.doc` and `.ppt` files, and encrypted DOCX and PPTX files.
-- The database and the API contract already have the two formats and the fields `slide` and `heading`. So this change needs no migration and no new endpoint.
-
-In the class diagram, a `TextPart` is the text of one page, one slide or one heading. The built code has only pages. The names `DocxParser`, `PptxParser` and `TextPart` are a proposal for issue #168. `design/rag.md` section 12 has the open points.
+**Selective `dots-ocr` & teacher sharing (Designed, 20.12.2026):** On formula-heavy PDF pages (~20%), `PdfParser` selectively calls EVREN's free `dots-ocr` with a short per-page timeout and `pypdf` fallback, avoiding local OCR RAM overhead. Teachers share course sources via `source_shares` (embedded once, read-only selectable by assigned students; student sources stay private).
 
 #### 3.1.5 CMP-05 — Question Service
 
@@ -608,13 +559,9 @@ classDiagram
     Question "1" *-- "0..*" QuestionCitation
 ```
 
-`Retriever` finds the passages for a question. It puts the instruction of the embedding model before the question, because the Qwen3 models expect it. Then it embeds this text with the embedder of CMP-04 and reads the nearest `top_k` passages with pgvector. The vector index collects 100 candidates for each search. With the default of 40, it lost passages in our tests. The query uses only the selected `ready` sources of the student. `Reranker` then gives each passage a score. Only passages at or above `rerank_threshold` fit the question. The tests replace the embedder and the reranker.
+`Retriever` embeds the query (Qwen3 instruction prefix), fetches nearest `top_k = 8` passages (100 HNSW candidates) from selected ready sources, and filters via `Reranker` (`rerank_threshold = 0.1`). `build_messages` escapes passages (NFR-07); `MarkerFilter` withholds text until the first valid `[n]` citation (FR-19). LLM calls use CMP-09; embeddings/reranking call EVREN directly. Status: Core Designed (PR #126; `design/rag.md` §7–9).
 
-`build_messages` writes the prompt with numbered passages and escapes their text (NFR-07). `MarkerFilter` checks the citations during the stream. It holds back the text until the first valid marker and removes unknown markers. So the student never sees an answer without a citation (FR-19).
-
-The LLM request goes through the gateway (CMP-09). The embedder and the reranker call EVREN directly. They do not count for the token limit of the student. Status: Designed, the code is in review (PR #126). Note: `design/rag.md` sections 7 to 9.
-
-`top_k` is 8 and `rerank_threshold` is 0.1.
+**Multi-turn conversations (Designed, 20.12.2026):** `conversations` (`ON DELETE CASCADE`) groups per-course chat threads with list/rename/delete endpoints and optional `conversation_id` on `POST /courses/{id}/questions`. `build_messages` includes the last 3–5 turns and `Retriever` combines `previous + current` question for follow-up search without an extra LLM call.
 
 #### 3.1.6 CMP-06 — Summary and Quiz Service
 
@@ -682,6 +629,11 @@ Both jobs run in the worker (CMP-10) and have 2 minutes. They read at most 12,00
 
 The model returns JSON, never LaTeX. `SummaryJob` escapes each text and fills a fixed template. Tectonic compiles it without network and without shell commands. So a text in a source cannot run a command (NFR-07). `QuizJob` keeps a question only if its topic and its passage exist. It needs 5 to 10 questions, each with 4 options and 1 correct option. Status: Designed. Note: `design/summary-quiz.md`. The names of the functions are a proposal for WBS-5.3 and WBS-5.4.
 
+**Scoped summaries, Bloom-rubric quizzes and teacher assignments (Designed, 20.12.2026).**
+- **Summaries (`POST /courses/{id}/summaries`):** Accepts optional `topic_ids` (narrowing retrieval to selected curriculum topics), `style` (`quick_review`, `detailed`, `exam_prep`) and `custom_prompt` (up to 800 characters, treated as untrusted user guidance under NFR-07; no `page_range`). Curated Turkish few-shot examples in `backend/app/ai/prompts/` guide JSON output (LaTeX template and few-shot prompt require Product Owner approval before merge).
+- **Quizzes & Bloom difficulty:** Quiz prompts define observable Bloom's Taxonomy levels (`easy`, `medium`, `hard`) with compact few-shot JSON examples, LiteLLM `response_format` and Pydantic v2 validation with up to 1–2 error-feedback retries (no DSPy). Self-study quizzes default to mixed difficulty; teachers select a difficulty profile.
+- **Teacher quiz and summary assignments (`customer-requests`):** Teachers generate quizzes and summaries from their own sources, preview the quiz before publishing (removing unwanted questions or regenerating the quiz — single-question regeneration is deferred past v1.0.0), set an optional `due_at`, and assign to their class or selected assigned students (`quiz_assignments`, `quiz_attempts`, `summary_shares`). Teachers see results only for quizzes they assigned; student self-study quizzes remain private. Assigned quiz scores stay separate from official portal grades.
+
 #### 3.1.7 CMP-07 — Study Planner Service
 
 ```mermaid
@@ -731,7 +683,13 @@ classDiagram
 
 `read_rates` is one SQL query. It gives the success rate of each student in each topic and the average of the class. `weak_topics` applies the rules of FR-28. Below 60% comes first; otherwise 15 points under the class average, with at least 5 graded students. `hours` gives 1 to 4 hours (FR-29).
 
-The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Status: Built (PR #153, page in PR #156). The import does not call `plan_new_students` yet. Note: `design/study-planner.md`.
+The run has two phases. Phase 1 saves a plan with default steps for every student. Phase 2 asks the gateway for the steps of 5 students at the same time and replaces the default steps. So all students have a plan, also when the AI fails (UC-12 E1). The plan keeps the date of its grades (`grades_read_at`). Status: Core Built (PR #153, page in PR #156); v2 planner and teacher notes Designed. The import does not call `plan_new_students` yet. Note: `design/study-planner.md`.
+
+**Weekly hour cap, maintenance mode, adherence history and teacher notes (Designed, 20.12.2026).**
+- **Weekly hour cap & deferred backlog:** Each student has a configurable weekly hour budget (default 10 hours, `PUT /me/study-preferences`). When weak topics exceed the cap, `Planner` ranks topics by severity and subject balance, places top items in the active week, and marks the rest `is_deferred = true`.
+- **Maintenance mode:** Students with no weak topics receive a light 2–3 hour reinforcement plan (`plan_mode = maintenance`) targeting their two relatively lowest topics (hard practice) and spaced repetition of their oldest assessed topic. Mock portal `contents` links are not attached to plans.
+- **Checklist & adherence feedback:** Students mark steps complete (`PATCH /study-plans/steps/{id}`) and view past weeks with completion percentages (`GET /study-plans`). Monday runs read previous-week adherence to prioritize unfinished weak topics and suggest smaller steps or lighter caps after consecutive low-adherence weeks.
+- **Teacher notes (`study_plan_notes`, `customer-requests`):** Teachers add guidance notes to an assigned student's weekly plan only for topics in their own subject (FR-07).
 
 #### 3.1.8 CMP-08 — Dashboard Service
 
@@ -791,7 +749,11 @@ The service only reads data. Every query starts with `assigned_students_query`. 
 
 The success rate of a topic is the sum of the points divided by the sum of the maximum points, in percent (FR-27). An assessment without a grade of the student does not count. A topic without grades is not in the list. A student without grades is in the list with no topics.
 
-The token usage is the sum of the prompt and completion tokens in the period (FR-34). Both dates are included, in Turkish time. The usage is for the whole student, not for one subject. A student with no requests has 0. Status: Built. Note: `design/dashboard.md`.
+The token usage is the sum of the prompt and completion tokens in the period (FR-34). Both dates are included, in Turkish time. A student with no requests has 0. Status: Core Built; trends and `UI-10` analytics Designed. Note: `design/dashboard.md`.
+
+**3-tier performance trends and course-level AI token analytics (Designed, 20.12.2026).**
+- **Performance trends & assigned quizzes (`UI-08`):** Official portal success rates keep the FR-27 formula, gain a recent-assessment trend indicator (`up | down | flat`), and appear alongside a separate assigned-quiz score column (self-study quizzes remain private).
+- **Independent AI Token Analytics (`UI-10`, `GET /dashboard/token-analytics`):** `token_usage` records nullable `course_id` (`null` for `study_plan`). The analytics endpoint supports date range, class, course, student, purpose and (for administrators) role filters, returning daily time series, class averages, an anonymous school/global average only when at least 15 students have data, and CSV export. Teachers see their own subject breakdown plus each assigned student's overall monthly quota percentage without seeing other subjects' details (FR-07).
 
 #### 3.1.9 CMP-09 — LLM Gateway
 
@@ -862,7 +824,9 @@ classDiagram
 
 `stream` answers a question in parts. `complete` gives the full text for a job. Both use the same steps: check the limits, try the models in order, record the tokens. `ModelConfig` comes from `gateway.toml`, so a change of a model needs no code change.
 
-`ProviderClient` and `UsageStore` are interfaces. `RouterClient` uses LiteLLM, and `SqlUsageStore` uses PostgreSQL. The tests give the gateway other classes, so they send no real request. Status: Built. Note: `design/gateway.md`.
+`ProviderClient` and `UsageStore` are interfaces. `RouterClient` uses LiteLLM, and `SqlUsageStore` uses PostgreSQL. The tests give the gateway other classes, so they send no real request. Status: Core Built; `course_id`, teacher billing and timeout tuning Designed. Note: `design/gateway.md`.
+
+**Gateway updates (Designed, 20.12.2026).** `UsageRecord` includes nullable `course_id` and records teacher AI generation (`teacher_quiz`, `teacher_summary`) under the teacher so teacher actions never consume student quotas. Because live Cloud Run tests on 6–11 page MEB PDFs hit the 45-second per-request timeout twice (90s → `ai_unavailable`), the EVREN spike evaluates raising `JOB_REQUEST_TIMEOUT` (to 75–85s within the 120s job limit) and tightening the passage token budget (4,000–6,000 tokens).
 
 #### 3.1.10 CMP-10 — Job Queue and Worker
 
@@ -916,13 +880,7 @@ classDiagram
     Runner ..> JobError
 ```
 
-A service saves a `Job` in PostgreSQL and then calls `enqueue`. Redis has only the ID of the job. If Redis does not answer, the job is still saved. `Runner` is the worker process. It runs 5 jobs at the same time.
-
-`claim` changes a job from `waiting` to `running` in one statement. So two workers never run the same job. Then `run_job` calls the `Handler` of the job type. Each component registers its handler in `HANDLERS`, for example `process_source` (CMP-04). A handler raises `JobError` for a known failure. `finish` saves `done` or `failed`, but only if this attempt still owns the job.
-
-Source processing, summary and quiz jobs have 2 minutes (NFR-18). After that, the job fails with `timeout`. Every 30 seconds, `sweep` does two things. It fails the `running` jobs of a stopped worker. It also adds each job that waits for more than 1 minute to the queue again.
-
-`JobsApi` shows a job only to its owner. `retry_job` accepts only failed summary and quiz jobs (FR-25). Status: Built. Note: `design/deployment.md` section 5.
+A service saves a `Job` in PostgreSQL and enqueues only its ID in Redis. `Runner` claims jobs atomically (5 concurrent jobs), dispatches to registered `Handler`s, enforces the 2-minute limit (NFR-18), and runs `sweep` every 30s to fail crashed jobs and re-queue stale `waiting` jobs (>1 min). `JobsApi` restricts visibility to owners and allows retry on failed summary/quiz jobs (FR-25). Status: Built (`design/deployment.md` §5).
 
 #### 3.1.11 CMP-11 — Client Application
 
@@ -987,6 +945,8 @@ The [mobile client](design/mobile.md) uses protected storage backed by Keychain 
 It replaces the refresh token after rotation. Logout invalidates the session before pending requests finish.
 A late response cannot sign the user back in.
 
+**Design system and workspace updates (Designed, 20.12.2026).** All web and mobile screens follow `DESIGN.md` (warm editorial academic palette, unified bordered cards, semantic `<header>` navigation, Markdown + KaTeX math rendering). Key UI additions include the 3-pane `UI-04` Q&A workspace (conversations, teacher/student sources, inline clickable `[1]` citation drawer, monthly quota bar), `UI-05` scoped summary controls, `UI-07` interactive checklist and teacher note callout, `UI-08/09` teacher mentor and bulk activation-code modals, and the independent `UI-10` AI Token Analytics page with `Recharts` visualizations and CSV export.
+
 ### 3.2 Sequence or Collaboration Diagrams
 
 > **Rule for all diagrams:** use the component names of section 2.2 and the operations of section 3.1. Show the error branches with `alt`. Each use case needs about 120 words for the two flow texts.
@@ -1013,16 +973,8 @@ FR-26 (flashcards) is a "Could" requirement and an optional flow of UC-07. It is
 
 #### 3.2.2 UC-01 — Activate account and log in
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-01 |
-| **Use case name** | Activate account and log in |
-| **Related Project Plan task(s)** | T-02, T-03 |
-| **Related functional requirement(s)** | FR-02 to FR-06, FR-11 |
-| **Actor(s)** | UT-01, UT-02, UT-03; UT-04 (secondary) |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-03 — Portal Service, CMP-11 — Client Application |
-| **Pre-condition(s)** | The account was imported (FR-12). |
-| **Post-condition(s)** | Only the role's pages are available. |
+**Tasks:** T-02, T-03 · **FRs:** FR-02 to FR-06, FR-11 · **Actors:** UT-01–03; UT-04 · **Components:** CMP-01, CMP-03, CMP-11  
+**Pre:** Account imported (FR-12). **Post:** Only the role's pages are available.
 
 **Sequence diagram:**
 
@@ -1098,37 +1050,14 @@ sequenceDiagram
     A-->>C: 204
 ```
 
-**Main success flow:**
+**Main flow:** Client sends portal ID, password (and 14-day one-time code for activation/reset). `RateLimit` counts the attempt. Activation verifies the code hash and sets the Argon2id password; login checks the hash. `Sessions` starts a token family (`HttpOnly` cookie on web, body on mobile). Client calls `/me`, CMP-03 reads student grades (designed), and the role's start page opens.
 
-1. The client sends the portal ID and the password. A new user uses the activation page, and a returning user uses the login page.
-2. `RateLimit` counts the attempt before the password check.
-3. For an activation, one SQL statement sets the password only if the account has none. For a login, `Passwords` checks the Argon2id hash.
-4. `Sessions` starts a token family. The web application gets the refresh token in an `HttpOnly` cookie. The mobile applications get it in the body.
-5. The client reads `/me` and opens the start page of the role.
-
-After a student logs in, the Portal Service (CMP-03) reads the latest grades. This step is designed, not built.
-
-**Alternative / exception flows:**
-
-- **A1, returning user:** the login branch of the diagram.
-- **A2, logout:** the API revokes the token family of this device. Other devices stay logged in.
-- **E1 and E2, unknown ID or wrong password:** the same `401` answer and about the same time (FR-05).
-- **E3, portal not available:** the login continues with the stored grades.
-- **Too many attempts:** after 5 failed attempts, the portal ID is locked for 15 minutes. An IP address has 20 attempts in a minute. If Redis does not answer, the login continues without a limit.
-- **Reuse of a refresh token:** someone can have a copy, so the API ends all sessions of the user. The 10 seconds are for two browser tabs that refresh at the same time.
+**Alt / errors:** **A1** returning login; **A2** logout revokes only this device's family; **A3** password reset via one-time code (Designed); **E1/E2** generic `401` (FR-05); **E3** portal unreachable keeps stored grades; **Rate limit** 5 fails/15m per ID, 20/min per IP (bypassed if Redis fails); **Refresh reuse** (>10s) revokes all user sessions.
 
 #### 3.2.3 UC-02 — Manage assignments and accounts
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-02 |
-| **Use case name** | Manage assignments and accounts |
-| **Related Project Plan task(s)** | T-02, T-03 |
-| **Related functional requirement(s)** | FR-08, FR-09, FR-12 |
-| **Actor(s)** | UT-03 |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-02 — Assignment and Account Service, CMP-03 — Portal Service, CMP-10 — Job Queue and Worker, CMP-11 — Client Application |
-| **Pre-condition(s)** | Assignments were imported. |
-| **Post-condition(s)** | Assignments and dashboards are updated. |
+**Tasks:** T-02, T-03 · **FRs:** FR-08, FR-09, FR-12 · **Actor:** UT-03 · **Components:** CMP-01, CMP-02, CMP-03, CMP-10, CMP-11  
+**Pre:** Assignments imported. **Post:** Assignments and dashboards updated.
 
 **Sequence diagram:**
 
@@ -1171,33 +1100,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** `get_tree` returns only the administrator's group. Moving a student locks and checks both student and teacher in the group, then `set_teacher` updates all courses of the subject. Client refreshes the list.
 
-1. The client asks for the assignments. `get_tree` returns only the group of the administrator. It also returns the students who have no teacher of the group in a subject.
-2. The administrator moves a student. The API checks that the student and the teacher are in the group. The check locks both assignments until the end of the change.
-3. `set_teacher` gives the new teacher all courses of the subject. The old teacher does not see the student any more.
-4. The client reads the assignments again and shows the change.
-
-**Alternative / exception flows:**
-
-- **A1, delete an account:** one transaction saves the keys of the files and deletes the user. The database deletes all rows of the user, also the sessions. If the user is a teacher, the students stay and have no teacher in that subject.
-- **A2, import new accounts:** `POST /admin/imports` adds a job for the Portal Service (CMP-03). Existing assignments do not change. This flow is designed, not built.
-- **A3, move a teacher or a student to another administrator:** one statement checks the group and changes one row. The other assignments stay.
-- **E1, teacher outside the group:** `409 teacher_not_in_group`. Nothing changes.
-- **Person outside the group:** `404`, the same answer as for an unknown ID. So the API does not tell which IDs exist.
+**Alt / errors:** **A1** account deletion saves file keys to `storage_deletions` and deletes the user in one transaction (deleting a teacher keeps students); **A2** `POST /admin/imports` adds only new accounts (designed); **A3** moving a teacher or student to another administrator updates one row; **A4** single/bulk 14-day activation or reset code generation (designed); **E1** teacher outside group returns `409 teacher_not_in_group`; outside-group target returns `404`.
 
 #### 3.2.4 UC-03 — Browse courses and topics
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-03 |
-| **Use case name** | Browse courses and topics |
-| **Related Project Plan task(s)** | T-03 |
-| **Related functional requirement(s)** | FR-10 |
-| **Actor(s)** | UT-01 |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-03 — Portal Service, CMP-11 — Client Application |
-| **Pre-condition(s)** | The student is logged in. |
-| **Post-condition(s)** | The portal's courses are shown. |
+**Task:** T-03 · **FR:** FR-10 · **Actor:** UT-01 · **Components:** CMP-01, CMP-03, CMP-11  
+**Pre:** Student logged in. **Post:** Portal courses, units, topics and sources shown.
 
 **Sequence diagram:**
 
@@ -1236,34 +1146,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** API reads the student's class courses from PostgreSQL (works offline from portal; Built, PR #154). Client opens the first course, checks enrollment via CMP-01, and loads ordered units, topics and sources.
 
-1. The student opens the courses page. The API reads the class of the student from the database. It returns the courses that this class takes.
-2. The client shows each course with its name and class, and opens the first course. The student does not type any course data.
-3. The student can open another course. CMP-01 checks that the class of the student takes this course.
-4. The API returns the units and topics in the order of the curriculum. The client also asks for the sources of the student in this course and shows them.
-
-The courses, units and topics come from the portal import (CMP-03). The API reads only PostgreSQL in this use case. So the page also works when the portal is not reachable. Status: Built (PR #154).
-
-**Alternative / exception flows:**
-
-- **A1, no courses yet:** the student has no class, or the class has no courses. The API returns `200` with an empty list. The client shows "Henüz ders atanmamış. Okul yöneticinle iletişime geç."
-- **Course of another class:** `404 not_found`, the same answer as for an unknown ID. So the API does not tell which courses exist.
-- **Course without units:** the list of units is empty. The client shows a message, and the student can still upload sources.
-- **Teacher or administrator:** `403 forbidden`. These roles use the dashboards (UC-09, UC-10).
+**Alt / errors:** **A1** no courses returns empty list with administrator contact hint; another class's course returns `404`; teacher/admin receives `403`.
 
 #### 3.2.5 UC-04 — Upload a source (critical)
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-04 |
-| **Use case name** | Upload a source |
-| **Related Project Plan task(s)** | T-04, T-01 |
-| **Related functional requirement(s)** | FR-01, FR-13 to FR-17 |
-| **Actor(s)** | UT-01; UT-06 (secondary) |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-04 — Source Service, CMP-10 — Job Queue and Worker, CMP-11 — Client Application |
-| **Pre-condition(s)** | A course is open. |
-| **Post-condition(s)** | The source can be selected. |
+**Tasks:** T-04, T-01 · **FRs:** FR-01, FR-13 to FR-17 · **Actors:** UT-01; UT-06 · **Components:** CMP-01, CMP-04, CMP-10, CMP-11  
+**Pre:** Course open. **Post:** Source is ready and selectable.
 
 **Sequence diagram:**
 
@@ -1339,36 +1229,14 @@ sequenceDiagram
     C-->>U: Ready, or failed with the reason
 ```
 
-**Main success flow:**
+**Main flow:** API checks course, size, format and 20-source cap, writes a recovery key to `storage_deletions`, uploads to Cloud Storage, then atomically creates the source and job and enqueues (`202`). Worker parses (with selective EVREN `dots-ocr` and `pypdf` fallback, Designed), extracts PDF ToC, embeds via EVREN, saves passages and sets `ready`.
 
-1. The student selects a file. The API checks the course before it reads the file. Then it checks the size, the format and the number of sources.
-2. The API saves the file key in `storage_deletions` and then writes the file. If a later step fails, `Cleanup` finds the key and deletes the file.
-3. One transaction adds the source and its job, and removes the key from `storage_deletions`. The API adds the job to the queue and answers `202`.
-4. The worker parses the file with the parser of its format and makes the passages. For a PDF, it also finds the table of contents. Then it gets the vectors from EVREN.
-5. One transaction saves the passages and sets the source to `ready`. The client asks for the status and shows it. The student can now select the source.
-
-**Alternative / exception flows:**
-
-- **A1, delete a source:** one transaction deletes the source and saves its file key. The database deletes the passages and their citations. Old answers stay in the history. If the job still runs, it saves nothing.
-- **E1, invalid file:** `413`, `415` or `409` with a Turkish message. The message for a wrong format lists the accepted formats: PDF, DOCX and PPTX. Nothing is stored.
-- **E2, no readable text:** the source is `failed` with `no_readable_text`. A broken file gives `unreadable_file`, and a PDF with a password gives `encrypted_file`. The API already refuses a DOCX or PPTX with a password at the upload (E1). The student deletes the source and uploads another file.
-- **Storage not available:** `503 storage_unavailable` at the upload. In the job, the source is `failed` with the same code.
-- **EVREN not available:** each failed request gets up to 2 more attempts. Then the source is `failed` with `ai_unavailable`.
-- **Time limit:** a job that is longer than 2 minutes fails with `timeout` (FR-01).
-- **Queue not available:** the job stays `waiting` in PostgreSQL. The worker finds it again later.
+**Alt / errors:** **A1** source deletion removes passages/citations and queues file cleanup while keeping answer history; **A2** teacher upload shares source via `source_shares` (Designed); **E1** `413/415/409` with Turkish message; **E2** `no_readable_text`, `unreadable_file`, `encrypted_file`; storage error `503`; EVREN retries twice then `ai_unavailable`; >2 min fails with `timeout`.
 
 #### 3.2.6 UC-05 — Ask a question about my sources (critical)
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-05 |
-| **Use case name** | Ask a question about my sources |
-| **Related Project Plan task(s)** | T-04, T-08 |
-| **Related functional requirement(s)** | FR-18 to FR-20 |
-| **Actor(s)** | UT-01; UT-05 (secondary) |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-05 — Question Service, CMP-09 — LLM Gateway, CMP-11 — Client Application |
-| **Pre-condition(s)** | A ready source exists. |
-| **Post-condition(s)** | A cited answer is in the history. |
+**Tasks:** T-04, T-08 · **FRs:** FR-18 to FR-20 · **Actors:** UT-01; UT-05 · **Components:** CMP-01, CMP-05, CMP-09, CMP-11  
+**Pre:** Ready source exists. **Post:** Cited answer saved in conversation history.
 
 **Sequence diagram:**
 
@@ -1432,38 +1300,14 @@ sequenceDiagram
     A-->>C: Text and location of the passage
 ```
 
-**Main success flow:**
+**Main flow:** API verifies ready sources (own or teacher-shared), releases DB connection, checks token limits, and starts SSE streaming (90% start within 20s, NFR-09, issue #158). `Retriever` embeds (combining `previous + current` in multi-turn conversations, Designed), retrieves via pgvector, and reranks. Gateway streams numbered citations filtered by `MarkerFilter`, saves the answer, and clicking `[n]` opens the passage drawer.
 
-1. The student selects sources and asks. The API checks that the sources belong to the student and the course and are `ready`. Then it releases its database connection and checks the token limits. The stream starts after these checks. The request holds no connection while the model writes (NFR-08).
-2. `Retriever` embeds the question, reads the nearest passages of these sources and keeps the passages that the reranker scores high enough.
-3. The API numbers the passages and sends the prompt to the gateway (UC-11). The model writes the marker `[n]` after each statement from passage n.
-4. `MarkerFilter` checks each part. After the first valid marker, the client gets the text in `answer.delta` events.
-5. The client gets the citations. The API saves the question, the answer and the citations, and sends `answer.done`.
-6. The student clicks a citation. The client shows the passage and its page, slide or heading.
-
-At least 90% of the answers must start in 20 seconds (NFR-09, team decision; the Requirements Analysis has 10 seconds, issue #158). The embedding, the reranker and the first checked text share this time.
-
-**Alternative / exception flows:**
-
-- **A1, no answer in the sources:** if no passage fits, the API sends no LLM request. The client gets only `answer.done` with `has_answer: false` and shows a Turkish message. The question is in the history.
-- **No valid citation:** the model writes `CEVAP_YOK` or text without a valid marker. The result is the same as in A1. The student never sees the held text.
-- **E1, AI limit reached:** `429 token_limit_reached` with the reset date. If another request uses the last tokens during the search, the same error comes as an `error` event.
-- **E2, no provider answers:** the gateway tries the second model (UC-11). If it also fails, the client gets an `error` event with `ai_unavailable`. Nothing is saved, and the student can ask again.
-- **Source not ready or unknown:** `409 source_not_ready` or `404 source_not_found`. The sources of another student also give `404`.
-- **Instructions in a source:** the prompt treats the passages as data. An answer without a valid citation does not reach the student (NFR-07).
+**Alt / errors:** **A1** no fitting passage or `CEVAP_YOK` / missing valid marker returns `has_answer: false` without hallucinating (NFR-07); **E1** `429 token_limit_reached` with `resets_at`; **E2** fallback then `ai_unavailable` event; invalid/unready source returns `404`/`409`.
 
 #### 3.2.7 UC-06 — Get a summary PDF
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-06 |
-| **Use case name** | Get a summary PDF |
-| **Related Project Plan task(s)** | T-05, T-01 |
-| **Related functional requirement(s)** | FR-01, FR-21, FR-25 |
-| **Actor(s)** | UT-01; UT-05, UT-06 (secondary) |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-06 — Summary and Quiz Service, CMP-09 — LLM Gateway, CMP-10 — Job Queue and Worker, CMP-11 — Client Application |
-| **Pre-condition(s)** | A ready source exists. |
-| **Post-condition(s)** | The PDF is in the course. |
+**Tasks:** T-05, T-01 · **FRs:** FR-01, FR-21, FR-25 · **Actors:** UT-01; UT-05, UT-06 · **Components:** CMP-01, CMP-06, CMP-09, CMP-10, CMP-11  
+**Pre:** Ready source exists. **Post:** Summary PDF saved in the course.
 
 **Sequence diagram:**
 
@@ -1503,31 +1347,14 @@ sequenceDiagram
     A-->>C: application/pdf
 ```
 
-**Main success flow:**
+**Main flow:** Student (or teacher for shared summaries) selects sources, optional `topic_ids`, `style` and `custom_prompt` (≤800 chars; Designed). API checks sources and token limit and returns `202`. Worker calls gateway for structured Turkish JSON, escapes text into the fixed LaTeX template, compiles via Tectonic (no network/shell), stores the PDF and marks `done`.
 
-1. The student selects ready sources and asks for a summary. The API checks the sources and the token limit, adds the job and answers `202` at once (FR-01).
-2. The worker reads the passages and sends one request to the gateway. The model writes JSON with a title, sections, key terms and review questions in Turkish (NFR-11).
-3. `SummaryJob` checks the JSON, escapes all texts and fills the LaTeX template. Tectonic makes the PDF. The worker stores it and marks the job `done`.
-4. The client asks for the job status. When the job is done, the student opens the PDF (FR-21).
-
-**Alternative / exception flows:**
-
-- **A1, the student leaves the page:** the job continues in the worker. The client shows the status again later.
-- **E1, generation fails:** invalid JSON (`invalid_ai_output`), a compile error (`pdf_compile_failed`), no model (`ai_unavailable`) or more than 2 minutes (`timeout`). The job becomes `failed` with a Turkish message (NFR-18). The student can send `POST /jobs/{id}/retry`. The retry works only if all selected sources still exist and are ready (FR-25).
-- **Token limit reached:** the API refuses the request with `429` before the job starts (FR-37).
+**Alt / errors:** **A1** job continues if user leaves; **E1** `invalid_ai_output`, `pdf_compile_failed`, `ai_unavailable` or >2 min `timeout` fails with Turkish message and `POST /jobs/{id}/retry` (FR-25); **Limit reached** returns `429` before queuing.
 
 #### 3.2.8 UC-07 — Take a quiz
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-07 |
-| **Use case name** | Take a quiz |
-| **Related Project Plan task(s)** | T-05, T-01 |
-| **Related functional requirement(s)** | FR-22 to FR-26 |
-| **Actor(s)** | UT-01; UT-05, UT-06 (secondary) |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-06 — Summary and Quiz Service, CMP-09 — LLM Gateway, CMP-10 — Job Queue and Worker, CMP-11 — Client Application |
-| **Pre-condition(s)** | A ready source exists. |
-| **Post-condition(s)** | The result is saved. |
+**Tasks:** T-05, T-01 · **FRs:** FR-22 to FR-26 · **Actors:** UT-01; UT-05, UT-06 · **Components:** CMP-01, CMP-06, CMP-09, CMP-10, CMP-11  
+**Pre:** Ready source exists. **Post:** Quiz answers, score and citations saved.
 
 **Sequence diagram:**
 
@@ -1564,34 +1391,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** API queues quiz job (`202`). Worker requests 5–10 Bloom-rubric JSON questions (with Pydantic validation retry, Designed), validates topics/passages and shuffles 4 options. API hides correct options until `POST /quizzes/{id}/submission`, then saves answers/score atomically and returns correct options, citations and topic scores (FR-23, FR-24).
 
-1. The student asks for a quiz of selected sources. The API adds the job and answers `202`.
-2. The worker sends the passages and the topics of the course to the gateway. The model writes the questions, each with a topic, a passage and 4 options.
-3. `QuizJob` keeps only valid questions and saves 5 to 10 of them (FR-22). It shuffles the options.
-4. The client shows the questions. The API does not send which option is correct before the submission (FR-23).
-5. The student submits. The API saves the answers and the score in one transaction. It returns the correct options, the citations and the score of each topic (FR-23, FR-24).
-
-**Alternative / exception flows:**
-
-- **A1, flashcards:** not in v1.0 (FR-26).
-- **E1, generation fails:** fewer than 5 valid questions, no model or more than 2 minutes. The job becomes `failed`, and the student can try again (FR-25).
-- **A second submission:** `409 quiz_already_submitted`.
-- **An unanswered question:** it counts as wrong.
-- **A source deleted after the quiz:** the question keeps its text, and its citation becomes empty. The contract must allow this (open point Q3 of `design/summary-quiz.md`).
+**Alt / errors:** **A1** flashcards (FR-26) deferred; **A2** teacher preview (remove question / regenerate quiz) and class/student assignment (`due_at`, Designed); **E1** <5 valid questions, `ai_unavailable` or >2 min fails with retry (FR-25); repeat submit returns `409`; unanswered counts wrong; deleted source clears citation while keeping question text.
 
 #### 3.2.9 UC-08 — Follow my weekly study plan (critical)
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-08 |
-| **Use case name** | Follow my weekly study plan |
-| **Related Project Plan task(s)** | T-06 |
-| **Related functional requirement(s)** | FR-27 to FR-29, FR-31 |
-| **Actor(s)** | UT-01 |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-07 — Study Planner Service, CMP-11 — Client Application |
-| **Pre-condition(s)** | This week's plan exists (UC-12). |
-| **Post-condition(s)** | Hours and steps per weak topic are shown. |
+**Task:** T-06 · **FRs:** FR-27 to FR-29, FR-31 · **Actor:** UT-01 · **Components:** CMP-01, CMP-07, CMP-11  
+**Pre:** Current week's plan exists (UC-12). **Post:** Hours, steps, adherence and teacher notes shown.
 
 **Sequence diagram:**
 
@@ -1619,31 +1426,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** API reads the stored Monday plan (fast, no recompute) and returns weak topics with success rates, class average (class rule only), hours, steps, `grades_read_at`, deferred backlog and teacher notes (Designed). Students check off steps (`PATCH`), view past weeks (`GET /study-plans`) and adjust weekly hour cap.
 
-1. The student opens the plan of the week.
-2. The API reads the plan of the current Monday. It does not compute it again, so the page opens fast.
-3. The client shows each weak topic with its success rate, the class average (only for the class rule), the hours and the two steps (FR-29, FR-31). It also shows the date of the grades.
-4. A step opens the sources of the topic or suggests a quiz.
-
-**Alternative / exception flows:**
-
-- **A1, no weak topics:** status `no_weak_topics`. The page suggests a quiz.
-- **E1, no grades yet:** status `no_grades`.
-- **No plan yet:** `404 plan_not_created`. A student who comes with a later import gets a plan after the import (CMP-07, `plan_new_students`).
+**Alt / errors:** **A1** no weak topics receives a 2–3h `maintenance` reinforcement plan (Designed; built v1 shows `no_weak_topics`); **E1** `no_grades`; missing plan returns `404 plan_not_created` until `plan_new_students` runs.
 
 #### 3.2.10 UC-09 — Monitor my students
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-09 |
-| **Use case name** | Monitor my students |
-| **Related Project Plan task(s)** | T-07, T-02 |
-| **Related functional requirement(s)** | FR-07, FR-32, FR-34 |
-| **Actor(s)** | UT-02 |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-08 — Dashboard Service, CMP-11 — Client Application |
-| **Pre-condition(s)** | The teacher has assigned students. |
-| **Post-condition(s)** | Only own students were shown. |
+**Tasks:** T-07, T-02 · **FRs:** FR-07, FR-32, FR-34 · **Actor:** UT-02 · **Components:** CMP-01, CMP-08, CMP-11  
+**Pre:** Teacher has assigned students. **Post:** Only assigned students in teacher's subject shown.
 
 **Sequence diagram:**
 
@@ -1696,36 +1486,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** CMP-01 verifies role. `Dashboard` returns only assigned students in the teacher's subject with official topic rates, trend indicators (`↑/↓/→`) and separate assigned-quiz scores (Designed). On `UI-10`, the teacher views own-subject token analytics plus each student's overall monthly quota % (Designed). Teacher can also add subject study-plan notes and generate student activation codes.
 
-1. The teacher opens the dashboard. CMP-01 reads the role from the database.
-2. The service finds the students that are assigned to the teacher in the subject of the teacher. It returns their success rate in each topic of this subject.
-3. The client first shows the token usage of the current month. The teacher can choose another period. The client asks for the token usage with the two dates.
-4. The API returns the tokens and the number of AI requests of each assigned student. The numbers include the use in all subjects.
-5. The teacher can filter both tables by class. The client does this without a new request.
-6. The teacher can open one student. The service checks the assignment again.
-
-**Alternative / exception flows:**
-
-- **A1, no assigned students:** the API returns an empty list. The client shows "Henüz öğrenci atanmamış. Okul yöneticinle iletişime geç."
-- **E1, student of another teacher:** `404 not_found`, the same answer as for an unknown ID. So the API does not tell which students exist.
-- **Another subject:** if a teacher sends the ID of another subject, the API returns `403 forbidden`.
-- **Student without grades:** the student is in the list, and the client shows that there is no success data. It does not show 0%.
-- **Invalid period:** if the start is after the end, the client shows a message and sends no request. The API also checks the dates and returns `422 validation_error`.
-- **Student role:** a student gets `403 forbidden` for all dashboard requests.
+**Alt / errors:** **A1** no assigned students returns empty list; **E1** unassigned student returns `404`; other subject or student role returns `403`; invalid date range returns `422`; ungraded students show "no data" rather than `0%`.
 
 #### 3.2.11 UC-10 — Monitor students across subjects
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-10 |
-| **Use case name** | Monitor students across subjects |
-| **Related Project Plan task(s)** | T-07, T-02 |
-| **Related functional requirement(s)** | FR-07, FR-33, FR-34 |
-| **Actor(s)** | UT-03 |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-08 — Dashboard Service, CMP-11 — Client Application |
-| **Pre-condition(s)** | The administrator has assigned students. |
-| **Post-condition(s)** | Own students' data was shown. |
+**Tasks:** T-07, T-02 · **FRs:** FR-07, FR-33, FR-34 · **Actor:** UT-03 · **Components:** CMP-01, CMP-08, CMP-11  
+**Pre:** Administrator has assigned students. **Post:** Assigned students' results and analytics shown.
 
 **Sequence diagram:**
 
@@ -1760,32 +1528,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** Same checks as UC-09, scoped to `StudentAdministrator` across all subjects. Administrator filters performance by subject and class, and uses `UI-10` AI Token Analytics with date, class, course, student, purpose and role filters, anonymous school average (≥15 students) and CSV export (Designed).
 
-1. The administrator opens the dashboard. The service finds the students that are assigned to this administrator.
-2. The API returns the success rates in all subjects. For a teacher, it returns only one subject.
-3. The administrator filters by subject and class. The client shows only the rows that fit, without a new request. The class filter also changes the token table. The subject filter does not, because the usage is for all subjects. The API accepts the same two filters for the success rates.
-4. The administrator chooses a period. The API returns the token usage of each student.
-
-**Alternative / exception flows:**
-
-- **A1, no data for the period:** the API still returns every student, with 0 tokens and 0 requests. The client shows zero usage.
-- **No student fits the filters:** the client shows "Seçilen filtrelere uygun öğrenci yok."
-- **Student of another administrator:** `404 not_found`, as in UC-09 E1.
-- **No assigned students and invalid period:** the same as in UC-09.
+**Alt / errors:** **A1** no requests in period shows `0` tokens; unassigned student returns `404`; empty filter match shows Turkish message.
 
 #### 3.2.12 UC-11 — Answer an AI request within the limits
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-11 |
-| **Use case name** | Answer an AI request within the limits |
-| **Related Project Plan task(s)** | T-08 |
-| **Related functional requirement(s)** | FR-35 to FR-37 |
-| **Actor(s)** | UT-01, UT-06 (through other use cases); UT-05 (secondary) |
-| **Participating components** | CMP-09 — LLM Gateway |
-| **Pre-condition(s)** | A use case sent an AI request. |
-| **Post-condition(s)** | Answered or refused; tokens recorded. |
+**Task:** T-08 · **FRs:** FR-35 to FR-37 · **Actors:** UT-01, UT-06; UT-05 · **Component:** CMP-09  
+**Pre:** Service sent an AI request. **Post:** Answered or refused; tokens recorded with `course_id`.
 
 **Sequence diagram:**
 
@@ -1826,35 +1576,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** Gateway checks student monthly (5M) and daily (700K) limits (teacher calls skip student quota), calls the primary EVREN model, records real tokens with `course_id` (FR-35) and returns the full or streamed answer.
 
-1. A service calls the gateway with the student, the purpose, the messages and a deadline.
-2. The gateway adds the tokens of the student in this month and on this day. Both sums must be under their limit.
-3. The gateway sends the request to the primary model through `ProviderClient`.
-4. The model answers. The gateway records the real token counts for the student (FR-35).
-5. The service gets the answer. For a question, the service gets it in parts, and the gateway records the tokens at the end of the stream.
-
-**Alternative / exception flows:**
-
-- **A1, a model fails:** the secondary model gets the request. A model has 8 seconds to start the answer to a question. If no model starts in 30 seconds, the gateway stops. A job request has 45 seconds, or the time until the deadline if this is shorter.
-- **E1, limit reached:** the gateway sends no request. The client shows when the limit resets (FR-37).
-- **E2, all models fail:** the service gets `AiUnavailable`. A question shows an error. A summary or quiz job becomes `failed`, and the student can try again (FR-25). The planner uses default steps.
-- **Bad request (`400`):** the gateway does not try the other model, because the prompt itself is the problem.
-- **The stream stops in the middle:** the gateway does not change the model, because the student already sees the first answer. It records the tokens up to this point.
-- **Daily quota of EVREN used up:** the gateway sends no more requests to EVREN until the quota resets.
+**Alt / errors:** **A1** failure/timeout falls back to secondary model (8s question first-token / 30s total; job per-request timeout tuned via EVREN spike from 45s toward 75–85s within 120s deadline); **E1** limit reached returns `TokenLimitReached` with `resets_at` (FR-37); **E2** all models fail returns `AiUnavailable`; `400` does not retry; mid-stream drop records used tokens without fallback; EVREN 25M daily cap halts calls until 03:00 TR reset.
 
 #### 3.2.13 UC-12 — Create the weekly study plans
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-12 |
-| **Use case name** | Create the weekly study plans |
-| **Related Project Plan task(s)** | T-06, T-03, T-08 |
-| **Related functional requirement(s)** | FR-11, FR-27 to FR-30 |
-| **Actor(s)** | UT-06; UT-04, UT-05 (secondary) |
-| **Participating components** | CMP-03 — Portal Service, CMP-07 — Study Planner Service, CMP-09 — LLM Gateway, CMP-10 — Job Queue and Worker |
-| **Pre-condition(s)** | A new week starts. |
-| **Post-condition(s)** | Every student has this week's plan. |
+**Tasks:** T-06, T-03, T-08 · **FRs:** FR-11, FR-27 to FR-30 · **Actors:** UT-06; UT-04, UT-05 · **Components:** CMP-03, CMP-07, CMP-09, CMP-10  
+**Pre:** New week starts (Monday 06:00). **Post:** Every student has this week's plan.
 
 **Sequence diagram:**
 
@@ -1891,33 +1620,14 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:**
+**Main flow:** Worker checks every 30s after Monday 06:00 and enqueues one weekly job (unique per week). Planner reads class grades (FR-11), runs one SQL rate/average query (FR-27–29), applies weekly hour cap, prior-week adherence and `maintenance` mode (Designed), saves default-step plans in Phase 1, then replaces steps via gateway in batches of 5 students in Phase 2.
 
-1. Every 30 seconds, the worker checks if this week has a planning job after Monday 06:00. If not, it adds one. So a missed run starts later (FR-30).
-2. The planner reads the latest grades of each class from the portal and saves them (FR-11).
-3. One SQL query gives the success rates and the class averages. The rules of FR-28 mark the weak topics, and the hours come from the rate (FR-27 to FR-29).
-4. Phase 1 saves the plan of every student with default steps. Each student has their own transaction.
-5. Phase 2 asks the gateway for better steps for 5 students at the same time. It replaces the default steps when the answer is valid. The tokens count for the student (UC-11).
-
-**Alternative / exception flows:**
-
-- **A1, portal not available:** the planner uses the stored grades. The plan keeps their date in `grades_read_at`.
-- **E1, step generation fails:** the student keeps the default steps. Other students are not affected.
-- **A second run in the same week:** a unique rule allows one job for each week. Two workers during a deployment cannot add two jobs.
-- **The worker stops in the middle:** Phase 1 already saved the plans. After 30 minutes, the sweeper fails the job.
+**Alt / errors:** **A1** portal unreachable keeps stored grades (`grades_read_at`); **E1** AI failure keeps default steps per student; crashed worker is swept after 30 minutes while Phase 1 plans stay intact.
 
 #### 3.2.14 UC-13 — Use Chiron on the phone
 
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-13 |
-| **Use case name** | Use Chiron on the phone |
-| **Related Project Plan task(s)** | T-12 |
-| **Related functional requirement(s)** | FR-38 to FR-41 |
-| **Actor(s)** | UT-01, UT-02, UT-03 |
-| **Participating components** | CMP-01 — Auth and Access Service, CMP-04 — Source Service, CMP-06 — Summary and Quiz Service, CMP-11 — Client Application |
-| **Pre-condition(s)** | The app runs on Android 10+ with an updated Android System WebView (Chrome 111+), or on iOS 16.4+. |
-| **Post-condition(s)** | Same account and data as on the web. |
+**Task:** T-12 · **FRs:** FR-38 to FR-41 · **Actors:** UT-01–03 · **Components:** CMP-01, CMP-04, CMP-06, CMP-11  
+**Pre:** Android 10+ (WebView Chrome 111+) or iOS 16.4+ (NFR-16, PR #163). **Post:** Same account and data as web.
 
 **Sequence diagram:**
 
@@ -1965,25 +1675,9 @@ sequenceDiagram
     P-->>U: Summary PDF
 ```
 
-**Main success flow:**
+**Main flow:** App reads the refresh token from Keychain/Keystore, rotates it in the request body (`client: mobile`), keeps access token in memory, uses native file picker for PDF/DOCX/PPTX upload (UC-04), and downloads summary PDFs locally before opening the phone viewer. Status: Designed (`design/mobile.md`).
 
-1. The user opens the app. The app reads the refresh token from the secure storage of the phone (Keychain or Keystore).
-2. The app asks for a new token pair and saves the new refresh token at once. The access token stays only in memory. Without a token, the app shows the login page (UC-01).
-3. The student selects a PDF, DOCX or PPTX file with the file picker of the phone.
-4. The app uploads the file. The next steps are the same as in UC-04.
-5. The student opens a summary. The viewer of the phone cannot send the access token. So the app downloads the PDF itself.
-6. The app saves the PDF in its own storage and opens it in the viewer of the phone.
-
-On the web, the refresh token is in a cookie that JavaScript cannot read. The mobile app sends the token in the request body. The web build does not run on older WebViews, so the team changed the minimum versions of NFR-16 (iOS 15 before, PR #163). Status: Designed. Note: `design/mobile.md`.
-
-**Alternative / exception flows:**
-
-- **A1, back button (Android):** the button closes an open menu or dialog. If there is none, it goes to the previous screen. After a logout, it does not open a protected page.
-- **E1, no internet connection:** the app shows a message with a retry button and keeps the refresh token.
-- **Connection lost during an upload:** the API can have the file already. So the app reads the list of sources again before the student uploads the file again.
-- **File picker cancelled:** the app returns to the sources page and shows no error.
-- **No PDF viewer:** the app shows a message in Turkish.
-- **Logout:** the app deletes the refresh token and the saved PDF files from the phone.
+**Alt / errors:** **A1** Android back closes dialogs/menus or navigates back (never reopens protected pages after logout); **E1** offline shows retry and keeps token; upload disconnect refreshes source list; cancelled picker shows no error; logout clears token and local PDFs.
 
 ### 3.3 Data Flow Diagram
 
@@ -2010,13 +1704,7 @@ flowchart LR
     AI -- "text, vectors, token counts" --> P0
 ```
 
-**Diagram notes:**
-
-Chiron is one process. The three users send their work and get their results. The school portal sends accounts, assignments, curriculum and grades. Chiron sends no data to the portal.
-
-The AI provider gets prompts and texts to embed. It sends back text, vectors and token counts. This is the only place where the content of a student leaves Chiron. Chiron adds no name, portal ID or user ID to these requests. But an uploaded file can have personal data in it. The texts to embed and the vectors are new in this version.
-
-The worker, the databases and the files are inside the system boundary.
+**Diagram notes:** Chiron is one system boundary containing the API, worker, databases and file storage. Only anonymized prompts and texts to embed leave Chiron to EVREN (no names, portal IDs or user IDs); Chiron never writes back to the school portal.
 
 #### 3.3.2 Level 1 — Main System Processes
 
@@ -2104,15 +1792,7 @@ flowchart TB
 | 6 | Plan study weeks | Grades, classes, AI text | Plan, prompts | D1, D2, D6, D7 | FR-27 to FR-31 / UC-08, UC-12 |
 | 7 | Report results and usage | Period, filters, assignments, grades, usage | Success rates, usage | D1, D2, D7 | FR-32 to FR-34 / UC-09, UC-10 |
 
-**Diagram notes:**
-
-Processes 1 to 3 keep the data that the other processes need. Process 1 has the accounts and the assignments. Process 2 reads the portal. Process 3 changes a file into passages with vectors.
-
-Processes 4 to 6 use the AI provider. Each one reads the token usage in D7 before a request and adds the new tokens after it. Process 4 also embeds the question, so that it can find the passages. Process 7 only reads data.
-
-D8 is Cloud Storage. Process 1 writes to it only the order to delete the files of a deleted account. The components do this with the table `storage_deletions`.
-
-The flows balance with Level 0. The portal sends data to processes 2 and 6. The AI provider exchanges data with processes 3 to 6. Each user flow of Level 0 goes to one process of Level 1.
+**Diagram notes:** Processes 1–3 manage accounts, portal imports and source processing; 4–6 run AI features and record token usage in D7; 7 builds read-only dashboards. D8 is Cloud Storage (Process 1 queues deletions via `storage_deletions`). All flows balance with Level 0.
 
 #### 3.3.3 Level 2 — Plan Study Weeks
 
@@ -2167,13 +1847,7 @@ flowchart TB
 | 6.5 | Write study steps | Weak topics, hours, AI text | AI steps, prompts, tokens | Replace the default steps. If the AI gives none, the default steps stay. |
 | 6.7 | Show plan | Plan | Plan of the week | UC-08 |
 
-**Diagram notes:**
-
-Subprocess 6.1 reads the newest grades. If the portal does not answer, the stored grades stay, with their date. Subprocesses 6.2 to 6.4 compute the rates, the weak topics and the hours without the AI. So the rules are easy to explain and to test.
-
-Subprocess 6.6 saves a plan for every student before 6.5 calls the AI. Then 6.5 replaces the default steps one student at a time. This order keeps a plan for every student when the AI is slow or not available, and it finishes inside the 30 minutes of the worker. The numbers 6.5 and 6.6 stay as in the Requirements Analysis, but 6.6 now runs first.
-
-The flows balance with process 6 of Level 1: grades from the portal, classes from D1, grades in D2, plans in D6, tokens in D7, prompts and text with the AI provider, and the plan to the student.
+**Diagram notes:** Subprocesses 6.1–6.4 compute rates, weak topics and hours deterministically (keeping stored grades if the portal is down). Subprocess 6.6 saves default-step plans before 6.5 replaces steps via AI, guaranteeing every student has a plan within 30 minutes even if AI fails. Flows balance with Level 1 Process 6.
 
 #### DFD Updates from Requirements Analysis
 
@@ -2184,3 +1858,5 @@ The flows balance with process 6 of Level 1: grades from the portal, classes fro
 | Level 1, data store D8 | Added: files, with flows to processes 1, 3 and 5 | Files are in Cloud Storage, not in the database. An account deletion also deletes the files. | FR-09, FR-13, FR-17, FR-21 / CMP-02, CMP-04, CMP-06 |
 | Level 1, process 6; Level 2, subprocess 6.2 | Added: classes from D1 | The class average needs the class of each student | FR-27, FR-28 / CMP-07 |
 | Level 2, subprocesses 6.5 and 6.6 | Changed order: the plan is saved with default steps first, and the AI steps replace them later | All students have a plan when the AI fails, and the run ends inside 30 minutes | FR-29, FR-30 / CMP-07 |
+| Level 0; Level 1, processes 1, 3–7 | Added one-time activation/reset codes, teacher source sharing (`source_shares`) and selective `dots-ocr`, multi-turn conversations, scoped summaries, teacher quiz/summary assignments, study plan notes, and course-level AI token analytics (`UI-10`) | Security hardening (FR-02), TA customer meeting requests (`customer-requests`) and product usability improvements | FR-02, FR-18, FR-21–24, FR-28–34 / CMP-01, CMP-04 to CMP-09, CMP-11 |
+| Level 2, subprocesses 6.3–6.7 | Added previous-week adherence input, weekly hour cap (default 10h) with deferred backlog, and maintenance mode when no weak topics exist | Prevent impossible weekly workloads and give high-performing students actionable reinforcement | FR-28 to FR-31 / CMP-07 |
