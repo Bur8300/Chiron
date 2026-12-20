@@ -9,7 +9,14 @@ from app.main import app
 
 CONTRACT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "openapi.yaml"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
-PUBLIC_OPERATIONS = {"getHealth", "activateAccount", "login", "refreshTokens", "logout"}
+PUBLIC_OPERATIONS = {
+    "getHealth",
+    "activateAccount",
+    "login",
+    "resetPassword",
+    "refreshTokens",
+    "logout",
+}
 ROLES = {"student", "teacher", "administrator"}
 ACCESS_CHECKS = {"self", "own", "assigned", "none"}
 
@@ -106,7 +113,7 @@ def operation(contract: dict, operation_id: str) -> dict:
 
 
 def test_login_and_activate_document_rate_limit(contract: dict) -> None:
-    for operation_id in ("login", "activateAccount"):
+    for operation_id in ("login", "activateAccount", "resetPassword"):
         assert "429" in operation(contract, operation_id)["responses"], operation_id
 
 
@@ -266,3 +273,76 @@ def test_quiz_contract_hides_answers_before_submit_and_scores_after(contract: di
     citation_variants = q_result["properties"]["citation"]["anyOf"]
     assert {"$ref": "#/components/schemas/Citation"} in citation_variants
     assert {"type": "null"} in citation_variants
+
+
+# ---------------------------------------------------------------- v1.1 product updates (#182)
+
+
+def test_v1_1_access_code_and_reset_contracts(contract: dict) -> None:
+    schemas = contract["components"]["schemas"]
+    assert "activation_code" in schemas["ActivateRequest"]["properties"]
+    reset_props = schemas["ResetPasswordRequest"]["properties"]
+    assert {"portal_id", "reset_code", "password"} <= set(reset_props)
+    assert reset_props["password"]["minLength"] == 8
+    assert reset_props["password"]["maxLength"] == 128
+
+    for op_id in ("createAccessCode", "createBulkAccessCodes"):
+        op = operation(contract, op_id)
+        assert op["x-roles"] == ["teacher", "administrator"], op_id
+        assert op["x-access"] == "assigned", op_id
+
+
+def test_v1_1_conversation_and_scoped_summary_contracts(contract: dict) -> None:
+    for op_id in (
+        "listConversations",
+        "renameConversation",
+        "deleteConversation",
+        "listConversationQuestions",
+    ):
+        op = operation(contract, op_id)
+        assert op["x-roles"] == ["student"], op_id
+        assert op["x-access"] == "own", op_id
+
+    schemas = contract["components"]["schemas"]
+    assert "conversation_id" in schemas["QuestionRequest"]["allOf"][1]["properties"]
+    summary_req = schemas["CreateSummaryRequest"]["allOf"][1]["properties"]
+    assert summary_req["style"]["enum"] == ["quick_review", "detailed", "exam_prep"]
+    assert summary_req["custom_prompt"]["maxLength"] == 800
+    assert "topic_ids" in summary_req
+
+
+def test_v1_1_teacher_mentor_and_token_analytics_contracts(contract: dict) -> None:
+    for op_id in (
+        "uploadTeacherSource",
+        "createTeacherSummary",
+        "createTeacherQuiz",
+        "createStudyPlanNote",
+    ):
+        op = operation(contract, op_id)
+        assert op["x-roles"] == ["teacher"], op_id
+        assert op["x-access"] == "assigned", op_id
+
+    for op_id in (
+        "removeTeacherQuizQuestion",
+        "publishTeacherQuiz",
+        "listTeacherQuizAssignments",
+        "getTeacherQuizAssignmentResults",
+    ):
+        op = operation(contract, op_id)
+        assert op["x-roles"] == ["teacher"], op_id
+        assert op["x-access"] == "own", op_id
+
+    analytics = operation(contract, "getDashboardTokenAnalytics")
+    assert analytics["x-roles"] == ["teacher", "administrator"]
+    assert analytics["x-access"] == "assigned"
+    assert "200" in analytics["responses"]
+    assert "text/csv" in analytics["responses"]["200"]["content"]
+
+    for op_id, access in (
+        ("listStudyPlans", "self"),
+        ("updateStudyPlanStep", "own"),
+        ("updateStudyPreferences", "self"),
+    ):
+        op = operation(contract, op_id)
+        assert op["x-roles"] == ["student"], op_id
+        assert op["x-access"] == access, op_id

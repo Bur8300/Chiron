@@ -30,24 +30,32 @@ EXPECTED_TABLES = {
     "assessment_topics",
     "grades",
     "refresh_tokens",
+    "activation_codes",
     "jobs",
     "storage_deletions",
     "sources",
+    "source_shares",
     "passages",
     "source_toc_entries",
+    "conversations",
     "questions",
     "question_sources",
     "question_citations",
     "summaries",
     "summary_sources",
+    "summary_topics",
+    "summary_shares",
     "quizzes",
     "quiz_sources",
     "quiz_questions",
     "quiz_options",
     "quiz_answers",
+    "quiz_assignments",
+    "quiz_attempts",
     "study_plans",
     "study_plan_items",
     "study_plan_steps",
+    "study_plan_notes",
     "token_usage",
 }
 
@@ -525,3 +533,38 @@ def test_source_count_is_positive(alembic_config, sql) -> None:
         "INSERT INTO summaries (student_id, course_id, job_id, source_count) "
         f"VALUES ('{STUDENT}', '{COURSE}', '{JOB}', 0)",
     )
+
+
+def test_summary_custom_prompt_limit(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    long_prompt = "a" * 801
+    assert_rejected(
+        sql,
+        "ck_summaries_custom_prompt_limit",
+        "INSERT INTO summaries (student_id, course_id, job_id, source_count, custom_prompt) "
+        f"VALUES ('{STUDENT}', '{COURSE}', '{JOB}', 1, '{long_prompt}')",
+    )
+
+
+def test_weekly_hour_cap_range(alembic_config, sql) -> None:
+    upgrade(alembic_config)
+    assert_rejected(
+        sql,
+        "ck_users_weekly_hour_cap_range",
+        f"UPDATE users SET weekly_hour_cap = 1 WHERE id = '{STUDENT}'",
+    )
+
+
+def test_v1_1_user_data_cascades_on_delete(alembic_config, sql) -> None:
+    """NFR-06: deleting a student removes activation codes and conversations."""
+    upgrade(alembic_config)
+    sql(
+        SEED,
+        f"INSERT INTO activation_codes (user_id, code_hash, purpose, expires_at) "
+        f"VALUES ('{STUDENT}', 'hash-1', 'activation', now() + interval '14 days')",
+        f"INSERT INTO conversations (student_id, course_id, title) "
+        f"VALUES ('{STUDENT}', '{COURSE}', 'Mol Kavrami')",
+        f"DELETE FROM users WHERE id = '{STUDENT}'",
+    )
+    assert sql("SELECT count(*) AS n FROM activation_codes")[0]["n"] == 0
+    assert sql("SELECT count(*) AS n FROM conversations")[0]["n"] == 0
