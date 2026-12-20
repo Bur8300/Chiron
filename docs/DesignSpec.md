@@ -30,7 +30,7 @@ Chiron is an AI study assistant for EBA-like Turkish school portals. Students ge
 
 This document tells how we build the requirements of the Requirements Analysis. Section 2 gives the architecture and the components. Section 3 gives the classes, the sequence of each use case and the data flows. All requirement, use case, task and deliverable IDs stay the same. The component IDs (`CMP-##`) are new.
 
-The design notes in `docs/design/` have more detail. This document names the note for each topic.
+Each topic names its design note in `docs/design/`.
 
 We use three status words:
 
@@ -128,7 +128,7 @@ All components run on Google Cloud in `europe-west1` (Belgium; see `design/deplo
 | All prompts go through one gateway | Each service calls the provider | Fallback, token records and limits are in one place. | FR-35 to FR-37, NFR-17 |
 | Capacitor for the mobile applications | Native applications | The mobile applications use the pages of the web application. | FR-38, NFR-16 |
 
-**Token limits (19.12.2026):** 5,000,000 tokens/month and 700,000 tokens/day per student, resetting at 03:00 TR time (EVREN quota reset). Thirty students use at most 21M/day (84% of EVREN's 25M daily quota), leaving margin for embeddings, development and weekly plans (`design/gateway.md` §5.3).
+**Token limits (19.12.2026):** 5,000,000 tokens/month and 700,000 tokens/day per student. The monthly limit resets on the 1st at 00:00, the daily limit at 03:00 TR time (EVREN reset). Thirty students use at most 21M/day (84% of EVREN's 25M daily quota), leaving margin for embeddings, development and weekly plans (`design/gateway.md` §5.3).
 
 **Known limits:** Access tokens stay valid up to 15 minutes after logout. Both LLM models run on EVREN (an EVREN outage pauses AI features only). The secondary model can exceed NFR-09's 20-second start target; jobs with large PDFs can time out (CMP-09).
 
@@ -705,7 +705,7 @@ The run has two phases. Phase 1 saves a plan with default steps for every studen
 - **Weekly hour cap & deferred backlog:** Each student has a configurable weekly hour budget (default 10 hours, `PUT /me/study-preferences`). When weak topics exceed the cap, `Planner` ranks topics by severity and subject balance, places top items in the active week, and marks the rest `is_deferred = true`.
 - **Maintenance mode:** Students with no weak topics receive a light 2–3 hour reinforcement plan (`plan_mode = maintenance`) targeting their two relatively lowest topics (hard practice) and spaced repetition of their oldest assessed topic.
 - **Checklist & adherence feedback:** Students mark steps complete (`PATCH /study-plans/steps/{id}`) and view past weeks with completion percentages (`GET /study-plans`). Monday runs read previous-week adherence to prioritize unfinished weak topics and suggest smaller steps or lighter caps after consecutive low-adherence weeks.
-- **Teacher notes (`study_plan_notes`):** Teachers add guidance notes to an assigned student's weekly plan only for topics in their own subject (FR-07).
+- **Teacher notes (`study_plan_notes`):** Teachers add guidance notes to an assigned student's weekly plan only for courses and topics in their own subject (FR-07).
 
 #### 3.1.8 CMP-08 — Dashboard Service
 
@@ -977,7 +977,7 @@ A late response cannot sign the user back in.
 | UC-06 | Get a summary PDF | FR-01, FR-21, FR-25 | CMP-01, CMP-06, CMP-09, CMP-10, CMP-11 | Section 3.2.7 |
 | UC-07 | Take a quiz | FR-22 to FR-26 | CMP-01, CMP-06, CMP-09, CMP-10, CMP-11 | Section 3.2.8 |
 | UC-08 | Follow my weekly study plan | FR-27 to FR-29, FR-31 | CMP-01, CMP-07, CMP-11 | Section 3.2.9 |
-| UC-09 | Monitor my students | FR-07, FR-32, FR-34 | CMP-01, CMP-08, CMP-11 | Section 3.2.10 |
+| UC-09 | Monitor my students | FR-07, FR-32, FR-34 | CMP-01, CMP-07, CMP-08, CMP-11 | Section 3.2.10 |
 | UC-10 | Monitor students across subjects | FR-07, FR-33, FR-34 | CMP-01, CMP-08, CMP-11 | Section 3.2.11 |
 | UC-11 | Answer an AI request within the limits | FR-35 to FR-37 | CMP-09 | Section 3.2.12 |
 | UC-12 | Create the weekly study plans | FR-11, FR-27 to FR-30 | CMP-03, CMP-07, CMP-09, CMP-10 | Section 3.2.13 |
@@ -1595,7 +1595,7 @@ sequenceDiagram
 | **Related Project Plan task(s)** | T-07, T-02 |
 | **Related functional requirement(s)** | FR-07, FR-32, FR-34 |
 | **Actor(s)** | UT-02 |
-| **Participating components** | CMP-01, CMP-08, CMP-11 |
+| **Participating components** | CMP-01, CMP-07, CMP-08, CMP-11 |
 | **Pre-condition(s)** | Teacher has assigned students. |
 | **Post-condition(s)** | Only assigned students in teacher's subject shown. |
 
@@ -1837,7 +1837,7 @@ sequenceDiagram
 
 **Main success flow:**
 
-1. Worker checks every 30s after Monday 06:00 and enqueues one weekly job (unique per week).
+1. Worker checks every 60s after Monday 06:00 and enqueues one weekly job (unique per week).
 2. Planner reads class grades (FR-11), runs one SQL rate/average query (FR-27–29), applies weekly hour cap, prior-week adherence and `maintenance` mode (Planned), saves default-step plans in Phase 1, then replaces steps via gateway in batches of 5 students in Phase 2.
 
 **Alternative / exception flows:**
@@ -1946,7 +1946,7 @@ flowchart LR
 
 #### 3.3.2 Level 1 — Main System Processes
 
-The Level 1 diagram has two parts, so that it is easy to read. The processes and the data stores have the same numbers in both parts. An arrow with two heads has the flows of both directions.
+The Level 1 diagram has two parts. The processes and the data stores have the same numbers in both parts. Arrows with two heads show both directions.
 
 Part A — accounts, school data, sources and reports:
 
@@ -1964,6 +1964,7 @@ flowchart TB
     D1[("D1 Users and assignments")]
     D2[("D2 Curriculum and grades")]
     D3[("D3 Sources and passages")]
+    D5[("D5 Summaries, quizzes and assignments")]
     D7[("D7 Token usage")]
     D8[("D8 Files")]
     Stu & Tea & Adm <-- "login, one-time codes, session" --> P1
@@ -1980,11 +1981,12 @@ flowchart TB
     D2 -- curriculum --> P3
     P3 <-- "sources, source shares, passages" --> D3
     P3 <-- "source files" --> D8
-    P3 <-- "texts to embed, formula pages (dots-ocr), vectors" --> AI
+    P3 <-- "texts to embed, formula pages (dots-ocr), vectors, OCR text" --> AI
     D1 -- assignments --> P7
     D2 -- grades --> P7
+    D5 -- "assigned-quiz scores" --> P7
     D7 -- "course/student usage" --> P7
-    Tea & Adm <-- "period, filters, success rates, trends, UI-10 analytics, CSV" --> P7
+    Tea & Adm <-- "period, filters, success rates, trends, assigned-quiz scores, UI-10 analytics, CSV" --> P7
 ```
 
 Part B — functions that use the AI provider:
@@ -2009,7 +2011,7 @@ flowchart TB
     Stu <-- "conversations, questions, cited answers" --> P4
     Stu <-- "scoped requests, quiz answers, PDFs, quiz results" --> P5
     Tea <-- "teacher quiz/summary drafts, publish, assignment results" --> P5
-    Stu <-- "hour cap, step checks, weekly plan, history" --> P6
+    Stu <-- "hour cap, step checks, weekly plan, history, teacher notes" --> P6
     Tea -- "subject study plan notes" --> P6
     Portal -- grades --> P6
     D3 -- "own and shared passages" --> P4 & P5
@@ -2017,7 +2019,7 @@ flowchart TB
     P5 <-- "summaries, quizzes, assignments" --> D5
     P5 <-- "summary PDFs" --> D8
     P6 <-- grades --> D2
-    P6 <-- "classes, hour cap" --> D1
+    P6 <-- "classes, assignments, hour cap" --> D1
     P6 <-- "plans, adherence, notes" --> D6
     P4 & P5 & P6 <-- "prompts, text, token counts" --> AI
     P4 <-- "texts to embed, vectors" --> AI
@@ -2031,8 +2033,8 @@ flowchart TB
 | 3 | Manage courses and sources | Files, shared sources, curriculum, vectors, OCR text | Courses, source status, texts to embed, formula pages | D2, D3, D8 | FR-10, FR-13 to FR-17 / UC-03, UC-04 |
 | 4 | Answer questions | Conversations, questions, passages, vectors, AI text | Cited answers, prompts, texts to embed | D3, D4, D7 | FR-18 to FR-20, FR-35 to FR-37 / UC-05, UC-11 |
 | 5 | Generate summaries and quizzes | Scoped requests, teacher drafts, quiz answers, passages, AI text | PDFs, quiz results, assignment results, prompts | D3, D5, D7, D8 | FR-21 to FR-25 / UC-06, UC-07, UC-11 |
-| 6 | Plan study weeks | Grades, classes, hour cap, step checks, teacher notes, AI text | Plan, history, prompts | D1, D2, D6, D7 | FR-27 to FR-31 / UC-08, UC-12 |
-| 7 | Report results and usage | Period, filters, assignments, grades, usage | Success rates, trends, token analytics, CSV | D1, D2, D7 | FR-32 to FR-34 / UC-09, UC-10 |
+| 6 | Plan study weeks | Grades, classes, assignments, hour cap, step checks, teacher notes, AI text | Plan, history, teacher notes, prompts | D1, D2, D6, D7 | FR-07, FR-27 to FR-31 / UC-08, UC-09, UC-12 |
+| 7 | Report results and usage | Period, filters, assignments, grades, quiz scores, usage | Success rates, trends, quiz scores, token analytics, CSV | D1, D2, D5, D7 | FR-32 to FR-34 / UC-09, UC-10 |
 
 **Diagram notes:** D8 is Cloud Storage (Process 1 queues deletions via `storage_deletions`). All flows balance with Level 0.
 
@@ -2042,8 +2044,8 @@ flowchart TB
 |---|---|
 | **Parent process ID and name** | 6 — Plan study weeks |
 | **Related Project Plan subtask** | T-06 / WBS-6.1, WBS-6.3 |
-| **Related use case(s)** | UC-08, UC-12 |
-| **Related functional requirement(s)** | FR-11, FR-27 to FR-31 |
+| **Related use case(s)** | UC-08, UC-09, UC-12 |
+| **Related functional requirement(s)** | FR-07, FR-11, FR-27 to FR-31 |
 | **Reason for decomposition** | The plan is the main request of the customer. Its rules must be easy to explain. |
 
 ```mermaid
@@ -2080,10 +2082,11 @@ flowchart TB
     S5 <-- tokens --> D7
     S5 -- "AI steps" --> D6
     Tea -- "subject study plan notes" --> S8
+    D1 -- assignments --> S8
     S8 -- notes --> D6
     S7 <-- "plans, notes, history, step checks" --> D6
     S7 -- "hour cap" --> D1
-    S7 <-- "plan, step checks, hour cap" --> Stu
+    S7 <-- "plan, teacher notes, history, step checks, hour cap" --> Stu
 ```
 
 | Subprocess ID | Subprocess name | Input data | Output data | Purpose |
@@ -2094,19 +2097,19 @@ flowchart TB
 | 6.4 | Rank, cap hours and defer backlog | Weak or maintenance topics, adherence, hour cap | Capped hours, deferred backlog | 1 to 4 hours for each topic (FR-29), within the weekly cap |
 | 6.6 | Save plan | Capped hours, deferred backlog | Plans with default steps | One plan for each student and week (FR-30). Every student has a plan before the AI runs. |
 | 6.5 | Write study steps | Active topics, hours, AI text | AI steps, prompts, tokens | Replace the default steps. If the AI gives none, the default steps stay. |
-| 6.7 | Show plan, checklist and history | Plans, notes, history, step checks, hour cap | Plan of the week, step checks, hour cap | UC-08 |
-| 6.8 | Add teacher note | Subject study plan notes | Notes | A teacher guides an assigned student (UC-09) |
+| 6.7 | Show plan, checklist and history | Plans, notes, history, step checks, hour cap | Plan, notes, history, step checks, hour cap | UC-08 |
+| 6.8 | Add teacher note | Study plan notes, assignments | Notes | A teacher guides an assigned student (UC-09, FR-07) |
 
-**Diagram notes:** Subprocesses 6.1–6.4 do not use AI. Subprocess 6.6 saves default-step plans before 6.5 replaces steps via AI, guaranteeing every student has a plan within 30 minutes even if AI fails. Flows balance with Level 1 Process 6.
+**Diagram notes:** Subprocesses 6.1–6.4 do not use AI. Flows balance with Level 1 Process 6.
 
 #### DFD Updates from Requirements Analysis
 
 | Diagram / process affected | Change from Requirements Analysis | Reason for change | Related requirement or design component |
 |---|---|---|---|
 | Level 0; Level 1, processes 3 and 4 | Added: texts to embed go to the AI provider, and vectors come back | The embedding model runs on EVREN, not in Chiron | FR-16, FR-18 / CMP-04, CMP-05 |
-| Level 1 | The diagram has two parts. The numbers stay the same. | One diagram was too large to read | All components |
-| Level 1, data store D8 | Added: files, with flows to processes 1, 3 and 5 | Files are in Cloud Storage, not in the database. An account deletion also deletes the files. | FR-09, FR-13, FR-17, FR-21 / CMP-02, CMP-04, CMP-06 |
+| Level 1 | The diagram has two parts. | One diagram was too large to read | All components |
+| Level 1, data store D8 | Added: files, with flows to processes 1, 3 and 5 | Files are in Cloud Storage, not in the database. | FR-09, FR-13, FR-17, FR-21 / CMP-02, CMP-04, CMP-06 |
 | Level 1, process 6; Level 2, subprocess 6.2 | Added: classes from D1 | The class average needs the class of each student | FR-27, FR-28 / CMP-07 |
 | Level 2, subprocesses 6.5 and 6.6 | Changed order: the plan is saved with default steps first, and the AI steps replace them later | All students have a plan when the AI fails, and the run ends inside 30 minutes | FR-29, FR-30 / CMP-07 |
-| Level 0; Level 1, processes 1, 3–7 | Added one-time activation/reset codes, teacher source sharing (`source_shares`) and selective `dots-ocr`, multi-turn conversations, scoped summaries, teacher quiz/summary assignments, study plan notes, and course-level AI token analytics (`UI-10`) | Security hardening (FR-02), TA customer meeting requests (`customer-requests`) and product usability improvements | FR-02, FR-18, FR-21–24, FR-28–34 / CMP-01, CMP-04 to CMP-09, CMP-11 |
+| Level 0; Level 1, processes 1, 3–7 | Added one-time activation/reset codes, teacher source sharing (`source_shares`) and selective `dots-ocr`, multi-turn conversations, scoped summaries, teacher quiz/summary assignments, study plan notes, and course-level AI token analytics (`UI-10`) | Security hardening (FR-02), TA customer meeting requests (`customer-requests`) and product usability improvements | FR-02, FR-16, FR-18, FR-21–24, FR-28–34 / CMP-01, CMP-04 to CMP-09, CMP-11 |
 | Level 2, subprocesses 6.3–6.8 | Added previous-week adherence input, teacher notes (6.8), weekly hour cap (default 10h) with deferred backlog, and maintenance mode when no weak topics exist | Prevent impossible weekly workloads and give high-performing students actionable reinforcement | FR-28 to FR-31 / CMP-07 |

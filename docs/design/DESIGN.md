@@ -38,7 +38,7 @@ Define all tokens in `frontend/src/index.css` under `@layer base` as CSS custom 
 | `--ink-primary` | `#1F2430` | Primary Ink | `14.8:1` / `14.1:1` — Headings, primary body text |
 | `--ink-secondary` | `#4A5162` | Secondary Ink | `7.9:1` / `7.5:1` — Subtitles, metadata, table labels |
 | `--ink-muted` | `#6B7280` | Muted Ink | `4.8:1` / `4.6:1` — Helper hints, timestamps, placeholders (AA compliant) |
-| `--ink-on-dark` | `#FAF8F5` | Inverse Ink | Text on `--bg-navy` and primary brand buttons |
+| `--ink-on-dark` | `#FAF8F5` | Inverse Ink | Text on `--bg-navy`. Primary brand buttons use `#FFFFFF` (`4.66:1`). |
 
 ### 2.3 Brand & Academic Accents
 | Token | Hex | Role | Usage |
@@ -113,7 +113,7 @@ Define all tokens in `frontend/src/index.css` under `@layer base` as CSS custom 
 
 ### 5.2 Buttons & Touch Targets
 - Minimum height `40px` on desktop, **`44px`** on touch/mobile (`NFR-13`, `NFR-15`).
-- **Primary Button:** `bg-[#C94A32] hover:bg-[#B03E28] text-[#FAF8F5] rounded-[10px] font-medium px-4`. Disabled: `bg-[#E6E1D8] text-[#6B7280] cursor-not-allowed`.
+- **Primary Button:** `bg-[#C94A32] hover:bg-[#B03E28] text-[#FFFFFF] rounded-[10px] font-medium px-4`. Disabled: `bg-[#E6E1D8] text-[#6B7280] cursor-not-allowed`.
 - **Secondary Button:** `bg-[#FFFFFF] border border-[#E6E1D8] hover:bg-[#F3EFE8] text-[#1F2430] rounded-[10px]`.
 - **Ghost / Subtle Button:** `bg-transparent hover:bg-[#F3EFE8] text-[#4A5162] rounded-[8px]`.
 - **Danger Button:** `bg-[#FDECEC] hover:bg-[#FAD6D6] text-[#B42318] border border-[#F5C2BE] rounded-[10px]`.
@@ -133,7 +133,7 @@ Define all tokens in `frontend/src/index.css` under `@layer base` as CSS custom 
 - Clicking `[1]` opens the **Citation Drawer** (right panel `340px` on desktop; bottom-sheet on mobile) displaying:
   - Source title + page/slide/heading badge (`Sayfa 2`),
   - Cleanly formatted excerpt quote inside a `--bg-subtle` block with terracotta left accent bar (`border-l-3 border-[#C94A32]`),
-  - `"PDF sayfasını aç ↗"` secondary button.
+  - `"PDF sayfasını aç ↗"` secondary button, only for the student's own sources.
 - Do **not** put `role="status"` on static expanded passages.
 
 ### 5.6 Empty States (Every Screen)
@@ -171,9 +171,9 @@ Define all tokens in `frontend/src/index.css` under `@layer base` as CSS custom 
 - Below: 2-column unified white cards (`Üniteler ve konular` with cobalt `01, 02` numbers on left; `Ders kaynakları` with `2 / 20` badge, clean filenames, and `"Kaynakları yönet"` button on right).
 
 ### `UI-03` — Sources (`Kaynaklarım`)
-- Course selector (`Fizik 10 · 10-A`) + two clean tabs inside the main card: **`Kendi Kaynaklarım (2/20)`** and **`Öğretmen Kaynakları (N)`** (read-only badge, usable in Q&A).
+- Course selector (`Fizik 10 · 10-A`) + two clean tabs inside the main card: **`Kendi Kaynaklarım (2/20)`** and **`Öğretmen Kaynakları (N)`** (read-only badge, usable in Q&A, no `İndir` or `Sil`).
 - Top of `Kendi Kaynaklarım`: dashed drag-and-drop upload zone + live job status pills (`İşleniyor` amber spinner, `Hazır` green check, `Başarısız` red alert with error reason).
-- File rows: truncated filename + format/size metadata + `İndir` and `Sil` (with confirmation modal).
+- File rows: truncated filename + format/size metadata. Only rows in `Kendi Kaynaklarım` have `İndir` and `Sil` (with confirmation modal).
 
 ### `UI-04` — Ask Questions (`Soru sor`) — Flagship 3-Pane NotebookLM Workspace
 - **Desktop (`≥1024px`) Full-Height 3-Pane Layout:**
@@ -184,7 +184,7 @@ Define all tokens in `frontend/src/index.css` under `@layer base` as CSS custom 
      - Empty chat state: welcoming prompt + **3 course-specific clickable starter questions** (e.g., Physics questions for `Fizik 10`, Chemistry for `Kimya 10`).
      - Chronological messages (oldest → newest): user bubble right-aligned in `--bg-subtle`; Chiron answer left-aligned in `--bg-surface` card with **Markdown + KaTeX**, clickable inline **`[1]`** pills, timestamp, selected-source chips, and footer quick-actions (**`Kopyala`**, **`Özet oluştur`**, **`Quiz oluştur`**).
      - Sticky bottom **Composer Card**: auto-growing textarea (`Enter` sends, `Shift+Enter` newline), top micro-bar showing `"2 kaynak seçili"` + subtle **`Aylık AI kotası: %12`** progress bar, and terracotta `"Gönder"` button.
-  3. **Right Citation Drawer (`340px`, collapsible on `[1]` click):** Displays passage quote, source name, page/slide/heading, and `"PDF sayfasını aç ↗"`.
+  3. **Right Citation Drawer (`340px`, collapsible on `[1]` click):** Displays passage quote, source name, page/slide/heading, and `"PDF sayfasını aç ↗"` (own sources only).
 - **Mobile (`360px+`):** Center chat fills viewport; top bar has `"Kaynaklar (2)"` and `"Sohbetler"` buttons opening bottom-sheets; clicking `[1]` opens citation bottom-sheet.
 
 ### `UI-05` — Summaries (`Özetlerim`)
