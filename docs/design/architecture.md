@@ -166,7 +166,7 @@ UC-02 E1 applies only when an administrator moves a student to a teacher: the te
 | Requirement | Endpoints |
 |---|---|
 | FR-01 | `GET /jobs/{id}`; `202` responses of upload, summary, quiz and import |
-| FR-02 | `POST /auth/activate` |
+| FR-02 | `POST /auth/activate`, `POST /auth/reset-password`, `POST /users/{id}/access-codes`, `POST /users/access-codes/bulk` |
 | FR-03, FR-05 | `POST /auth/login` |
 | FR-04 | `POST /auth/logout`, `POST /auth/refresh` |
 | FR-06 | `GET /me` (role); `403` on all endpoints |
@@ -188,7 +188,7 @@ UC-02 E1 applies only when an administrator moves a student to a teacher: the te
 | FR-26 | Not in the contract. It is optional scope (Could). |
 | FR-27 to FR-31 | `GET /study-plans/current` |
 | FR-32, FR-33 | `GET /dashboard/students` |
-| FR-34 | `GET /dashboard/token-usage` |
+| FR-34 | `GET /dashboard/token-usage`, `GET /dashboard/token-analytics` |
 | FR-35, FR-36 | No endpoint. Inside the gateway (`app/ai`). |
 | FR-37 | `429 token_limit_reached` with `resets_at`; `GET /me/token-usage` |
 | FR-38 to FR-41 | Same endpoints as the web application (NFR-26) |
@@ -200,7 +200,7 @@ The [access and privacy design](access-privacy.md) decides the points about pass
 
 | Point | Proposal in this draft | Decides in |
 |---|---|---|
-| Account takeover at activation. With only the portal ID, a person who knows the portal ID of another user can activate that account first. | Add a second check, for example a one-time activation code for each user in the portal data. This changes FR-02, so the team must decide. | Team decision; Requirements Analysis |
+| Account takeover at activation. With only the portal ID, a person who knows the portal ID of another user can activate that account first. | A single-use activation code from a teacher or administrator (access and privacy design, section 2.1). FR-02 is changed. | Closed: team decision, 20.12.2026 (#183) |
 | Monthly token limit for each student | Default 500,000 tokens, see the [gateway design](gateway.md), section 5.3 | Design Specification (FR-37 note) |
 | Where bge-m3 runs | Not set | WBS-4.1, WBS-9.1 |
 | Redis on GCP (Memorystore or another service) | Not set | WBS-9.1 (Berkay) |

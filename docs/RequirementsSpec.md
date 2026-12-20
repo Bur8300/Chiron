@@ -17,7 +17,7 @@
 
 > Working copy update, 16 December 2026. The team changed the upload limit on 6 December. See [section 11 of the retrieval design](design/rag.md#11-changes-needed-in-other-documents). The published release keeps its original text.
 >
-> Working copy update, 20 December 2026. Aligned `FR-02` (single-use activation and password-reset codes, `#183`), `FR-34` (course-level token analytics `UI-10`, `#189`), and `NFR-09` (20-second first-token target, `#158`) with the v1.1 Product Owner decisions and Design Specification. The published Deliverable 3 release keeps its original text.
+> Working copy update, 20 December 2026. Aligned `FR-02` (single-use activation and password-reset codes, `#183`), `FR-34` (course-level token analytics `UI-10`, `#189`), and `NFR-09` (20-second first-token target, team decision, `#158`) with the v1.1 Product Owner decisions and Design Specification. UC-01, UC-09, UC-10, SC-01 and US-05 follow these changes. The published Deliverable 3 release keeps its original text.
 
 ## 1. Introduction
 
@@ -93,7 +93,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | Requirement ID | Source | Rationale |
 |---|---|---|
 | FR-01 | Charter (background job queue), Project Plan WBS-1.7 | Generation can take longer than a normal page load, and the user should not wait on a frozen screen. |
-| FR-02 | Charter (authentication), team decision | Users come from the school portal, so there is no public sign-up. |
+| FR-02 | Charter (authentication), team decision | Users come from the school portal, so there is no public sign-up. The single-use code stops a person who knows only the portal ID of another user from activating that account. |
 | FR-03 | Charter (authentication) | Only the owner of an account may see its study material and results. |
 | FR-04 | Charter (authentication) | Shared computers are common at school and at home. |
 | FR-05 | Team decision (security) | Telling which part was wrong would help someone guess valid portal IDs. |
@@ -125,7 +125,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-31 | Project Plan WBS-6.1 (rules must be easy to explain) | Students trust a plan more when they see why a topic is in it. |
 | FR-32 | Charter (teacher/admin dashboard) | Teachers can see who needs help in which topic. |
 | FR-33 | Charter (teacher/admin dashboard) | Administrators follow results across subjects. |
-| FR-34 | Charter (token usage on the dashboard) | Schools need to see how much AI each student uses. |
+| FR-34 | Charter (token usage on the dashboard), team decision | Schools need to see how much AI each student uses. The 15-student minimum keeps the school average anonymous. |
 | FR-35 | Charter (per-student token tracking) | The dashboards and the cost limits need this data. |
 | FR-36 | Charter (multi-model gateway with fallback) | One provider being down must not stop students from studying. |
 | FR-37 | Charter (cost control), Project Plan 1.1 (budget) | The team has a fixed monthly budget for AI usage. |
@@ -166,7 +166,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | NFR-26 | Architecture constraint | The web and the mobile applications shall use the same documented REST API for all functions. | Whole system; FR-38 | The API matches the OpenAPI contracts; contract tests pass in CI (WBS-1.1, WBS-1.5) |
 
 **Non-functional requirement notes / assumptions:**
-- All thresholds are the ones agreed in Project Plan v1.1 (Section 1.4 and deliverable D-02); none were added in this document. "Within 1 second on average" makes the plan's "about 1 second" measurable without changing it.
+- All thresholds are the ones agreed in Project Plan v1.1 (Section 1.4 and deliverable D-02); none were added in this document. The team changed NFR-09 from 10 to 20 seconds on 20.12.2026 (`#158`), because the EVREN service is often too busy to answer within 10 seconds. "Within 1 second on average" makes the plan's "about 1 second" measurable without changing it.
 - NFR-25 (deployability) and NFR-26 (one REST API) are constraints on how the system is built and delivered, so they are listed here instead of as functional requirements.
 - "20 users at the same time" is the expected load of a class trying Chiron during a lesson or the demo, not of a whole school.
 - "Normal API calls" are all calls that do not wait for an AI answer or a background job, such as logging in, listing sources or opening the dashboard.
@@ -203,7 +203,7 @@ The scenarios use the following personas (made up for this document):
 **Persona:** P-01 — Elif  
 **Related requirements:** FR-02, FR-03, FR-10, FR-11
 
-At the start of the term Elif hears from her teacher that the school now uses Chiron. She opens the website, enters her portal ID and is asked to set a password because it is her first login. After that she sees her courses and their topics, already filled in from the school portal, so she does not have to set anything up.
+At the start of the term Elif hears from her teacher that the school now uses Chiron. Her teacher gives her a single-use activation code. She opens the website, enters her portal ID and the code, and sets a password because it is her first login. After that she sees her courses and their topics, already filled in from the school portal, so she does not have to set anything up.
 
 **SC-02 — Asking about the course notes**  
 **Persona:** P-01 — Elif  
@@ -262,7 +262,7 @@ While Elif is asking a question, the first AI provider stops answering. Chiron s
 | None | None | WBS-2.2 | Internal activity, no user story (authorization tests). | None |
 | US-03 | SC-01 | WBS-2.3 | As a user, I want to log in with my portal ID, log out and see only what my role allows so that my data stays private. | FR-03, FR-04, FR-05, FR-06, FR-07 |
 | US-04 | SC-06 | WBS-2.3 | As an administrator, I want to change student and teacher assignments and delete accounts so that the data stays correct when classes change. | FR-08, FR-09 |
-| US-05 | SC-01 | WBS-2.4 | As a new user, I want to activate my account by setting a password on my first login so that I can start using Chiron. | FR-02 |
+| US-05 | SC-01 | WBS-2.4 | As a new user, I want to activate my account with a single-use code and set a password on my first login so that I can start using Chiron. | FR-02 |
 | None | None | WBS-3.1 | Internal activity, no user story (portal data design and mock data). | None |
 | None | None | WBS-3.2 | Internal activity, no user story (adapter tests). | None |
 | US-06 | SC-01 | WBS-3.3 | As a student, I want my courses, topics and grades to come from the school portal so that I do not have to enter them myself. | FR-10, FR-11, FR-12 |
@@ -546,30 +546,34 @@ T-09, T-10 and T-11 have no functional requirement or use case of their own: dep
 | **Related functional requirement(s)** | FR-02, FR-03, FR-04, FR-05, FR-06, FR-11 |
 
 **Pre-condition(s):**  
-The user's account and role were imported from the portal data (FR-12).
+The user's account and role were imported from the portal data (FR-12). For the first login, the user has a valid activation code.
 
 **Main success flow:**
 
-1. **Actor:** Opens Chiron and enters their portal ID.
-2. **System:** Finds the account among the imported accounts and, because it is the first login, asks for a new password.
-3. **Actor:** Enters and confirms a password.
-4. **System:** Activates the account, logs the user in and, for a student, reads the latest grades from the portal.
+1. **Actor:** Opens Chiron and chooses to activate the account, because it is the first login.
+2. **System:** Asks for the portal ID, the single-use activation code and a new password.
+3. **Actor:** Enters the portal ID and the code, and enters and confirms a password.
+4. **System:** Checks the portal ID and the code, activates the account, logs the user in and, for a student, reads the latest grades from the portal.
 5. **System:** Shows the start page of the user's role (student, teacher or administrator).
 
 **Alternative flows:**
 
-- **A1 — Returning user (branches from step 2):**
+- **A1 — Returning user (branches from step 1):**
   1. The account is already active.
-  2. The system asks for the password instead of a new one.
-  3. If the password is correct, the flow continues at step 4.
+  2. The user enters the portal ID and the password.
+  3. If both are correct, the system logs the user in and the flow continues at step 4 without the activation.
 - **A2 — Log out (branches from step 5):**
   1. The user chooses to log out.
   2. The system ends the session.
   3. The flow ends on the login page.
+- **A3 — Forgotten password (branches from step 1):**
+  1. The user gets a single-use reset code from a teacher or administrator.
+  2. The user enters the portal ID, the reset code and a new password.
+  3. If the code is valid, the system changes the password and the flow continues at step 4 without the activation.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Unknown portal ID (occurs at step 2):** The system shows the general login error message and the user stays on the login page.
+- **E1 — Unknown portal ID, or an invalid, used or expired code (occurs at step 4, in A1 or in A3):** The system shows one general error message for all these cases, and the user stays on the page.
 - **E2 — Wrong password (occurs at step 2 of A1):** The system shows the same general login error message as in E1, so it does not tell which part was wrong.
 - **E3 — Portal not reachable (occurs at step 4):** The user is logged in; a student sees the grades read last time and when they were updated.
 
@@ -578,7 +582,7 @@ The user is logged in and sees only the pages of their role.
 
 **Acceptance scenario:**  
 **Given** a student whose account exists in the portal data but is not activated  
-**When** the student enters their portal ID and sets a password  
+**When** the student enters their portal ID and a valid activation code, and sets a password  
 **Then** the system logs the student in and shows the student start page
 
 #### 3.4.3 UC-02 — Manage assignments and accounts
@@ -893,7 +897,7 @@ The teacher is logged in and has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows the assigned students with their success rates per topic in the teacher's subject.
 3. **Actor:** Chooses a period for the AI usage.
-4. **System:** Shows the token usage of each student for that period.
+4. **System:** Shows the AI usage of the assigned students for that period: the breakdown for the teacher's own subject and the overall monthly quota percentage of each student. The teacher can export the report as CSV.
 
 **Alternative flows:**
 
@@ -933,7 +937,7 @@ The administrator is logged in and has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows the assigned students with their success rates per topic in all subjects.
 3. **Actor:** Filters by subject or class and chooses a period.
-4. **System:** Shows the filtered results and the token usage for that period.
+4. **System:** Shows the filtered results and the token usage for that period in all assigned courses. It shows the anonymous school average only when at least 15 students have data. The administrator can export the report as CSV.
 
 **Alternative flows:**
 
