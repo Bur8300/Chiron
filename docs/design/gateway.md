@@ -117,7 +117,7 @@ The chain is in the configuration, not in the code. A change of a model does not
 - The order of the chain and the model names are in a configuration file in `backend/`.
 - Each model has a `tier` value in the configuration: `free` or `paid`. The EVREN models are `free`. Section 5.1 uses this value for `cost_usd`.
 - A model can have a `reasoning_effort` value: `none`, `minimal`, `low`, `medium` or `high`. The gateway sends it with each request of that model. With no value, the gateway does not send it, and the provider uses its default.
-  - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (NFR-09: 8 seconds). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
+  - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (the first-part time-out is 8 seconds, section 4.2). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
 - A model can have an `enable_thinking` value: `true` or `false`. It is for a model that does not accept `reasoning_effort`. The gateway sends it as `chat_template_kwargs` of the model server. With no value, the gateway does not send it.
   - The secondary (`gemma-4-31b`) has `false`.
 - The API keys are environment variables (for example `EVREN_API_KEY`). On GCP they come from Secret Manager. They are never in the repository.
@@ -159,29 +159,30 @@ The generation code (WBS-5.3, WBS-5.4) handles it with the job rules (FR-25).
 
 | Call | Rule | Source |
 |---|---|---|
-| Question (`stream`) | The first part of the answer must come in 8 seconds. If not, go to the next provider. | NFR-09 (10 seconds) |
+| Question (`stream`) | The first part of the answer must come in 8 seconds. If not, go to the next provider. | NFR-09 (20 seconds) |
 | Question (`stream`), all attempts | If no provider started the answer after 30 seconds, stop and return an error. | Proposal |
 | Job request (`complete`) | The time-out of one request is 45 seconds or the time left until the deadline of the job, whichever is shorter. | Proposal |
 | Job, all attempts | The job has 2 minutes in total (NFR-18). The gateway gets the deadline of the job. It does not start a new attempt when less than 10 seconds are left. | NFR-18 |
 
-**Time budget of a question (NFR-09).** The 10 seconds start when the client sends the question.
-**Proposal:** the 10 seconds are split as in this table.
+**Time budget of a question (NFR-09).** At least 90% of the cited answers start within 20 seconds (team decision, 20.12.2026, #158). The 20 seconds start when the client sends the question.
+The 20 seconds are split as in this table.
 
 | Step | Time |
 |---|---|
 | API: token check, limit check, retrieval of the passages (pgvector), prompt | At most 2 seconds |
 | Gateway: first part of the answer from the first provider | At most 8 seconds |
+| Reserve: a fallback to the second provider, and the wait for the first citation marker ([rag.md](rag.md), section 8.2) | The time that is left, at least 10 seconds |
 
-The API gives the gateway the deadline `sent time + 10 seconds`.
+The API gives the gateway the deadline `sent time + 20 seconds`.
 The first-part time-out of the first provider is the time left until this deadline, at most 8 seconds.
-WBS-4.4 measures the time of retrieval. If it takes more than 2 seconds, the first-part time-out gets shorter.
+WBS-4.4 measures the time of retrieval. If it takes more than 2 seconds, the reserve gets shorter. If it takes more than 12 seconds, the first-part time-out also gets shorter.
 
-**Open point: NFR-09 during a fallback.** NFR-09 gives 10 seconds with no exception.
-When the first provider fails, the second provider starts after the first one, so the answer can start later than 10 seconds.
-The team and the Test Specification decide one of these:
+**NFR-09 during a fallback (closed, 20.12.2026, #158).** The team changed NFR-09 from 10 to 20 seconds, because the EVREN service is often too busy to answer within 10 seconds.
+The measurement of 18.12.2026 had 19 answers: 7 started within 10 seconds, 16 within 15 seconds and 18 within 20 seconds.
 
-- NFR-09 is measured in normal operation, and the fallback has its own limit (30 seconds in this draft).
-- The first-part time-out is much shorter (for example 4 seconds), so that the second provider also has time inside the 10 seconds. A slow but working provider then causes more fallbacks.
+- The 20 seconds include a fallback. NFR-09 has no exception for it.
+- The first-part time-out of the first provider stays at 8 seconds.
+- An answer that starts after 20 seconds counts in the 10% that NFR-09 allows. The limit of 30 seconds for all attempts stays.
 
 ### 4.3 After the answer started
 
@@ -328,7 +329,7 @@ The tests use mocked providers. They send no real request.
 | Primary returns `429` with `Retry-After` longer than 2 seconds: no retry, the secondary answers. | Section 4.1 |
 | Primary returns `400`: no retry, no other provider is called, the result is an error. | Section 4.1 |
 | Primary does not start the stream in 8 seconds: the secondary answers. | FR-36, NFR-09 |
-| Retrieval took 4 seconds: the first-part time-out of the primary is 6 seconds. | NFR-09, section 4.2 |
+| Retrieval took 14 seconds: the first-part time-out of the primary is 6 seconds. | NFR-09, section 4.2 |
 | Primary has a wrong API key: the secondary answers and an error log is written. | FR-36 |
 | A job request does not answer in 45 seconds: the next provider is called. | Section 4.2 |
 | A job with 30 seconds left: the time-out of the next request is 30 seconds, not 45. | NFR-18, section 4.2 |
@@ -368,7 +369,7 @@ The tests use mocked providers. They send no real request.
 | Planning run for a student over the limit | Rule-based steps (section 5.6) | WBS-6.1 (Hasan) |
 | Team budget check for a paid external fallback | Section 5.4 | Review of this PR |
 | Time-outs of 30 seconds (question) and 45 seconds (job request) | Section 4.2 | Review of this PR |
-| NFR-09 during a fallback | Two options in section 4.2 | Team decision; Test Specification |
+| NFR-09 during a fallback | The 20 seconds include a fallback (section 4.2) | Closed: team decision, 20.12.2026 (#158) |
 | Ratio of input tokens to output tokens for the blended price | 9:1 (section 3.4) | WBS-8.3 measures it |
 
 ### 8.1 Check of the EVREN models (WBS-8.3, 06.12.2026)
@@ -385,8 +386,8 @@ The check sent short Turkish questions to the EVREN chat models on a Sunday even
 
 Results:
 
-- No EVREN model other than the primary meets NFR-09 every time. The slow answers do not come from the thinking step.
-- So a question that falls back to the secondary probably does not meet NFR-09. This makes the open point "NFR-09 during a fallback" (section 4.2) a necessary team decision.
+- This check used the old limit of 10 seconds. No EVREN model other than the primary met it every time. The slow answers do not come from the thinking step.
+- So a question that falls back to the secondary can start after the limit. The team changed the limit to 20 seconds for at least 90% of the cited answers (section 4.2).
 - `glm-5.3` costs about 7 to 9 times more than the primary for each token. It was also not stable.
 - EVREN gives a price for each token of these models (`free_until` is empty). The `tier` of both models is still `free`, so `cost_usd` is 0. The team decides how the gateway records the EVREN cost (section 5.1).
 

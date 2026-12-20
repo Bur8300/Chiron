@@ -47,6 +47,7 @@ The code is in `backend/app/services/auth/`, `backend/app/api/auth.py`, `backend
 
 ### 3.1 Activation and login
 
+- **Planned (#183):** activation needs the portal ID and a valid single-use activation code (FR-02). A portal ID alone is not accepted. An unknown portal ID, a wrong, used or expired code and an active account get the same error (FR-05).
 - Activation sets the password only if the account has no password. One SQL statement does the check and the change. Two requests at the same time cannot both activate the account.
 - Login returns `login_failed` for an unknown portal ID, a wrong password and an account that is not active (FR-05).
 - For an unknown or inactive account, the API checks the password against a fixed hash. The answer then takes about the same time.
@@ -125,7 +126,7 @@ The check ignores upper and lower case.
 
 The tests are in `tests/backend/`. The team writes them before the code.
 
-- Activation: success, unknown ID, active account, two activations at the same time, weak passwords.
+- Activation: success, unknown ID, missing, wrong, used or expired code (#183), active account, two activations at the same time, weak passwords.
 - Login: the same answer for a wrong ID, a wrong password and an inactive account.
 - Web and mobile: the cookie attributes, and no refresh token in the body for `client: web`.
 - Refresh: rotation, expiry, two refreshes at the same time, reuse after 10 seconds.
@@ -138,6 +139,6 @@ The tests are in `tests/backend/`. The team writes them before the code.
 
 | Limit | Status |
 |---|---|
-| A person who knows a portal ID can activate that account first. | Accepted for v1.0 by Burak, 14.12.2026. FR-02 does not change. Chiron has only mock data. A one-time activation code is necessary before real use. The team must confirm this. |
-| Password reset uses a 14-day single-use reset code issued by a teacher or administrator (`POST /api/v1/auth/reset-password`, `#183`). | Added in the v1.1 working-copy update of `FR-02`; avoids storing personal e-mail or phone numbers (NFR-04). |
+| The code on `main` still activates an account with only a portal ID. | **Not accepted** (team decision, 20.12.2026). This replaces the decision of 14.12.2026. FR-02 now needs a single-use activation code. #183 builds it. |
+| There is no password reset yet. | FR-02 now asks for it. #183 builds `POST /api/v1/auth/reset-password` with a 14-day single-use reset code from a teacher or administrator. Chiron then needs no e-mail address or phone number (NFR-04). |
 | A test with the real login pages needs users in the database. | WBS-3.3 imports them. |

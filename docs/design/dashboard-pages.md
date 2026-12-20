@@ -34,6 +34,9 @@ The subject filter affects grades only. Token usage covers all subjects.
 The class filter affects both tables. StudentRef provides the class name without a class ID.
 The page filters the authorized rows by that name. Classes with identical names would share a filter.
 
+A separate page, UI-10, will show the course-level analytics, the anonymous school average and the CSV export (#189, #194).
+See the [dashboard design](dashboard.md), section 3.1.
+
 ## Limits
 
 This issue covers the two read-only dashboards. Account and assignment changes use a separate route.
