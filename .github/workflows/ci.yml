@@ -98,6 +98,40 @@ jobs:
           retention-days: 30
       - run: npm run build
 
+  # The Android debug APK (WBS-12.3, docs/design/mobile.md section 4.9).
+  # Uses the shared debug keystore in frontend/android/app/debug.keystore and requires no secrets.
+  android-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VITE_API_BASE_URL: ${{ vars.CHIRON_API_URL || 'https://chiron-api-14186121435.europe-west1.run.app' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Build Android debug APK
+        working-directory: frontend/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chiron-android-debug-apk
+          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
   # The Docker image of the API and the worker (WBS-9.2). A broken Dockerfile fails the PR.
   image:
     runs-on: ubuntu-latest

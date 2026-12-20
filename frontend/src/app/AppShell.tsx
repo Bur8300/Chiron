@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
+import { registerBackHandler } from "../mobile/back-stack";
 import { pageRoutes, roleHome, type Role } from "./routes";
 
 export function AppShell({ role }: { role: Role }) {
@@ -29,6 +30,15 @@ export function AppShell({ role }: { role: Role }) {
     setMenuOpen(false);
     menuButton.current?.focus();
   }
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    return registerBackHandler(() => {
+      setMenu({ locationKey: location.key, open: false });
+      menuButton.current?.focus();
+      return true;
+    });
+  }, [menuOpen, location.key]);
 
   return (
     <div

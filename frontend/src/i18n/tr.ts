@@ -326,6 +326,13 @@ export const tr = {
     importStatus: {waiting:"Sırada",running:"İçe aktarılıyor",done:"İçe aktarma tamamlandı",failed:"İçe aktarma başarısız"},
     none: "Atanmamış", importError: "İçe aktarma başlatılamadı. Servisin hazır olduğunu kontrol et.",
   },
+  mobile: {
+    offline: "İnternet bağlantısı yok. Bağlantı geri geldiğinde devam edebilirsin.",
+    retry: "Tekrar dene",
+    noPdfViewer: "Cihazında PDF açabilen bir uygulama bulunamadı.",
+    webviewOutdated:
+      "Bu uygulama için güncel bir Android System WebView (Chrome 111 veya üzeri) gerekir. Lütfen Google Play üzerinden Android System WebView uygulamasını güncelle.",
+  },
   notFound: {
     title: "Bu sayfayı bulamadık.",
     description:

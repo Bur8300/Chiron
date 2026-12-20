@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createWebApi } from "../api/client";
 import type { components } from "../api/generated/schema";
 import { tr } from "../i18n/tr";
+import {
+  createDefaultMobileRuntime,
+  type MobileRuntime,
+} from "../mobile/runtime";
 import type { Role } from "./routes";
 
 type User = components["schemas"]["User"];
@@ -21,7 +25,13 @@ function validUser(user: User | undefined): user is User {
     typeof user.portal_id === "string"
   );
 }
-export function useSession(fetch?: RequestFetch) {
+export function useSession(
+  fetch?: RequestFetch,
+  mobileOverride?: MobileRuntime,
+) {
+  const [mobile] = useState<MobileRuntime>(
+    () => mobileOverride ?? createDefaultMobileRuntime(),
+  );
   const [session, setSession] = useState<Session>({ status: "loading" });
   const [notice, setNotice] = useState("");
   const [logoutState, setLogoutState] = useState<"idle" | "pending" | "failed">(
@@ -36,7 +46,13 @@ export function useSession(fetch?: RequestFetch) {
   // oxlint-disable-next-line react/refs
   const [api] = useState(() =>
     createWebApi({
+      baseUrl: mobile.apiBaseUrl,
       fetch,
+      client: mobile.native ? "mobile" : "web",
+      refreshTokenStore: mobile.refreshTokenStore,
+      onLogoutCleanup: mobile.files
+        ? () => mobile.files!.clearSummaryCache()
+        : undefined,
       onSessionExpired() {
         control.current.generation++;
         control.current.request?.abort();
@@ -129,5 +145,14 @@ export function useSession(fetch?: RequestFetch) {
       control.current.logoutFlight = false;
     }
   }
-  return { session, api, authenticate, logout, logoutState, notice, restore };
+  return {
+    session,
+    api,
+    mobile,
+    authenticate,
+    logout,
+    logoutState,
+    notice,
+    restore,
+  };
 }
