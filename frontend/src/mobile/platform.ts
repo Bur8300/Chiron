@@ -1,5 +1,15 @@
 import { Capacitor } from "@capacitor/core";
 
+declare global {
+  interface ImportMetaEnv {
+    readonly VITE_API_BASE_URL?: string;
+  }
+
+  interface ImportMeta {
+    readonly env: ImportMetaEnv;
+  }
+}
+
 export type PlatformKind = "android" | "ios" | "web";
 
 export const MIN_ANDROID_WEBVIEW_CHROME = 111;
@@ -15,10 +25,8 @@ export function getPlatform(): PlatformKind {
 }
 
 function envApiBaseUrl(): string | undefined {
-  const meta = import.meta as ImportMeta & {
-    env?: Record<string, string | undefined>;
-  };
-  return meta.env?.VITE_API_BASE_URL;
+  // Direct static access so Vite replaces import.meta.env.VITE_API_BASE_URL at build time.
+  return import.meta.env.VITE_API_BASE_URL;
 }
 
 /**

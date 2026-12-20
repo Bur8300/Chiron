@@ -39,6 +39,7 @@ function deferred<T>() {
 afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -255,4 +256,9 @@ test("platform helpers enforce HTTPS API origin on native and Android WebView >=
   expect(isAndroidWebViewOutdated("android", modernAndroidUa)).toBe(false);
   expect(isAndroidWebViewOutdated("ios", oldAndroidUa)).toBe(false);
   expect(isAndroidWebViewOutdated("web", oldAndroidUa)).toBe(false);
+});
+
+test("resolveApiBaseUrl reads import.meta.env.VITE_API_BASE_URL by default", () => {
+  vi.stubEnv("VITE_API_BASE_URL", "https://api.chiron.example");
+  expect(resolveApiBaseUrl(true)).toBe("https://api.chiron.example");
 });
