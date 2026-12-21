@@ -222,3 +222,28 @@ def test_each_large_source_keeps_passages(app_database, sql):
     assert sum(count_tokens(p.text) for p in passages) <= budget
     assert any(p.text in first for p in passages)
     assert any(p.text in second for p in passages)
+
+
+def test_ranked_passages_fill_the_budget_topic_by_topic(app_database, sql):
+    """#184: the best passage of each topic first, then the second one. The result keeps the
+    order of the file and stays in the budget."""
+    seed(sql, {})
+    add_source(sql, SOURCE_C)
+    add_passages(sql, SOURCE_C, [f"kelime{n} " * 20 for n in range(6)])
+    ids = [r["id"] for r in sql("SELECT id FROM passages ORDER BY position")]
+    ranked = [[ids[5], ids[4]], [ids[0], ids[1]]]
+    size = count_tokens(("kelime0 " * 20).strip())
+
+    texts = [p.text.split()[0] for p in load([SOURCE_C], ranked=ranked, budget=int(size * 3.5))]
+
+    assert texts == ["kelime0", "kelime4", "kelime5"]
+
+
+def test_a_ranked_short_passage_is_left_out(app_database, sql):
+    seed(sql, {})
+    add_source(sql, SOURCE_C)
+    add_passages(sql, SOURCE_C, ["bir", "iki", "dipnot", "uc"], short=(3,))
+    ids = [r["id"] for r in sql("SELECT id FROM passages ORDER BY position")]
+
+    assert [p.text for p in load([SOURCE_C], ranked=[[ids[2], ids[3]]])] == ["uc"]
+    assert load([SOURCE_C], ranked=[[]]) == []

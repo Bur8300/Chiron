@@ -2673,15 +2673,23 @@ components:
               items:
                 type: string
                 format: uuid
-              description: Optional topic filter for scoped summaries.
+              description: |
+                Topics of the course. The summary is only about these topics. An empty list means all topics.
+                For a topic of another course, the API returns `404` (`topic_not_found`).
+                If the sources have nothing about the topics, the job fails with `topics_not_found`.
             style:
               type: string
               enum: [quick_review, detailed, exam_prep]
               default: detailed
+              description: |
+                `quick_review`: at most 2 pages with short points. `detailed`: full explanations.
+                `exam_prep`: definitions, comparison tables, common mistakes and exam questions.
             custom_prompt:
               type: [string, "null"]
               maxLength: 800
-              description: Optional student instruction (up to 800 characters).
+              description: |
+                A wish of the student about the focus or the wording (up to 800 characters). It cannot change the rules of the summary (NFR-07).
+                The API removes spaces at both ends. An empty text is the same as `null`.
     CreateTeacherSummaryRequest:
       allOf:
         - $ref: "#/components/schemas/CreateSummaryRequest"
