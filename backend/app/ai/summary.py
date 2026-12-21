@@ -86,7 +86,7 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
     by_index = {passage.index: passage for passage in passages}
 
     messages = summary_messages(course.name, passages)
-    answer = await _ask(job, messages, deadline)
+    answer = await _ask(job, course.id, messages, deadline)
     try:
         content = parse_summary(answer.text, by_index)
     except InvalidSummary as error:
@@ -94,7 +94,7 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
             raise _error("invalid_ai_output") from error
         log.warning("Summary job %s: invalid answer, one corrective request.", job.id)
         messages += correction_message(answer.text, str(error)[:500])
-        answer = await _ask(job, messages, deadline)
+        answer = await _ask(job, course.id, messages, deadline)
         try:
             content = parse_summary(answer.text, by_index)
         except InvalidSummary as second:
@@ -118,10 +118,10 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
     await _save(job, summary.id, pdf)
 
 
-async def _ask(job: Job, messages: list[dict], deadline: datetime) -> Answer:
+async def _ask(job: Job, course_id: uuid.UUID, messages: list[dict], deadline: datetime) -> Answer:
     try:
         return await ai_gateway.get_gateway().complete(
-            job.user_id, "summary", messages, deadline, job.id
+            job.user_id, "summary", messages, deadline, job.id, course_id
         )
     except TokenLimitReached as error:
         raise _error("token_limit_reached") from error

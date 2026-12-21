@@ -176,7 +176,7 @@ async def _answer_events(
         if passages:  # Otherwise no passage fits: no LLM request (FR-19).
             marker_filter = MarkerFilter(range(1, len(passages) + 1))
             messages = build_messages(request.question, passages)
-            parts = gateway.stream(user.id, "question", messages, deadline)
+            parts = gateway.stream(user.id, "question", messages, deadline, course_id)
             async with aclosing(parts):
                 async for part in parts:
                     if text := marker_filter.feed(part):

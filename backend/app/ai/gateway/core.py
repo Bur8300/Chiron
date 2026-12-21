@@ -33,7 +33,9 @@ from app.ai.gateway.usage import UsageRecord, UsageStore, day_window, month_wind
 # and the error codes. They never have the prompts, the answers or the student.
 log = logging.getLogger("chiron.ai.gateway")
 
-PURPOSES = ("question", "summary", "quiz", "study_plan")  # the token_purpose type
+PURPOSES = ("question", "summary", "quiz", "study_plan", "teacher_quiz", "teacher_summary")
+# A teacher request is recorded under the teacher and does not use the student limits (#189).
+TEACHER_PURPOSES = ("teacher_quiz", "teacher_summary")
 EVREN = "evren"
 
 # Section 4.1 and 4.2.
@@ -156,10 +158,11 @@ class Gateway:
         purpose: str,
         messages: list[dict],
         deadline: datetime,
+        course_id: uuid.UUID | None = None,
     ) -> AsyncIterator[str]:
         """Answer a question in parts (section 2). `deadline` is the sent time + 20 seconds."""
         _check_purpose(purpose)
-        await self._check_limits(student_id)
+        await self._check_limits_for(student_id, purpose)
         start = self._clock()
         total_end = start + timedelta(seconds=QUESTION_TOTAL)
 
@@ -215,7 +218,7 @@ class Gateway:
             else:
                 prompt = self._count(_prompt_text(messages))
                 completion = self._count("".join(received))
-            await self._record(student_id, purpose, None, model, prompt, completion)
+            await self._record(student_id, purpose, None, model, prompt, completion, course_id)
 
     async def complete(
         self,
@@ -224,10 +227,11 @@ class Gateway:
         messages: list[dict],
         deadline: datetime,
         job_id: uuid.UUID | None,
+        course_id: uuid.UUID | None = None,
     ) -> Answer:
         """Give the full answer for a job (section 2). `deadline` is the end of the job."""
         _check_purpose(purpose)
-        await self._check_limits(student_id)
+        await self._check_limits_for(student_id, purpose)
 
         def budget(first_provider: bool) -> float | None:
             left = (deadline - self._clock()).total_seconds()
@@ -256,7 +260,7 @@ class Gateway:
         else:
             prompt = self._count(_prompt_text(messages))
             output = self._count(completion.text)
-        await self._record(student_id, purpose, job_id, model, prompt, output)
+        await self._record(student_id, purpose, job_id, model, prompt, output, course_id)
         return Answer(completion.text, model.provider, model.model, prompt, output)
 
     # ------------------------------------------------------------ provider chain
@@ -317,6 +321,10 @@ class Gateway:
         """
         await self._check_limits(student_id)
 
+    async def _check_limits_for(self, user_id: uuid.UUID, purpose: str) -> None:
+        if purpose not in TEACHER_PURPOSES:
+            await self._check_limits(user_id)
+
     async def _check_limits(self, student_id: uuid.UUID) -> None:
         """Section 5.2: the monthly and the daily limit of the student, before the request."""
         now = self._clock()
@@ -360,7 +368,9 @@ class Gateway:
 
     # ------------------------------------------------------------ records
 
-    async def _record(self, student_id, purpose, job_id, model, prompt: int, completion: int):
+    async def _record(
+        self, student_id, purpose, job_id, model, prompt: int, completion: int, course_id=None
+    ):
         if prompt + completion <= 0:
             return
         cost = Decimal(0) if model.tier == "free" else self._price(model, prompt, completion)
@@ -375,6 +385,7 @@ class Gateway:
                 completion_tokens=completion,
                 cost_usd=cost,
                 created_at=self._clock(),
+                course_id=course_id,
             )
         )
         log.info(

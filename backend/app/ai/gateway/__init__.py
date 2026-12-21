@@ -50,9 +50,13 @@ def get_gateway() -> Gateway:
 
 
 def stream(
-    student_id: uuid.UUID, purpose: str, messages: list[dict], deadline: datetime
+    student_id: uuid.UUID,
+    purpose: str,
+    messages: list[dict],
+    deadline: datetime,
+    course_id: uuid.UUID | None = None,
 ) -> AsyncIterator[str]:
-    return get_gateway().stream(student_id, purpose, messages, deadline)
+    return get_gateway().stream(student_id, purpose, messages, deadline, course_id)
 
 
 async def complete(
@@ -61,5 +65,6 @@ async def complete(
     messages: list[dict],
     deadline: datetime,
     job_id: uuid.UUID | None,
+    course_id: uuid.UUID | None = None,
 ) -> Answer:
-    return await get_gateway().complete(student_id, purpose, messages, deadline, job_id)
+    return await get_gateway().complete(student_id, purpose, messages, deadline, job_id, course_id)
