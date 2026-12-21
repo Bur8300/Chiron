@@ -63,6 +63,11 @@ async function credentials(activation = false) {
     await screen.findByLabelText("Portal kimliği"),
     "OGR-1001",
   );
+  if (activation)
+    await userEvent.type(
+      screen.getByLabelText("Aktivasyon kodu"),
+      " abcd-2345 ",
+    );
   await userEvent.type(
     screen.getByLabelText(activation ? "Yeni şifre" : "Şifre", { exact: true }),
     "test-password",
@@ -138,10 +143,43 @@ test("activation validates confirmation and uses the imported-account endpoint",
   );
   await credentials(true);
   await screen.findByRole("link", { name: "Hesabım" });
-  expect(
-    fetch.mock.calls.filter(([r]) => r.url.endsWith("/activate")),
-  ).toHaveLength(1);
+  const calls = fetch.mock.calls.filter(([r]) => r.url.endsWith("/activate"));
+  expect(calls).toHaveLength(1);
+  expect(await calls[0][0].clone().json()).toEqual({
+    portal_id: "OGR-1001",
+    activation_code: "abcd-2345",
+    password: "test-password",
+    client: "web",
+  });
   expect(screen.queryByText("Kayıt ol")).toBeNull();
+});
+test("activation asks for the one-time code before it sends a request", async () => {
+  const fetch = open("/hesap-etkinlestir");
+  await userEvent.type(
+    await screen.findByLabelText("Portal kimliği"),
+    "OGR-1001",
+  );
+  await userEvent.type(screen.getByLabelText("Yeni şifre"), "test-password");
+  await userEvent.type(
+    screen.getByLabelText("Şifreyi tekrar yaz"),
+    "test-password",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Hesabını etkinleştir" }),
+  );
+  expect(
+    screen
+      .getByRole("link", { name: "Aktivasyon kodunu yaz." })
+      .getAttribute("href"),
+  ).toBe("#activation-code");
+  expect(fetch.mock.calls.some(([r]) => r.url.endsWith("/activate"))).toBe(
+    false,
+  );
+});
+test("login has no activation code field", async () => {
+  open();
+  await screen.findByLabelText("Portal kimliği");
+  expect(screen.queryByLabelText("Aktivasyon kodu")).toBeNull();
 });
 test("activation refuses mismatched passwords locally", async () => {
   const fetch = open("/hesap-etkinlestir");
@@ -512,6 +550,38 @@ test("older questions use the course cursor and retain the current page", async 
     fetch.mock.calls.some(([r]) => r.url.endsWith("/c/questions?cursor=older")),
   ).toBe(true);
   expect(screen.getByText("Mol nedir?")).toBeTruthy();
+});
+
+test("password reset sends only the reset code and opens the account", async () => {
+  const fetch = open("/giris", (r) =>
+    r.url.endsWith("/refresh")
+      ? problem()
+      : r.url.endsWith("/reset-password")
+        ? token()
+        : account(),
+  );
+  await userEvent.click(await screen.findByText("Şifremi unuttum"));
+  for (const [field, value] of [
+    ["Portal kimliği", "OGR-1001"],
+    ["Şifre sıfırlama kodu", "ABCD-1234"],
+    ["Yeni şifre", "test-password"],
+    ["Şifreyi tekrar yaz", "test-password"],
+  ] as const) {
+    await userEvent.type(screen.getByLabelText(field), value);
+  }
+  await userEvent.click(
+    screen.getByRole("button", { name: "Kod ile sıfırla" }),
+  );
+  await screen.findByRole("link", { name: "Hesabım" });
+  const request = fetch.mock.calls.find(([r]) =>
+    r.url.endsWith("/reset-password"),
+  )?.[0];
+  expect(await request?.clone().json()).toEqual({
+    portal_id: "OGR-1001",
+    client: "web",
+    reset_code: "ABCD-1234",
+    password: "test-password",
+  });
 });
 
 test("Android back dismisses the passage before leaving the conversation", async () => {
