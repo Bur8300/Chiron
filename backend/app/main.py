@@ -26,6 +26,7 @@ from app.api import (
     summaries,
 )
 from app.api.problems import ProblemError, http_problem, problem_response, validation_problem
+from app.db.session import close_engine
 from app.services.auth.passwords import dummy_hash
 from app.services.auth.rate_limit import TooManyAttempts
 from app.services.auth.sessions import jwt_secret
@@ -40,6 +41,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Make it now, so that the first login with an unknown portal ID is not slower (FR-05).
     dummy_hash()
     yield
+    # Close the database connections in this event loop, before it stops (#222).
+    await close_engine()
 
 
 def add_cors(api: FastAPI) -> None:
