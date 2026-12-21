@@ -1,6 +1,6 @@
 import { useMaterialRequest } from "./useMaterialRequest";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
@@ -14,8 +14,7 @@ const date = new Intl.DateTimeFormat("tr-TR", {
   dateStyle: "medium",
   timeStyle: "short",
 });
-const panel =
-  "grid min-w-0 gap-4 source-picker p-6";
+const panel = "grid min-w-0 gap-4 source-picker p-6";
 
 export function MaterialsPage({ page }: { page: Page }) {
   const { api } = useAuth();
@@ -97,7 +96,10 @@ export function MaterialsPage({ page }: { page: Page }) {
 
 function Workspace({ courseId, page }: { courseId: string; page: Page }) {
   const { api } = useAuth();
+  const { state } = useLocation();
   const quiz = page === "quizzes";
+  const ui = tr.studyUI;
+  const [shared, setShared] = useState(false);
   const [items, setItems] = useState<Item[]>();
   const [sources, setSources] = useState<Schema["Source"][]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -129,14 +131,29 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
           return;
         }
         setSources(files.data);
+        if (!attempt && Array.isArray(state?.sourceIds))
+          setSelected(
+            files.data
+              .filter(
+                (file) =>
+                  file.status === "ready" && state.sourceIds.includes(file.id),
+              )
+              .map((file) => file.id),
+          );
         setItems(history.data);
       })
       .catch(() => {
         if (!load.signal.aborted) setError(copy.loadError);
       });
     return () => load.abort();
-  }, [api, courseId, endpoint, attempt]);
+  }, [api, courseId, endpoint, attempt, state]);
   const ready = sources.filter((s) => s.status === "ready");
+  const archive =
+    items?.filter(
+      (item) =>
+        ("submitted" in item ? !!item.assignment_id : !!item.is_shared) ===
+        shared,
+    ) ?? [];
   function refresh() {
     setSelected([]);
     setItems(undefined);
@@ -150,13 +167,16 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
     try {
       const { data, error } = await api.client.POST(endpoint, {
         params: { path },
-        body: { source_ids: selected },
+        body: {
+          source_ids: selected,
+        },
         signal: startRequest(),
       });
       if (!data) {
         setError(error?.detail || copy.failed);
         return;
       }
+      setShared(false);
       setItems((rows) => [data, ...(rows ?? [])]);
       setSelected([]);
     } catch {
@@ -239,13 +259,33 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
           </section>
           <section className="work-list min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl font-bold">{quiz?copy.quizArchive:copy.summaryArchive}</h2>
+              <h2 className="text-xl font-bold">
+                {quiz ? copy.quizArchive : copy.summaryArchive}
+              </h2>
               <button className="text-button" disabled={busy} onClick={refresh}>
                 {copy.refresh}
               </button>
             </div>
-            {!items.length && <p className="text-(--muted)">{copy.empty}</p>}
-            {items.map((item) => (
+            <div className="flex flex-wrap gap-2 my-3">
+              {[false, true].map((flag) => (
+                <button
+                  key={String(flag)}
+                  className="choice"
+                  aria-pressed={shared === flag}
+                  onClick={() => setShared(flag)}
+                >
+                  {quiz
+                    ? flag
+                      ? ui.assigned
+                      : ui.practice
+                    : flag
+                      ? ui.teacher
+                      : ui.mine}
+                </button>
+              ))}
+            </div>
+            {!archive.length && <p className="text-(--muted)">{copy.empty}</p>}
+            {archive.map((item) => (
               <JobRow
                 key={item.id}
                 item={item}
@@ -336,6 +376,15 @@ function JobRow({
     <article className="work-row grid gap-2 border-t border-(--border) py-5">
       <h3 className="font-semibold">{files || copy.missing}</h3>
       <div className="flex flex-wrap justify-between gap-2 text-sm">
+        {"assignment_id" in item &&
+          item.assignment_id &&
+          "due_at" in item &&
+          typeof item.due_at === "string" &&
+          Number.isFinite(Date.parse(item.due_at)) && (
+            <time className="choice" dateTime={item.due_at}>
+              {tr.studyUI.due} · {date.format(new Date(item.due_at))}
+            </time>
+          )}
         <time className="text-(--muted)" dateTime={item.created_at}>
           {date.format(new Date(item.created_at))}
         </time>

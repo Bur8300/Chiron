@@ -1,3 +1,4 @@
+import "./dialog";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -35,6 +36,8 @@ const result = {
     is_correct: q.id === "0",
     citation: {
       passage_id: "p",
+      source_id: "a",
+      marker: 1,
       source_file_name: "Not.pdf",
       location: { page: 4 },
     },
@@ -123,7 +126,8 @@ test("submit once with blanks, display topic scores and open a passage", async (
       body = await r.json();
       return result;
     }
-    if (r.url.endsWith("/passages/p")) return { text: "Örnek pasaj" };
+    if (r.url.endsWith("/passages/p"))
+      return { id: "p", source_id: "a", text: "Örnek pasaj" };
     return r.url.endsWith("/quizzes/i") ? quiz : [quiz];
   });
   await userEvent.click(await screen.findByText("Sınavı çöz"));

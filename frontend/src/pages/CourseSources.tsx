@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
 
 type Source = components["schemas"]["Source"];
+import { shortName } from "../components/short-name";
 const copy = tr.library;
 const maxSources = 20;
 const fileSize = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
@@ -30,7 +31,9 @@ export function CourseSources({
   const [busy, setBusy] = useState<"upload" | "delete" | "download">();
   const [confirm, setConfirm] = useState<string>();
   const controller = useRef<AbortController | null>(null);
-  const full = (sources?.length ?? 0) >= maxSources;
+  const [shared, setShared] = useState(false);
+  const visible = sources?.filter((s) => Boolean(s.shared_by) === shared) ?? [];
+  const full = (sources?.filter((s) => !s.shared_by).length ?? 0) >= maxSources;
 
   useEffect(() => {
     const current = new AbortController();
@@ -180,7 +183,7 @@ export function CourseSources({
         <h2 className="text-xl font-bold">{copy.files}</h2>
         {sources && (
           <span className="shrink-0 rounded-full bg-(--soft) px-3 py-1 text-sm font-semibold text-(--primary-dark)">
-            {sources.length} / {maxSources}
+            {sources.filter((s) => !s.shared_by).length} / {maxSources}
           </span>
         )}
       </div>
@@ -200,8 +203,27 @@ export function CourseSources({
         <p role="status">{copy.loading}</p>
       ) : (
         <>
-          {manage && (
-            <div className="upload-band flex flex-wrap items-center gap-4 p-5">
+          <div className="flex flex-wrap gap-2">
+            {[false, true].map((flag) => (
+              <button
+                key={String(flag)}
+                className="choice"
+                aria-pressed={flag === shared}
+                onClick={() => setShared(flag)}
+              >
+                {flag ? tr.studyUI.shared : tr.studyUI.own}
+              </button>
+            ))}
+          </div>
+          {manage && !shared && (
+            <div
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (!busy && !full) choose(e.dataTransfer.files[0]);
+              }}
+              className="upload-band border-2 border-dashed border-(--input-border) flex flex-wrap items-center gap-4 p-5"
+            >
               <div className="grid min-w-0 flex-1 basis-48 gap-1">
                 <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-lg border border-(--primary) bg-white px-4 py-2 font-bold text-(--primary-dark) focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--primary) hover:bg-(--soft) has-disabled:cursor-not-allowed has-disabled:opacity-60">
                   <Icon name="file" />
@@ -217,6 +239,9 @@ export function CourseSources({
                     }}
                   />
                 </label>
+                <span className="text-sm text-(--muted)">
+                  {tr.studyUI.drop}
+                </span>
                 {file && (
                   <strong>
                     {file.name} · {size(file.size)}
@@ -236,17 +261,19 @@ export function CourseSources({
             </div>
           )}
           <div aria-live="polite">
-            {!sources.length ? (
+            {!visible.length ? (
               <p className="text-(--muted)">{copy.noFiles}</p>
             ) : (
               <ul className="divide-y divide-(--border)">
-                {sources.map((s) => (
+                {visible.map((s) => (
                   <li
                     key={s.id}
                     className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3"
                   >
                     <div className="min-w-0 flex-1 basis-44">
-                      <strong>{s.file_name}</strong>
+                      <strong title={s.file_name} className="wrap-anywhere">
+                        {shortName(s.file_name)}
+                      </strong>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-(--muted)">
                         {size(s.size_bytes)}
                         <span
@@ -268,8 +295,16 @@ export function CourseSources({
                       )}
                     </div>
                     {manage &&
+                      !s.shared_by &&
                       (confirm === s.id ? (
-                        <div className="w-full rounded-lg bg-(--canvas) p-3">
+                        <dialog
+                          aria-label={copy.confirm}
+                          ref={(node) => {
+                            if (node && !node.open) node.showModal();
+                          }}
+                          onCancel={() => setConfirm(undefined)}
+                          className="m-auto max-w-sm rounded-xl bg-white p-6 backdrop:bg-black/40"
+                        >
                           <p>{copy.confirm}</p>
                           <div className="flex flex-wrap gap-4">
                             <button
@@ -287,7 +322,7 @@ export function CourseSources({
                               {copy.delete}
                             </button>
                           </div>
-                        </div>
+                        </dialog>
                       ) : (
                         <div className="flex gap-4">
                           <button
