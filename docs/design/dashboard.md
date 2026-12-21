@@ -64,8 +64,7 @@ The team decided on 20.12.2026 that the anonymous school average and the CSV exp
 - `GET /api/v1/dashboard/token-analytics` gives the usage for a period, for each course and for each day.
 - A teacher sees the breakdown for the own subject and the overall monthly quota percentage of each assigned student. The teacher does not see the details of other subjects (`FR-07`).
 - An administrator sees all courses of the assigned students.
-- Teachers and administrators see the anonymous school average (Product Owner decision, 20.12.2026). The API returns it only when at least 15 students have data. With 14 students it returns no average.
-  The average is one anonymous number for the whole school. It is not split by subject or by student, so a teacher does not see the details of other subjects (`FR-07`).
+- The API returns the anonymous school average only when at least 15 students have data. With 14 students it returns no average.
 - The CSV export uses the same filters and access rules as the JSON report.
 - `GET /api/v1/dashboard/token-usage` stays as it is.
 
