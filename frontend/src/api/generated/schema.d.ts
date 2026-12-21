@@ -1042,6 +1042,7 @@ export interface paths {
          * Issue a single-use activation or password reset code for a user
          * @description Creates a 14-day single-use `XXXX-XXXX` code and returns the plaintext code once.
          *     Any previous active code of the same purpose for the user is invalidated.
+         *     `activation` is for an account that is not active, `password_reset` for an active account.
          */
         post: operations["createAccessCode"];
         delete?: never;
@@ -3641,6 +3642,19 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description The user cannot use a code of this purpose:
+             *     - `account_already_active`: an `activation` code for an active account.
+             *     - `account_not_active`: a `password_reset` code for an account that is not active.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             422: components["responses"]["ValidationError"];
         };
     };

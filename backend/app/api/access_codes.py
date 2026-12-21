@@ -87,6 +87,10 @@ async def create_access_code(
     session: Session,
 ) -> IssuedAccessCode:
     users = list(await session.scalars(codes.users_in_scope(staff).where(User.id == user_id)))
+    if users and (body.purpose == "activation") == (users[0].password_hash is not None):
+        if body.purpose == "activation":
+            raise ProblemError(409, "account_already_active", "Bu hesap zaten etkin.")
+        raise ProblemError(409, "account_not_active", "Bu hesap henüz etkinleştirilmedi.")
     issued = await _issue(session, response, staff, users, body.purpose)
     if not issued:
         # The same answer for a person outside the scope and for an unknown ID.

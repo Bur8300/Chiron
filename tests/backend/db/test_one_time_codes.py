@@ -139,11 +139,30 @@ def test_two_codes_at_the_same_time_leave_one_active_code(client, db):
 
 
 def test_a_new_code_does_not_change_the_code_of_another_purpose_or_user(client, db):
-    for user, purpose in [(ELIF, "activation"), (ELIF, "password_reset"), (IRMAK, "activation")]:
-        assert issue(client, user, purpose).status_code == 201
+    unused = "SELECT count(*) AS n FROM activation_codes WHERE used_at IS NULL"
+    for user in (ELIF, IRMAK):
+        assert issue(client, user).status_code == 201
+    # Elif is active now. The unused activation code stays in the table.
+    db(f"UPDATE users SET password_hash = 'x', activated_at = now() WHERE id = '{ELIF}'")
+    assert issue(client, ELIF, "password_reset").status_code == 201
 
-    assert issue(client, ELIF).status_code == 201
-    assert db("SELECT count(*) AS n FROM activation_codes")[0]["n"] == 3
+    assert issue(client, ELIF, "password_reset").status_code == 201
+    assert db(unused)[0]["n"] == 3
+
+
+def test_a_code_that_the_user_cannot_use_is_refused(client, db, active):
+    """The same rule as for the bulk request, but with an answer that tells the reason."""
+    before = db("SELECT count(*) AS n FROM activation_codes")
+
+    for user, purpose, code in [
+        (ELIF, "activation", "account_already_active"),
+        (IRMAK, "password_reset", "account_not_active"),
+    ]:
+        response = issue(client, user, purpose)
+        assert (response.status_code, response.json()["code"]) == (409, code)
+    # A person outside the scope stays unknown, also with a wrong purpose (FR-07).
+    assert issue(client, CAN, "password_reset").status_code == 404
+    assert db("SELECT count(*) AS n FROM activation_codes") == before
 
 
 def test_an_administrator_gives_a_code_to_a_teacher_of_the_group(client):

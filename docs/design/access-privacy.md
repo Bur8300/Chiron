@@ -47,6 +47,7 @@ The code is in `backend/app/services/auth/codes.py` (#183).
 - The API shows the code one time, when it creates the code. The database keeps only the hash. The hash is Argon2id, as for a password, because a fast hash of a short code is easy to break.
 - A teacher creates codes only for assigned students. An administrator creates codes only for the students and teachers of the own group (FR-07).
 - A request for a class or a list of users gives codes only to users in the scope who can use them: activation codes for accounts that are not active, and reset codes for active accounts. The API leaves out the other users without an error.
+- A request for one user has the same rule. If the user cannot use the code, the API answers `409` with `account_already_active` or `account_not_active`, so the teacher knows the reason.
 - The setup import prints an activation code for each administrator who is not active. It does not write the codes to the log of the application. On Cloud Run, the output of the job is in Cloud Logging (`infra/README.md`, step 11).
 - A password reset ends all sessions of the user on all devices.
 - The API gives the same error for an unknown portal ID and for a wrong, used or expired code (FR-05).

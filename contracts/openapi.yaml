@@ -1717,6 +1717,7 @@ paths:
       description: |
         Creates a 14-day single-use `XXXX-XXXX` code and returns the plaintext code once.
         Any previous active code of the same purpose for the user is invalidated.
+        `activation` is for an account that is not active, `password_reset` for an active account.
       operationId: createAccessCode
       x-roles: [teacher, administrator]
       x-access: assigned
@@ -1739,6 +1740,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            The user cannot use a code of this purpose:
+            - `account_already_active`: an `activation` code for an active account.
+            - `account_not_active`: a `password_reset` code for an account that is not active.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "422":
           $ref: "#/components/responses/ValidationError"
 
