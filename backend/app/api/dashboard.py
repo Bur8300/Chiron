@@ -55,10 +55,15 @@ class TopicPerformanceOut(BaseModel):
     topic: TopicOut
     subject: SubjectOut
     success_rate: float = Field(ge=0, le=100)
+    # Left out when the topic has only one assessment (the contract has no null trend).
+    trend: Literal["up", "down", "flat"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
 class StudentPerformanceOut(BaseModel):
     student: StudentRef
+    assigned_quiz_average: float | None = Field(default=None, ge=0, le=100)
     topics: list[TopicPerformanceOut]
 
 

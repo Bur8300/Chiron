@@ -13,9 +13,13 @@ from sqlalchemy import Select, String, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
+    Assessment,
     AssessmentTopic,
     Course,
     Grade,
+    Quiz,
+    QuizAssignment,
+    QuizAttempt,
     SchoolClass,
     StudentAdministrator,
     StudentTeacher,
@@ -27,6 +31,9 @@ from app.db.models import (
 )
 
 ISTANBUL = ZoneInfo("Europe/Istanbul")
+# A change of less than this many points between the last two assessments is "flat" (decision
+# of Berkay, 21.12.2026; #189).
+TREND_FLAT_POINTS = 5
 
 
 def date_range_window(from_date: date, to_date: date) -> tuple[datetime, datetime]:
@@ -109,10 +116,15 @@ async def _fetch_performances(
         return []
 
     by_student: dict[uuid.UUID, dict[str, Any]] = {
-        student.id: {"student": _student_ref(student, class_name), "topics": []}
+        student.id: {
+            "student": _student_ref(student, class_name),
+            "assigned_quiz_average": None,
+            "topics": [],
+        }
         for student, class_name in students
     }
     effective_subject = staff.subject_id if staff.role == "teacher" else subject_id
+    trends = await _trends(session, list(by_student), effective_subject)
 
     rates_query = (
         select(
@@ -161,10 +173,67 @@ async def _fetch_performances(
                 "topic": {"id": row.topic_id, "name": row.topic_name},
                 "subject": {"id": row.subject_id, "name": row.subject_name},
                 "success_rate": compute_success_rate(row.earned, row.maximum),
+                "trend": trends.get((row.student_id, row.topic_id)),
             }
         )
 
+    quiz_scores = (
+        select(QuizAttempt.student_id, func.avg(Quiz.score))
+        .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
+        .join(QuizAssignment, QuizAssignment.id == QuizAttempt.assignment_id)
+        .join(Course, Course.id == QuizAssignment.course_id)
+        .where(QuizAttempt.student_id.in_(by_student.keys()), Quiz.score.is_not(None))
+        .group_by(QuizAttempt.student_id)
+    )
+    if effective_subject is not None:
+        quiz_scores = quiz_scores.where(Course.subject_id == effective_subject)
+    for student, average in await session.execute(quiz_scores):
+        by_student[student]["assigned_quiz_average"] = float(round(average, 2))
+
     return list(by_student.values())
+
+
+async def _trends(
+    session: AsyncSession, student_ids: list[uuid.UUID], subject_id: uuid.UUID | None
+) -> dict[tuple[uuid.UUID, uuid.UUID], str]:
+    """The rate of the last assessment of a topic compared with the one before it."""
+    query = (
+        select(
+            Grade.student_id,
+            Grade.topic_id,
+            Grade.points,
+            AssessmentTopic.max_points,
+        )
+        .join(
+            AssessmentTopic,
+            (AssessmentTopic.assessment_id == Grade.assessment_id)
+            & (AssessmentTopic.topic_id == Grade.topic_id),
+        )
+        .join(Assessment, Assessment.id == Grade.assessment_id)
+        .where(Grade.student_id.in_(student_ids))
+        .order_by(Assessment.date, Assessment.id)
+    )
+    if subject_id is not None:
+        query = query.join(Course, Course.id == Assessment.course_id).where(
+            Course.subject_id == subject_id
+        )
+    rates: dict[tuple[uuid.UUID, uuid.UUID], list[float]] = {}
+    for row in await session.execute(query):
+        rates.setdefault((row.student_id, row.topic_id), []).append(
+            compute_success_rate(row.points, row.max_points)
+        )
+    trends = {}
+    for key, values in rates.items():
+        if len(values) < 2:
+            continue  # Nothing to compare: no trend.
+        change = values[-1] - values[-2]
+        if change >= TREND_FLAT_POINTS:
+            trends[key] = "up"
+        elif change <= -TREND_FLAT_POINTS:
+            trends[key] = "down"
+        else:
+            trends[key] = "flat"
+    return trends
 
 
 async def list_student_performances(

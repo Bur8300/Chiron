@@ -45,8 +45,12 @@ The gateway has one entry point for each kind of call:
 - `stream(student_id, purpose, messages, deadline)` for questions. It returns the answer in parts.
 - `complete(student_id, purpose, messages, deadline, job_id)` for jobs. It returns the full answer.
 
-`purpose` is one of `question`, `summary`, `quiz`, `study_plan` (the `token_purpose` type in the database).
+`purpose` is one of `question`, `summary`, `quiz`, `study_plan`, `teacher_quiz`, `teacher_summary` (the `token_purpose` type in the database).
 `deadline` is the time when the caller stops waiting. Section 4 gives the values.
+
+`stream` and `complete` also take an optional `course_id` (#189). The gateway records it in `token_usage.course_id` for the course-level token analytics (`dashboard.md` section 3.1). A study plan has no course.
+
+`teacher_quiz` and `teacher_summary` are the purposes of teacher requests. The gateway records them under the teacher and does not check the student limits (section 5.2) for them.
 
 Each call does these steps (UC-11):
 
