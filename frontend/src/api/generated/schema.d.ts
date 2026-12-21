@@ -1508,14 +1508,23 @@ export interface components {
             updated_at: string;
         };
         CreateSummaryRequest: components["schemas"]["SourceSelection"] & {
-            /** @description Optional topic filter for scoped summaries. */
+            /**
+             * @description Topics of the course. The summary is only about these topics. An empty list means all topics.
+             *     For a topic of another course, the API returns `404` (`topic_not_found`).
+             *     If the sources have nothing about the topics, the job fails with `topics_not_found`.
+             */
             topic_ids?: string[];
             /**
+             * @description `quick_review`: at most 2 pages with short points. `detailed`: full explanations.
+             *     `exam_prep`: definitions, comparison tables, common mistakes and exam questions.
              * @default detailed
              * @enum {string}
              */
             style: "quick_review" | "detailed" | "exam_prep";
-            /** @description Optional student instruction (up to 800 characters). */
+            /**
+             * @description A wish of the student about the focus or the wording (up to 800 characters). It cannot change the rules of the summary (NFR-07).
+             *     The API removes spaces at both ends. An empty text is the same as `null`.
+             */
             custom_prompt?: string | null;
         };
         CreateTeacherSummaryRequest: components["schemas"]["CreateSummaryRequest"] & ({

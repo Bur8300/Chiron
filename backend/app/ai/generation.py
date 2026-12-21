@@ -13,17 +13,25 @@ import re
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 
 import litellm
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.rag.embedding import embed_texts
+from app.ai.rag.retrieval import HNSW_EF_SEARCH, QUERY_INSTRUCTION
 from app.db.models import Passage, Source, SourceTocEntry
+from app.db.session import session_factory
 
 # Section 2, step 4 (proposal of WBS-5.1): the passage text of one prompt, in tokens.
 PASSAGE_TOKEN_BUDGET = 12_000
 # Section 2, step 3: a source with fewer normal passages keeps its short passages.
 MIN_NORMAL_PASSAGES = 3
+# Section 3.3: passages for each selected topic. On 86 pages of a real MEB book, 54 of the 72
+# passages in the top 12 of 6 topics were from the pages of the topic. The model leaves out the
+# others. More than 12, because a topic of 10 pages has about 30 passages.
+TOPIC_PASSAGES = 20
 
 
 @dataclass(frozen=True)
@@ -58,9 +66,16 @@ def count_tokens(text: str) -> int:
 
 
 async def load_passages(
-    session: AsyncSession, source_ids: list[uuid.UUID], *, budget: int = PASSAGE_TOKEN_BUDGET
+    session: AsyncSession,
+    source_ids: list[uuid.UUID],
+    *,
+    budget: int = PASSAGE_TOKEN_BUDGET,
+    ranked: list[list[uuid.UUID]] | None = None,
 ) -> list[PromptPassage]:
-    """The passages of the sources in file order, cut to `budget` tokens of whole passages."""
+    """The passages of the sources in file order, cut to `budget` tokens of whole passages.
+
+    With `ranked` (`rank_by_topics`), only the best passages of each topic (section 3.3).
+    """
     sources = list(
         await session.scalars(
             select(Source).where(Source.id.in_(source_ids)).order_by(Source.created_at, Source.id)
@@ -97,7 +112,10 @@ async def load_passages(
             groups.append([(p, count_tokens(p.text), unit) for p, unit in group])
             group_source.append(source)
 
-    chosen = _fit(groups, [source.id for source in group_source], budget)
+    if ranked is None:
+        chosen = _fit(groups, [source.id for source in group_source], budget)
+    else:
+        chosen = _best(groups, ranked, budget)
     result = []
     for group, source in zip(chosen, group_source, strict=True):
         for passage, _, unit in group:
@@ -117,6 +135,33 @@ async def load_passages(
     return result
 
 
+async def rank_by_topics(
+    source_ids: list[uuid.UUID], topics: list[str], deadline: datetime
+) -> list[list[uuid.UUID]]:
+    """For each topic name, the passages of the sources by vector distance, nearest first.
+
+    The search text is only the name of the topic. With the name of the unit before it, fewer
+    passages were from the pages of the topic (39 of 72 instead of 54).
+    """
+    # No database connection is open during the request to EVREN.
+    vectors = await embed_texts([QUERY_INSTRUCTION + topic for topic in topics], deadline)
+    ranked = []
+    async with session_factory()() as session:
+        # The same settings as the retrieval of a question (rag.md section 7.1).
+        await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+        await session.execute(text(f"SET LOCAL hnsw.ef_search = {HNSW_EF_SEARCH}"))
+        for vector in vectors:
+            ids = await session.scalars(
+                select(Passage.id)
+                .where(Passage.source_id.in_(source_ids), Passage.embedding.is_not(None))
+                .order_by(Passage.embedding.cosine_distance(vector))
+                # More than necessary, because `_best` leaves out the short passages.
+                .limit(3 * TOPIC_PASSAGES)
+            )
+            ranked.append(list(ids))
+    return ranked
+
+
 def passages_block(passages: list[PromptPassage]) -> str:
     """The data block of the prompt (section 2, step 2). A new unit gets a title line.
 
@@ -129,9 +174,11 @@ def passages_block(passages: list[PromptPassage]) -> str:
     unit = None
     for passage in passages:
         if passage.unit and passage.unit != unit:
-            lines.append(f"## {_escape(passage.unit)}")
+            lines.append(f"## {escape_data(passage.unit)}")
         unit = passage.unit
-        lines.append(f"[P{passage.index}] ({_escape(passage.location)})\n{_escape(passage.text)}")
+        lines.append(
+            f"[P{passage.index}] ({escape_data(passage.location)})\n{escape_data(passage.text)}"
+        )
     lines.append("</source_passages>")
     return "\n".join(lines)
 
@@ -142,7 +189,7 @@ def passages_block(passages: list[PromptPassage]) -> str:
 _BRACKET_NUMBERS = re.compile(r"\[([^\[\]]*\b[Pp]\s*\d+[^\[\]]*)\]")
 
 
-def _escape(text: str) -> str:
+def escape_data(text: str) -> str:
     """The same rules as the question prompt (rag.md section 9)."""
     text = _BRACKET_NUMBERS.sub(r"(\1)", text)
     return (
@@ -220,6 +267,24 @@ def _fit(groups, sources: list, budget: int):
         if size(keep) <= budget:
             break
     return [group if i in keep else [] for i, group in enumerate(chosen)]
+
+
+def _best(groups, ranked: list[list[uuid.UUID]], budget: int):
+    """At most TOPIC_PASSAGES of each topic: the best one of each topic first, then the second
+    ones, until the budget is full. The groups keep their order."""
+    tokens = {passage.id: count for group in groups for passage, count, _ in group}
+    topics = [[i for i in ids if i in tokens][:TOPIC_PASSAGES] for ids in ranked]
+    keep: set[uuid.UUID] = set()
+    used = 0
+    for place in range(max(map(len, topics), default=0)):
+        for ids in topics:
+            if place >= len(ids) or ids[place] in keep:
+                continue
+            if keep and used + tokens[ids[place]] > budget:
+                continue  # A shorter passage can still fit.
+            keep.add(ids[place])
+            used += tokens[ids[place]]
+    return [[item for item in group if item[0].id in keep] for group in groups]
 
 
 def _spread(group, share: float):
