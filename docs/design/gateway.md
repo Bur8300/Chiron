@@ -28,6 +28,7 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | The gateway checks the limit before the request and records the real tokens after the request. The last request of a student can go a little over the limit. | 5.2 | Burak, 26.11.2026 |
 | The monthly limit is a configuration value. Section 5.3 gives the formula and a default. The Design Specification gives the final value. | 5.3 | Burak, 26.11.2026 |
 | Two student limits: monthly (FR-37) and daily. | 5.2, 5.3 | Burak, 29.11.2026 |
+| A teacher has the same limits as a student. The usage of a teacher counts only for the teacher. | 2, 5.2 | Burak, 21.12.2026 (#215, decision 3) |
 
 ## 2. Place in the system
 
@@ -50,7 +51,7 @@ The gateway has one entry point for each kind of call:
 
 `stream` and `complete` also take an optional `course_id` (#189). The gateway records it in `token_usage.course_id` for the course-level token analytics (`dashboard.md` section 3.1). A study plan has no course.
 
-`teacher_quiz` and `teacher_summary` are the purposes of teacher requests. The gateway records them under the teacher and does not check the student limits (section 5.2) for them.
+`teacher_quiz` and `teacher_summary` are the purposes of teacher requests. The gateway records them under the teacher. It checks the limits of the teacher (section 5.2) before them.
 
 Each call does these steps (UC-11):
 
@@ -226,6 +227,7 @@ Rules:
 ### 5.2 Limit check (FR-37)
 
 Each student has two limits: a monthly limit (FR-37) and a daily limit (section 5.3).
+A teacher has the same two limits (#215, decision 3). The usage of a teacher counts only for the teacher, never for a student.
 
 1. Before each request, the gateway adds `prompt_tokens + completion_tokens` of the student in the current month and in the current day.
 2. If one of the sums is equal to or more than its limit, the gateway stops. It sends no request (FR-37).

@@ -456,7 +456,7 @@ async def token_analytics(
             mine = student_courses.setdefault(row.student_id, {})
             mine[row.course_id] = mine.get(row.course_id, 0) + tokens
 
-    if ids and role == "student":  # Only students have a monthly limit (FR-37).
+    if ids:  # Teachers have the same monthly limit as students (#215, decision 3).
         month_rows = await session.execute(
             select(TokenUsage.student_id, func.sum(_ROW_TOKENS))
             .where(

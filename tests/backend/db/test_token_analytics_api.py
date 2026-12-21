@@ -291,8 +291,13 @@ def test_administrator_with_role_teacher_sees_the_teachers_of_the_assigned_stude
     ]
     assert teachers["total_tokens"] == 1000
     assert teachers["global_average_tokens"] is None
-    # Teachers have no monthly limit (FR-37 is for students).
-    assert {t["monthly_quota_percent"] for t in teachers["by_student"]} == {0}
+    # #215, decision 3: a teacher has the same monthly limit as a student. Only the 700
+    # tokens of Murat are in the current month.
+    limit = load_settings().monthly_token_limit
+    assert [t["monthly_quota_percent"] for t in teachers["by_student"]] == [
+        0,
+        round(700 * 100 / limit, 2),
+    ]
     # Without the role filter the report has only the students.
     assert students["total_tokens"] == 6500
 

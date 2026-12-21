@@ -14,6 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
 
+from app.ai.rag.office import detect_format
+from app.api import sources
 from app.api.deps import get_current_user
 from app.db.models import MAX_SOURCE_BYTES
 from app.main import app
@@ -218,6 +220,24 @@ def test_upload_larger_than_100_mb_unpacked_is_refused(client, db, tmp_path):
 
     assert_problem(upload(client, bomb, "notlar.docx"), 415, "unsupported_format")
     assert_nothing_saved(db, tmp_path)
+
+
+def test_upload_opens_the_archive_outside_the_event_loop(client, db, tmp_path, monkeypatch):
+    """Review of Burak on #177: a ZIP with many members blocked the API for 6.8 seconds."""
+    loops = []
+
+    def recording_detect_format(data):
+        try:
+            loops.append(asyncio.get_running_loop())
+        except RuntimeError:
+            loops.append(None)  # No event loop in this thread: the API can do other work.
+        return detect_format(data)
+
+    monkeypatch.setattr(sources, "detect_format", recording_detect_format)
+    response = upload(client, make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.docx")
+
+    assert response.status_code == 202
+    assert loops == [None]
 
 
 @pytest.mark.parametrize("members", [["notes.txt"], ["word/other.xml"], ["ppt/slides/x.xml"]])

@@ -1,5 +1,6 @@
 """Source endpoints of the contract (WBS-4.3, sources.md section 5; FR-13 to FR-17)."""
 
+import asyncio
 import logging
 import re
 import uuid
@@ -132,8 +133,9 @@ async def upload_source(
     await session.commit()
     name, data = await _read_upload(request)
     # Only .pdf, .docx and .pptx, and the content must match the extension (decision of Metin,
-    # 19.12.2026; rag.md section 3, FR-14).
-    file_format = detect_format(data)
+    # 19.12.2026; rag.md section 3, FR-14). Opening a ZIP directory with many members takes
+    # seconds, so it runs in a thread and the API can answer other requests (review of #177).
+    file_format = await asyncio.to_thread(detect_format, data)
     if file_format is None or not name.lower().endswith(f".{file_format}"):
         raise _unsupported()
     # Two uploads at the same time can both pass this check. This is accepted (sources.md 5.1).
