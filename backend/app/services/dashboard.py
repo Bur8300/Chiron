@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, String, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -237,3 +237,218 @@ async def list_token_usage(
         entry["request_count"] = int(row.request_count)
 
     return list(by_student.values())
+
+
+# ---------------------------------------------------------------- token analytics (#189)
+
+# An anonymous average needs at least this many students with usage (team decision, 20.12.2026).
+GLOBAL_AVERAGE_MIN_STUDENTS = 15
+# The name of the usage without a course, for example the study plans (by_course, CSV).
+NO_COURSE_NAME = "Derse bağlı değil"
+
+_ROW_TOKENS = TokenUsage.prompt_tokens + TokenUsage.completion_tokens
+
+
+def _usage_conditions(
+    staff: User,
+    from_date: date,
+    to_date: date,
+    course_id: uuid.UUID | None,
+    purpose: str | None,
+) -> list[Any]:
+    """The rows of the period and the filters. A teacher sees only the own subject (FR-07)."""
+    start, end = date_range_window(from_date, to_date)
+    start_bound = (
+        func.timezone("Europe/Istanbul", datetime.combine(from_date, time(0)))
+        if from_date == date.min
+        else start
+    )
+    conditions: list[Any] = [TokenUsage.created_at >= start_bound, TokenUsage.created_at < end]
+    if course_id is not None:
+        conditions.append(TokenUsage.course_id == course_id)
+    if purpose is not None:
+        conditions.append(TokenUsage.purpose == purpose)
+    if staff.role == "teacher":
+        subject_courses = select(Course.id).where(Course.subject_id == staff.subject_id)
+        conditions.append(TokenUsage.course_id.in_(subject_courses))
+    return conditions
+
+
+def _teachers_of_assigned_students_query(
+    staff: User, *, student_id: uuid.UUID | None = None
+) -> Select[tuple[User, str | None]]:
+    """The teachers who teach a student of the administrator (decision of Berkay, 21.12.2026)."""
+    teacher_ids = (
+        select(StudentTeacher.teacher_id)
+        .join(StudentAdministrator, StudentAdministrator.student_id == StudentTeacher.student_id)
+        .where(StudentAdministrator.administrator_id == staff.id)
+    )
+    query = select(User, literal(None, String)).where(
+        User.role == "teacher", User.id.in_(teacher_ids)
+    )
+    if student_id is not None:
+        query = query.where(User.id == student_id)
+    return query.order_by(User.first_name, User.last_name, User.id)
+
+
+def _average(total: int, students: int) -> float:
+    return float(round(Decimal(total) / Decimal(students), 2)) if students else 0.0
+
+
+async def token_analytics(
+    session: AsyncSession,
+    staff: User,
+    *,
+    from_date: date,
+    to_date: date,
+    month: tuple[datetime, datetime],
+    monthly_limit: int,
+    class_id: uuid.UUID | None = None,
+    course_id: uuid.UUID | None = None,
+    student_id: uuid.UUID | None = None,
+    purpose: str | None = None,
+    role: str = "student",
+) -> dict[str, Any]:
+    """The token analytics report of the assigned students (FR-34, dashboard.md 3.1).
+
+    Every average is the total divided by the students with usage. `month` is the current
+    calendar month of the gateway limits, for `monthly_quota_percent`. With `role="teacher"`
+    (administrators only) the report has the teachers of the assigned students instead.
+    """
+    conditions = _usage_conditions(staff, from_date, to_date, course_id, purpose)
+    people = (
+        _teachers_of_assigned_students_query(staff, student_id=student_id)
+        if role == "teacher"
+        else _assigned_students_query(staff, class_id=class_id, student_id=student_id)
+    )
+    students = list(await session.execute(people))
+    ids = [student.id for student, _ in students]
+    day = func.date(func.timezone("Europe/Istanbul", TokenUsage.created_at))
+    rows = (
+        list(
+            await session.execute(
+                select(
+                    TokenUsage.student_id,
+                    TokenUsage.course_id,
+                    day.label("day"),
+                    func.sum(_ROW_TOKENS).label("tokens"),
+                    func.count(TokenUsage.id).label("requests"),
+                )
+                .where(TokenUsage.student_id.in_(ids), *conditions)
+                .group_by(TokenUsage.student_id, TokenUsage.course_id, day)
+            )
+        )
+        if ids
+        else []
+    )
+
+    by_student = {
+        student.id: {
+            "student": _student_ref(student, class_name),
+            "total_tokens": 0,
+            "request_count": 0,
+            "monthly_quota_percent": 0.0,
+        }
+        for student, class_name in students
+    }
+    class_of = {student.id: (student.class_id, class_name) for student, class_name in students}
+    courses: dict[uuid.UUID | None, dict[str, Any]] = {}
+    classes: dict[uuid.UUID, dict[str, Any]] = {}
+    days: dict[date, dict[str, Any]] = {}
+    for row in rows:
+        tokens, requests = int(row.tokens), int(row.requests)
+        entry = by_student[row.student_id]
+        entry["total_tokens"] += tokens
+        entry["request_count"] += requests
+        course = courses.setdefault(row.course_id, {"tokens": 0, "requests": 0, "students": set()})
+        course["tokens"] += tokens
+        course["requests"] += requests
+        course["students"].add(row.student_id)
+        class_id_of, class_name = class_of[row.student_id]
+        if class_id_of is not None:
+            group = classes.setdefault(
+                class_id_of, {"name": class_name, "tokens": 0, "students": set()}
+            )
+            group["tokens"] += tokens
+            group["students"].add(row.student_id)
+        totals = days.setdefault(row.day, {"tokens": 0, "requests": 0})
+        totals["tokens"] += tokens
+        totals["requests"] += requests
+
+    if ids:
+        month_rows = await session.execute(
+            select(TokenUsage.student_id, func.sum(_ROW_TOKENS))
+            .where(
+                TokenUsage.student_id.in_(ids),
+                TokenUsage.created_at >= month[0],
+                TokenUsage.created_at < month[1],
+            )
+            .group_by(TokenUsage.student_id)
+        )
+        for student, tokens in month_rows:
+            by_student[student]["monthly_quota_percent"] = round(
+                int(tokens) * 100 / monthly_limit, 2
+            )
+
+    names = dict(
+        (
+            await session.execute(
+                select(Course.id, Course.name).where(Course.id.in_([c for c in courses if c]))
+            )
+        )
+        .tuples()
+        .all()
+    )
+    by_course = [
+        {
+            "course_id": key,
+            "course_name": names.get(key, NO_COURSE_NAME),
+            "total_tokens": value["tokens"],
+            "average_tokens": _average(value["tokens"], len(value["students"])),
+            "request_count": value["requests"],
+        }
+        for key, value in courses.items()
+    ]
+    by_course.sort(key=lambda c: (c["course_id"] is None, c["course_name"]))
+
+    # The anonymous average: all students of the school, the same period and filters.
+    school = list(
+        await session.execute(
+            select(func.sum(_ROW_TOKENS))
+            .join(User, User.id == TokenUsage.student_id)
+            .where(User.role == "student", *conditions)
+            .group_by(TokenUsage.student_id)
+        )
+    )
+    global_average = (
+        _average(sum(int(tokens) for (tokens,) in school), len(school))
+        if len(school) >= GLOBAL_AVERAGE_MIN_STUDENTS and role == "student"
+        else None
+    )
+
+    return {
+        "from": from_date,
+        "to": to_date,
+        "total_tokens": sum(entry["total_tokens"] for entry in by_student.values()),
+        "request_count": sum(entry["request_count"] for entry in by_student.values()),
+        "global_average_tokens": global_average,
+        "by_course": by_course,
+        "by_class": sorted(
+            (
+                {
+                    "class_id": key,
+                    "class_name": value["name"],
+                    "total_tokens": value["tokens"],
+                    "average_tokens": _average(value["tokens"], len(value["students"])),
+                    "student_count": len(value["students"]),
+                }
+                for key, value in classes.items()
+            ),
+            key=lambda c: c["class_name"],
+        ),
+        "by_student": list(by_student.values()),
+        "daily_series": [
+            {"date": key, "total_tokens": value["tokens"], "request_count": value["requests"]}
+            for key, value in sorted(days.items())
+        ],
+    }
