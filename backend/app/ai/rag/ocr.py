@@ -6,11 +6,24 @@ pages that pypdf cannot read, to `dots-ocr`. A page without a usable OCR result 
 text, so OCR never fails a job.
 """
 
+import asyncio
 import html
+import io
+import logging
+import os
 import re
+import time
 import unicodedata
+import weakref
+from collections import Counter
+from datetime import UTC, datetime
 
+import httpx
 from pylatexenc.latex2text import LatexNodes2Text
+from pypdf import PdfReader, PdfWriter
+
+from app.ai.rag.embedding import DEFAULT_BASE_URL
+from app.ai.rag.passages import clean_text
 
 # Section 5.2: a page with at least this share of math symbols (Unicode `Sm`) goes to OCR.
 # Measured on 21.12.2026: Tarih 11 has no page over 0.1%, Matematik 11 has 18% of its pages
@@ -115,3 +128,173 @@ def merge_pages(pages: list[tuple[int, str]], ocr_text: dict[int, str]) -> list[
     merged = dict(pages)
     merged.update(ocr_text)
     return sorted(merged.items())
+
+
+# ---------------------------------------- the client (sections 5.3, 5.4, 5.6)
+
+MODEL = "dots-ocr"
+# Section 5.3. One page takes 10-20 s on EVREN (test of 21.12.2026, Fizik 10).
+REQUEST_TIMEOUT_SECONDS = 30.0
+RETRY_PAUSE_SECONDS = 1.0
+# The embeddings and the save need this time after OCR. No request starts later.
+EMBEDDING_RESERVE_SECONDS = 40.0
+# A shorter request cannot finish a page.
+MIN_REQUEST_SECONDS = 5.0
+# EVREN refuses these requests. A new attempt gets the same answer.
+NO_RETRY = {400, 401, 403, 404, 422}
+
+log = logging.getLogger(__name__)
+
+# One semaphore for each event loop (each test runs its own loop), as in embedding.py.
+_semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    if loop not in _semaphores:
+        _semaphores[loop] = asyncio.Semaphore(_concurrency())
+    return _semaphores[loop]
+
+
+def _concurrency() -> int:
+    """OCR requests at the same time in this worker process. 0 turns OCR off."""
+    return int(os.environ.get("OCR_CONCURRENCY", "4"))
+
+
+def request_timeout(seconds_left: float | None) -> float | None:
+    """The time-out of the next request, or None when no request can start (section 5.3)."""
+    if seconds_left is None:
+        return REQUEST_TIMEOUT_SECONDS
+    timeout = min(REQUEST_TIMEOUT_SECONDS, seconds_left - EMBEDDING_RESERVE_SECONDS)
+    return timeout if timeout >= MIN_REQUEST_SECONDS else None
+
+
+def _seconds_left(deadline: datetime | None) -> float | None:
+    if deadline is None:
+        return None
+    return (deadline - datetime.now(UTC)).total_seconds()
+
+
+def _single_pages(data: bytes, numbers: list[int]) -> dict[int, bytes]:
+    """One PDF for each page (section 5.4). A page that cannot be copied is left out."""
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            reader.decrypt("")
+    except Exception as error:  # pypdf has no common error class.
+        log.warning("The PDF cannot be opened for OCR: %s", type(error).__name__)
+        return {}
+    pdfs = {}
+    for number in numbers:
+        try:
+            writer = PdfWriter()
+            writer.add_page(reader.pages[number - 1])
+            buffer = io.BytesIO()
+            writer.write(buffer)
+            pdfs[number] = buffer.getvalue()
+        except Exception as error:  # pypdf has no common error class.
+            log.warning("Page %d cannot be copied for OCR: %s", number, type(error).__name__)
+    return pdfs
+
+
+async def _page(
+    client: httpx.AsyncClient,
+    number: int,
+    pdf: bytes,
+    deadline: datetime | None,
+    fallbacks: Counter[str],
+) -> str | None:
+    """The plain text of one page, or None: then the page keeps its pypdf text."""
+    reason = "no_time"
+    try:
+        async with _semaphore():
+            for attempt in range(2):
+                if attempt:
+                    await asyncio.sleep(RETRY_PAUSE_SECONDS)
+                timeout = request_timeout(_seconds_left(deadline))
+                if timeout is None:
+                    reason = "no_time"
+                    break
+                try:
+                    response = await client.post(
+                        "/ocr",
+                        data={"model": MODEL},
+                        files={"file": (f"page-{number}.pdf", pdf, "application/pdf")},
+                        timeout=timeout,
+                    )
+                except httpx.TimeoutException:
+                    reason = "timeout"
+                    if timeout < REQUEST_TIMEOUT_SECONDS:
+                        break  # The deadline cut the request short: no time for a new one.
+                    continue
+                except httpx.TransportError:
+                    reason = "connection"
+                    continue
+                status = response.status_code
+                if status in NO_RETRY:
+                    log.error(
+                        "EVREN refused the OCR request of page %d with status %d.", number, status
+                    )
+                    reason = "refused"
+                    break
+                if status == 429 or status >= 500:
+                    reason = f"status_{status}"
+                    continue
+                if status != 200:
+                    log.warning(
+                        "EVREN answered the OCR request of page %d with status %d.", number, status
+                    )
+                    reason = f"status_{status}"
+                    break
+                try:
+                    text = response.json()["text"]
+                    if not isinstance(text, str):
+                        raise TypeError
+                except (ValueError, KeyError, TypeError):
+                    reason = "invalid_answer"
+                    continue
+                plain = clean_text(to_plain_text(text))
+                if any(char.isalnum() for char in plain):
+                    return plain
+                reason = "empty"
+                break
+    except Exception as error:  # OCR never fails the job (section 5.3).
+        log.warning("The OCR of page %d failed: %s", number, type(error).__name__)
+        reason = "error"
+    fallbacks[reason] += 1
+    return None
+
+
+async def read_pages(data: bytes, numbers: list[int], deadline: datetime | None) -> dict[int, str]:
+    """The cleaned plain text of the pages that OCR read. The other pages keep their pypdf text.
+
+    The pages start in the order of `numbers`, so the first pages get OCR when time is short.
+    """
+    if not numbers:
+        return {}
+    key = os.environ.get("EVREN_API_KEY")
+    if _concurrency() <= 0 or not key:
+        log.info("OCR is off: %d selected pages keep the pypdf text.", len(numbers))
+        return {}
+    start = time.monotonic()
+    pdfs = await asyncio.to_thread(_single_pages, data, numbers)
+    fallbacks: Counter[str] = Counter()
+    if len(pdfs) < len(numbers):
+        fallbacks["not_copied"] = len(numbers) - len(pdfs)
+    base_url = os.environ.get("EVREN_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+    headers = {"Authorization": f"Bearer {key}"}
+    async with httpx.AsyncClient(base_url=base_url, headers=headers) as client:
+        texts = await asyncio.gather(
+            *(_page(client, number, pdf, deadline, fallbacks) for number, pdf in pdfs.items())
+        )
+    result = {number: text for number, text in zip(pdfs, texts, strict=True) if text is not None}
+    log.info(
+        "OCR: %d pages selected, %d read, fallbacks %s, %.1f s.",
+        len(numbers),
+        len(result),
+        dict(sorted(fallbacks.items())),
+        time.monotonic() - start,
+    )
+    return result
