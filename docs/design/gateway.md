@@ -397,6 +397,8 @@ The spike sent the quiz and summary prompts of the application to the EVREN chat
 
 Conditions: Sunday night, 23:30 to 00:05. One attempt for each request, with a time-out of 120 seconds (the job limit of NFR-18). One run only. In the first run, LiteLLM repeated a request of `deepseek-v4.1-flash` that did not answer, so one result took about 360 seconds. The tables give the second run of this model, with no repeats. The other models had no repeats, because all their requests answered in time. EVREN was busy during the run: two requests of the primary got "Model şu an yoğun" (`429`).
 
+Load of the spike itself: the first run asked the four models at the same time with one EVREN key, and one request at a time for each model. So the results of `gemma-4-31b`, `glm-5.3` and `qwen3.8-flash-next` can be slower because of the spike. The second run asked only `deepseek-v4.1-flash`, so its results and its two `429` answers do not come from the other requests of the spike. The repeat must use the same conditions, or run each model alone (`--models`).
+
 The 11 pages have about 8,500 tokens of passages, the 6 pages about 5,500. For the budgets of 6,000 and 4,000 tokens, the script keeps the first passages. The application takes passages from the whole source (`generation.py`), so its prompts at these budgets have other passages.
 
 **Format of the answer (quiz, 6 pages).** All valid answers had 10 questions.
@@ -426,6 +428,7 @@ Results:
 - On this night the primary did not finish most jobs on 11 pages in 120 seconds. The secondary finished all of them in 20 to 97 seconds.
 - A smaller passage budget did not make the jobs clearly faster. The length of the answer and the load of EVREN have more effect.
 - `json_object` gave valid JSON on both job models. `json_schema` was not stable.
+- The spike had a time-out of 120 seconds. With the 60 seconds that Chiron uses, the `gemma-4-31b` summary of 60.0 seconds (12,000 tokens) is at the limit, and the one of 96.7 seconds (6,000 tokens) stops. Such a job then goes to `deepseek-v4.1-flash`, which did not finish the summaries of the spike.
 - A time-out of 45 seconds is shorter than most job requests of the spike. The jobs then fall back too often.
 
 Decisions of the Product Owner (Burak, 21.12.2026):
@@ -433,7 +436,7 @@ Decisions of the Product Owner (Burak, 21.12.2026):
 | Point | Decision | Built in |
 |---|---|---|
 | Order of the models for jobs (`complete`) | `gemma-4-31b` first, then `deepseek-v4.1-flash`. Questions (`stream`) keep `deepseek-v4.1-flash` first, because its first part comes quickly. | A follow-up PR: the configuration gets an order for each kind of call |
-| Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. | This PR (`JOB_REQUEST_TIMEOUT`) |
+| Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. The Product Owner keeps this value after the review (21.12.2026). The repeat of the spike checks it again. | This PR (`JOB_REQUEST_TIMEOUT`) |
 | `response_format` of the quiz and summary jobs | `json_object`. The application still checks the JSON (summary-quiz.md, sections 3.2 and 4.1). | The follow-up PR |
 | Passage budget | Stays 12,000 tokens. The spike showed no clear gain with less. | No change |
 
