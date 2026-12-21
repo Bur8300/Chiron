@@ -72,8 +72,8 @@ The team decided on 20.12.2026 that the anonymous school average and the CSV exp
 - `GET /api/v1/dashboard/token-analytics` gives the usage for a period, for each course, each class, each student and each day (`Europe/Istanbul`).
 - The gateway records the course of each request in `token_usage.course_id`. A study plan has no course. The report shows usage without a course as "Derse bağlı değil".
 - **Teacher (`FR-07`):** the report has only the rows of the courses of the own subject. A `role` filter or a `course_id` of another subject gives `403 forbidden`.
-- **Administrator:** the report has all courses of the assigned students. With `role=teacher`, the report has the teachers who teach at least one assigned student (decision of Berkay, 21.12.2026).
-- **`monthly_quota_percent`:** all usage of the student in the current calendar month, divided by the monthly limit. A teacher also sees this overall value, without the details of other subjects. With `role=teacher` the value is 0, because teachers have no monthly limit.
+- **Administrator:** the report has all courses of the assigned students. With `role=teacher`, the report has the teachers who teach at least one assigned student (decision of Berkay, 21.12.2026). Teachers have no class, so the API ignores `class_id` with `role=teacher`.
+- **`monthly_quota_percent`:** all usage of the student in the current calendar month, divided by the monthly limit. A teacher also sees this overall value, without the details of other subjects. With `role=teacher` the value is the usage of the teacher, because a teacher has the same monthly limit as a student (#215, decision 3).
 - **Averages:** the total divided by the students with usage. Values have 2 decimals.
 - **For the UI-10 charts and table** (design package of Burak, 21.12.2026):
   - `by_purpose` gives the tokens and requests of each purpose with usage, in the order of the purpose enum.
@@ -81,7 +81,7 @@ The team decided on 20.12.2026 that the anonymous school average and the CSV exp
   - `top_course_name` of a student is the course with the most tokens in the period. With equal tokens, the first course in `by_course` wins. Usage without a course does not count. A student without usage in a course gets `null`.
 - **Anonymous school average:** all students of the school, with the same period, course and purpose filters. A teacher gets the average of the own subject. The API returns it only when at least 15 students have usage. With 14 students it returns `null`. Teachers and administrators both get it (decision of Berkay, 21.12.2026). With `role=teacher` it is `null`.
 - **CSV:** `format=csv` or `Accept: text/csv`. One row for each student, with the same filters and access rules as the JSON report. The file starts with a UTF-8 byte order mark, so spreadsheet programs show the Turkish letters.
-- **Teacher requests:** `teacher_quiz` and `teacher_summary` rows are recorded under the teacher. The gateway does not check the student limits for them.
+- **Teacher requests:** `teacher_quiz` and `teacher_summary` rows are recorded under the teacher. The gateway checks the limits of the teacher before them (`gateway.md` section 5.2).
 - `GET /api/v1/dashboard/token-usage` stays as it is.
 
 ---

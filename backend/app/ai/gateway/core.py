@@ -34,8 +34,7 @@ from app.ai.gateway.usage import UsageRecord, UsageStore, day_window, month_wind
 log = logging.getLogger("chiron.ai.gateway")
 
 PURPOSES = ("question", "summary", "quiz", "study_plan", "teacher_quiz", "teacher_summary")
-# A teacher request is recorded under the teacher and does not use the student limits (#189).
-TEACHER_PURPOSES = ("teacher_quiz", "teacher_summary")
+# A teacher request is recorded under the teacher. It has the student limits (#215, decision 3).
 EVREN = "evren"
 
 # Section 4.1 and 4.2.
@@ -162,7 +161,7 @@ class Gateway:
     ) -> AsyncIterator[str]:
         """Answer a question in parts (section 2). `deadline` is the sent time + 20 seconds."""
         _check_purpose(purpose)
-        await self._check_limits_for(student_id, purpose)
+        await self._check_limits(student_id)
         start = self._clock()
         total_end = start + timedelta(seconds=QUESTION_TOTAL)
 
@@ -231,7 +230,7 @@ class Gateway:
     ) -> Answer:
         """Give the full answer for a job (section 2). `deadline` is the end of the job."""
         _check_purpose(purpose)
-        await self._check_limits_for(student_id, purpose)
+        await self._check_limits(student_id)
 
         def budget(first_provider: bool) -> float | None:
             left = (deadline - self._clock()).total_seconds()
@@ -249,6 +248,7 @@ class Gateway:
                         model,
                         completion.usage.prompt_tokens,
                         completion.usage.completion_tokens,
+                        course_id,
                     )
                 raise _InvalidAnswer
             return completion
@@ -320,10 +320,6 @@ class Gateway:
         `stream` and `complete` check the limits again.
         """
         await self._check_limits(student_id)
-
-    async def _check_limits_for(self, user_id: uuid.UUID, purpose: str) -> None:
-        if purpose not in TEACHER_PURPOSES:
-            await self._check_limits(user_id)
 
     async def _check_limits(self, student_id: uuid.UUID) -> None:
         """Section 5.2: the monthly and the daily limit of the student, before the request."""

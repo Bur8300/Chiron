@@ -144,13 +144,26 @@ def test_a_teacher_request_is_recorded_under_the_teacher(harness, purpose):
     assert (row.student_id, row.purpose, row.course_id) == (TEACHER, purpose, COURSE)
 
 
-def test_a_teacher_request_does_not_use_the_student_limits(harness):
-    """The limits are for students (FR-37). A teacher request never uses a student quota."""
+@pytest.mark.parametrize("purpose", ["teacher_quiz", "teacher_summary"])
+def test_a_teacher_at_the_monthly_limit_gets_token_limit_reached(harness, purpose):
+    """#215, decision 3: a teacher has the same limits as a student."""
     harness.store.add(3_000_000, at=MONTH_START + timedelta(days=2), student_id=TEACHER)
 
-    run(harness.gateway.complete(TEACHER, "teacher_quiz", MESSAGES, harness.later(120), JOB))
+    with pytest.raises(TokenLimitReached) as error:
+        run(harness.gateway.complete(TEACHER, purpose, MESSAGES, harness.later(120), JOB))
 
-    assert harness.client.called() == ["primary"]
+    assert error.value.resets_at == NEXT_MONTH
+    assert harness.client.calls == []
+
+
+def test_an_empty_answer_records_the_course_of_the_request(harness):
+    """The tokens of an empty answer belong to the course too (review of #209)."""
+    harness.client.script["primary"] = [Answer(text="")]
+
+    run(harness.gateway.complete(STUDENT, "quiz", MESSAGES, harness.later(120), JOB, COURSE))
+
+    assert len(harness.store.rows) > 1  # The empty answer has its own row.
+    assert {row.course_id for row in harness.store.rows} == {COURSE}
 
 
 def test_teacher_usage_does_not_count_for_a_student(harness):
