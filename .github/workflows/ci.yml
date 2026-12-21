@@ -107,6 +107,31 @@ jobs:
           retention-days: 30
       - run: npm run build
 
+  # The browser tests: routes, 360 px layouts, WCAG checks and the demo flow (WBS-10.5, #196).
+  # The API answers are mocks in each test.
+  browser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      # Traces and screenshots of the failed tests. Keep them for 30 days.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-results
+          path: tests/frontend/browser-results/
+          retention-days: 30
+
   # The Docker image of the API and the worker (WBS-9.2). A broken Dockerfile fails the PR.
   image:
     runs-on: ubuntu-latest
