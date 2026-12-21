@@ -54,7 +54,8 @@ test("student asks a question and opens the cited passage", async ({
   await page
     .getByRole("combobox", { name: "Ders", exact: true })
     .selectOption("chem-10");
-  await page.getByLabel(bookName).tap();
+  // The page selects the ready sources of the course (#176).
+  await expect(page.getByLabel(bookName, { exact: true })).toBeChecked();
   await page.getByLabel("Sorun", { exact: true }).fill("Mol nedir?");
   await page.getByRole("button", { name: "Gönder", exact: true }).tap();
 
