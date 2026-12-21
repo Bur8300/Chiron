@@ -82,6 +82,19 @@ pypdf cannot read pages 128 and 131 of Kimya 9 (`LimitReachedError`). Today the 
 
 About 26 OCR pages used about 77,000 tokens of the daily quota: about 3,000 tokens for each page. A book of 300 pages with 20% formula pages uses about 180,000 tokens.
 
+### 3.5 Measurement of the code (21.12.2026, 22:30, outside the peak hours)
+
+`tests/performance/measure_ocr.py` does the steps of the job with a deadline of 2 minutes and the real EVREN. Matematik 11 has 44 MB and is over the upload limit of 32,000,000 bytes. So the test uses two parts of it, as a student must upload them.
+
+| File | Pages | Selected | Read by OCR | OCR | Embedding | Total | Time left |
+|---|---|---|---|---|---|---|---|
+| Matematik 11, pages 1 to 120 | 120 | 30 (25%) | 30 | 48.3 s | 7.2 s | 59.8 s | 60.2 s |
+| Matematik 11, pages 121 to 300 | 180 | 51 (28%) | 35 | 70.8 s | 10.0 s | 90.0 s | 30.0 s |
+
+In the second part, 15 pages did not start because the 40 s for the embeddings were near, and 1 page did not answer in time. These 16 pages kept the pypdf text. The job finished 30 s before the deadline.
+
+The selection without OCR on the books under 32 MB: Mantık 0 of 177 pages, Türk Dili ve Edebiyatı 9 1 of 317, Peygamberimizin Hayatı 0 of 138, Biyoloji 11 0 of 239, Felsefe 10 0 of 212. The selection sends no page of a book without formulas.
+
 ## 4. Approaches
 
 | Approach | Advantage | Disadvantage |
@@ -187,6 +200,7 @@ The stored text must be readable for a student in the cited passage, and for the
 | `backend/app/services/sources/processing.py` | The steps of section 5.1. |
 | `backend/pyproject.toml`, `uv.lock` | `pylatexenc`. |
 | `tests/backend/fake_llm.py` | The fake provider answers `POST /ocr`. |
+| `tests/performance/measure_ocr.py` | New. The measurement of section 3.5 with the real EVREN. CI does not run it. |
 
 ## 7. Tests
 
@@ -218,11 +232,12 @@ A separate script measures a real book with `EVREN_API_KEY`, as the spike of #18
 | `rag.md` section 3.1 | Formula pages and pages that pypdf cannot read go to OCR (this note). | Metin, in this PR |
 | `sources.md` sections 6.1 and 6.3 | The OCR step, and `OCR_CONCURRENCY` (4) in the list of settings. | Metin, in this PR |
 | `deployment.md`, section "Sources" | The EVREN account allows 8 requests at the same time, not 32 (section 3.1). | Metin, in this PR |
+| `README.md` | `OCR_CONCURRENCY` in the list of the variables of source processing. | Metin, in this PR |
 
 ## 9. Open points
 
 | Point | Status | Owner |
 |---|---|---|
-| The 2% threshold on Fizik 10 | Check it on the book of the speed test before the merge. | Metin |
-| The 40 s for the embeddings in the peak hours | Measure one large book with formula pages on a weekday afternoon before the demo. | Metin |
+| The 2% threshold on Fizik 10 | Check it on the book of the speed test before the merge. The book is not in the test set of Metin. Matematik 11 is checked (section 3.5). | Metin |
+| The 40 s for the embeddings in the peak hours | Outside the peak hours, the embeddings used 10 s of the 40 s (section 3.5). Measure one part again on a weekday afternoon before the demo. | Metin |
 | The questions while many uploads run (section 5.3) | Accepted. If students get `ai_unavailable` during uploads, look at one shared limit for OCR and embeddings. | Team |
