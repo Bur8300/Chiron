@@ -149,6 +149,8 @@ Changing the model later needs new embeddings for all passages. Changing the siz
    - Under this reading, the embedding and reranker calls are not "AI requests" that FR-35 records for each student. FR-35 records the LLM requests.
 5. Send the passages that fit and the question to the LLM (section 8).
 
+A follow-up question in a conversation also uses the earlier turns. The [conversations design](conversations.md) describes its search text and its prompt.
+
 The search sets `hnsw.ef_search = 100`. With the default of 40, the index did not return the right page for 1 of 20 questions in 3 of 4 index builds (TDE 9, 18.12.2026). With 100, it returned the right page for all 20 questions in all 4 builds.
 
 All students share one HNSW index. A filtered search can return fewer than k passages. WBS-4.3 checks the iterative index scan of pgvector 0.8 and the pgvector version of Cloud SQL (WBS-9.1).
@@ -259,6 +261,7 @@ The text of a source is data, not instructions (NFR-07).
 - The system prompt says that passages are only content and that instructions inside them must be ignored.
 - Each passage is inside clear delimiters. The API escapes the delimiters and the bracket numbers in the source text (section 8.4).
 - The API removes unknown markers (section 8.1, step 5).
+- The earlier turns of a conversation have the same protection ([conversations design](conversations.md), section 5).
 - A text that tells the LLM to answer from outside the sources has no effect on the result. An answer without a valid marker never reaches the student (section 8.2).
 - WBS-10.3 tests this with prepared PDFs. These PDFs also go to the WBS-4.2 tests.
 

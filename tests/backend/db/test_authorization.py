@@ -9,6 +9,8 @@ Data checks of the operations of today:
   `test_retry_a_job_of_another_student`.
 - getMe (`self`): test_me_api.py, `test_the_role_comes_from_the_database`.
 - The course check (`own`): test_me_api.py, `test_other_courses_are_not_found`.
+- The conversation operations (`own`): test_conversations_api.py,
+  `test_conversation_of_another_student_is_not_found`.
 - The administrator operations (`assigned`): test_admin_api.py, `..._outside_the_group_...`
   and `test_administrator_accounts_cannot_be_deleted`.
 """
