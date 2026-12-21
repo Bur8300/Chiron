@@ -5,6 +5,21 @@ It needs human review. It follows the [requirements](../RequirementsSpec.md),
 [UC-06 and UC-07](../RequirementsAnalysis.md), [generation design](summary-quiz.md)
 and [OpenAPI contract](../../contracts/openapi.yaml).
 
+## WBS-5.1 design review and page behavior
+
+**Owner of this review note:** Abdullah Faruk Özbek ([#62](https://github.com/Bur8300/Chiron/issues/62)).
+**Status:** Draft. Hasan owns the [shared design](summary-quiz.md) for #61.
+The [project plan](../ProjectPlan.md) assigns WBS-5.1 to both members.
+Faruk reviewed [PR #121](https://github.com/Bur8300/Chiron/pull/121) and approved the changes at `3f8e9a6`.
+
+| Design decision | Effect on the student pages | Evidence |
+|---|---|---|
+| Sections 3 and 5 specify the summary prompt and the A4 PDF template. | Send the selected source IDs. Download the completed PDF. The server renders the document. | [Prompt](../../backend/app/ai/prompts/summary.py), [template](../../backend/app/ai/templates/summary.tex.j2) |
+| Sections 4.1 and 4.2 require four choices, one correct answer, a source passage and a curriculum topic. | Keep the answer key hidden until submission. Show topic scores and available citations in the result. | [Quiz prompt](../../backend/app/ai/prompts/quiz.py), [page tests](../../tests/frontend/Materials.test.tsx) |
+| Section 4.3 separates the question from its graded result. Section 6 covers partial source deletion. | Keep saved scores when a citation disappears. Do not retry a job with only part of its original source set. | [Saved results](../../tests/backend/db/test_quiz_api.py), [retry checks](../../tests/backend/db/test_summary_generation.py) |
+
+This review records the page implications of the shared design. It does not measure AI output quality.
+
 ## Select sources and track work
 
 [MaterialsPage](../../frontend/src/pages/MaterialsPage.tsx) loads the student's courses.
