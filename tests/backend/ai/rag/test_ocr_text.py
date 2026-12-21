@@ -44,6 +44,14 @@ def test_less_than_and_greater_than_are_not_read_as_html_tags():
     assert to_plain_text("$x<y$ ve $a>b$, 3 < 5 > 2") == "x < y ve a > b, 3 < 5 > 2"
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("$a<b$ ve $b>c$ ise", "a < b ve b > c ise"), ("$x<i$ ve $i>0$", "x < i ve i > 0")],
+)
+def test_a_variable_with_the_name_of_an_html_tag_is_not_a_tag(text, expected):
+    assert to_plain_text(text) == expected
+
+
 def test_html_line_breaks_and_entities_become_text():
     assert to_plain_text("Isı<br>alır &amp; verir") == "Isı\nalır & verir"
 

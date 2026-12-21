@@ -171,3 +171,42 @@ def test_the_log_has_no_page_text(evren, caplog):
 
     assert caplog.records
     assert not any("gizli" in r.getMessage() for r in caplog.records)
+
+
+def test_no_page_is_built_when_no_request_can_start(evren, monkeypatch):
+    built = []
+    add_page = PdfWriter.add_page
+
+    def counting(self, page, *args, **kwargs):
+        built.append(page)
+        return add_page(self, page, *args, **kwargs)
+
+    monkeypatch.setattr(PdfWriter, "add_page", counting)
+
+    assert read([1, 2, 3], deadline=in_seconds(44)) == {}
+    assert built == []
+
+
+def test_a_page_is_built_only_when_its_request_can_start(evren, monkeypatch):
+    # With 46 s left, the first 4 pages start. When they end, less than 45 s are left.
+    built = []
+    add_page = PdfWriter.add_page
+
+    def counting(self, page, *args, **kwargs):
+        built.append(page)
+        return add_page(self, page, *args, **kwargs)
+
+    monkeypatch.setattr(PdfWriter, "add_page", counting)
+    evren.reply("dots-ocr", *[Reply("metin", delay=1.5) for _ in range(8)])
+
+    assert len(read(list(range(1, 9)), deadline=in_seconds(46))) == 4
+    assert len(built) == 4
+
+
+def test_the_log_has_no_latex_of_a_page(evren, caplog):
+    caplog.set_level(logging.DEBUG)
+    evren.reply("dots-ocr", "Metin $a \\end{array} gizli$ son.")
+
+    read([1])
+
+    assert not any("array" in r.getMessage() or "gizli" in r.getMessage() for r in caplog.records)

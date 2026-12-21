@@ -12,6 +12,7 @@ import io
 import logging
 import os
 import re
+import threading
 import time
 import unicodedata
 import weakref
@@ -47,6 +48,8 @@ _TAG = re.compile(
 _LINE_BREAK = re.compile(r"<br\s*/?>", re.I)
 _DISPLAY_MATH = re.compile(r"\$\$(.+?)\$\$", re.S)
 _INLINE_MATH = re.compile(r"\$([^$\n]+?)\$")
+_MATH_SPAN = re.compile(r"\$\$.+?\$\$|\$[^$\n]+?\$", re.S)
+_HIDDEN = re.compile(r"\x00(\d+)\x00")
 # A `$...$` without one of these is not math, for example `cirolar ($), ... ($)`.
 _MATH_SIGN = re.compile(r"[\\^_{}=<>]")
 _HEADING = re.compile(r"^#{1,6}[ \t]+", re.M)
@@ -93,8 +96,17 @@ def _table(match: re.Match[str]) -> str:
 def to_plain_text(text: str) -> str:
     """The `dots-ocr` text as plain text for a passage (section 5.5): LaTeX as readable text,
     HTML tables as one line for each row, no Markdown marks. It does not clean the text."""
+    # The `<` and `>` of a formula are not HTML: `$a<b$ ve $b>c$` has no `<b ... >` tag.
+    spans: list[str] = []
+
+    def hide(match: re.Match[str]) -> str:
+        spans.append(match.group(0))
+        return f"\x00{len(spans) - 1}\x00"
+
+    text = _MATH_SPAN.sub(hide, text)
     text = _TABLE.sub(_table, text)
     text = html.unescape(_TAG.sub("", _LINE_BREAK.sub("\n", text)))
+    text = _HIDDEN.sub(lambda m: spans[int(m.group(1))], text)
     text = _DISPLAY_MATH.sub(lambda m: _math(m.group(1)), text)
     text = _INLINE_MATH.sub(_inline, text)
     text = _HEADING.sub("", text)
@@ -144,6 +156,9 @@ MIN_REQUEST_SECONDS = 5.0
 NO_RETRY = {400, 401, 403, 404, 422}
 
 log = logging.getLogger(__name__)
+# pylatexenc logs the parse errors of a formula at INFO, with parts of the formula. The log
+# never has the text of a page (section 5.6).
+logging.getLogger("pylatexenc").setLevel(logging.WARNING)
 
 # One semaphore for each event loop (each test runs its own loop), as in embedding.py.
 _semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
@@ -177,37 +192,41 @@ def _seconds_left(deadline: datetime | None) -> float | None:
     return (deadline - datetime.now(UTC)).total_seconds()
 
 
-def _single_pages(data: bytes, numbers: list[int]) -> dict[int, bytes]:
-    """One PDF for each page (section 5.4). A page that cannot be copied is left out."""
+def _open(data: bytes) -> PdfReader | None:
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             reader.decrypt("")
+        return reader
     except Exception as error:  # pypdf has no common error class.
         log.warning("The PDF cannot be opened for OCR: %s", type(error).__name__)
-        return {}
-    pdfs = {}
-    for number in numbers:
-        try:
-            writer = PdfWriter()
-            writer.add_page(reader.pages[number - 1])
-            buffer = io.BytesIO()
-            writer.write(buffer)
-            pdfs[number] = buffer.getvalue()
-        except Exception as error:  # pypdf has no common error class.
-            log.warning("Page %d cannot be copied for OCR: %s", number, type(error).__name__)
-    return pdfs
+        return None
+
+
+def _copy(reader: PdfReader, lock: threading.Lock, number: int) -> bytes:
+    """One page as its own PDF (section 5.4). pypdf reads the shared file, so one at a time."""
+    with lock:
+        writer = PdfWriter()
+        writer.add_page(reader.pages[number - 1])
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        return buffer.getvalue()
 
 
 async def _page(
     client: httpx.AsyncClient,
     number: int,
-    pdf: bytes,
+    book: tuple[PdfReader, threading.Lock],
     deadline: datetime | None,
     fallbacks: Counter[str],
 ) -> str | None:
-    """The plain text of one page, or None: then the page keeps its pypdf text."""
+    """The plain text of one page, or None: then the page keeps its pypdf text.
+
+    The page PDF is built only when its request can start, so a page that never starts costs
+    no time and no memory.
+    """
     reason = "no_time"
+    pdf: bytes | None = None
     try:
         async with _semaphore():
             for attempt in range(2):
@@ -217,6 +236,15 @@ async def _page(
                 if timeout is None:
                     reason = "no_time"
                     break
+                if pdf is None:
+                    try:
+                        pdf = await asyncio.to_thread(_copy, *book, number)
+                    except Exception as error:  # pypdf has no common error class.
+                        log.warning(
+                            "Page %d cannot be copied for OCR: %s", number, type(error).__name__
+                        )
+                        reason = "not_copied"
+                        break
                 try:
                     response = await client.post(
                         "/ocr",
@@ -279,17 +307,25 @@ async def read_pages(data: bytes, numbers: list[int], deadline: datetime | None)
         log.info("OCR is off: %d selected pages keep the pypdf text.", len(numbers))
         return {}
     start = time.monotonic()
-    pdfs = await asyncio.to_thread(_single_pages, data, numbers)
     fallbacks: Counter[str] = Counter()
-    if len(pdfs) < len(numbers):
-        fallbacks["not_copied"] = len(numbers) - len(pdfs)
+    reader = None
+    if request_timeout(_seconds_left(deadline)) is None:
+        fallbacks["no_time"] = len(numbers)
+    else:
+        reader = await asyncio.to_thread(_open, data)
+        if reader is None:
+            fallbacks["not_copied"] = len(numbers)
+    if reader is None:
+        log.info("OCR: %d pages selected, 0 read, fallbacks %s.", len(numbers), dict(fallbacks))
+        return {}
+    book = (reader, threading.Lock())
     base_url = os.environ.get("EVREN_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     headers = {"Authorization": f"Bearer {key}"}
     async with httpx.AsyncClient(base_url=base_url, headers=headers) as client:
         texts = await asyncio.gather(
-            *(_page(client, number, pdf, deadline, fallbacks) for number, pdf in pdfs.items())
+            *(_page(client, number, book, deadline, fallbacks) for number in numbers)
         )
-    result = {number: text for number, text in zip(pdfs, texts, strict=True) if text is not None}
+    result = {number: text for number, text in zip(numbers, texts, strict=True) if text is not None}
     log.info(
         "OCR: %d pages selected, %d read, fallbacks %s, %.1f s.",
         len(numbers),
