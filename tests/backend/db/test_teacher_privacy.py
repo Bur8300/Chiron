@@ -146,16 +146,20 @@ def test_the_teacher_source_list_has_no_student_sources(client):
 # ---------------------------------------------------------------- D: conversations (#204)
 
 
-@pytest.mark.xfail(strict=True, reason="#204: conversations are not merged yet")
 def test_a_teacher_cannot_open_the_conversation_of_a_student(client, db):
     db(
         "INSERT INTO conversations (id, student_id, course_id, title) "
-        f"VALUES ('{CONVERSATION}', '{ELIF}', '{KIM10}', 'Mol sorularım')"
+        f"VALUES ('{CONVERSATION}', '{ELIF}', '{KIM10}', 'Mol sorularım');"
+        "INSERT INTO questions (student_id, course_id, conversation_id, question, answer, "
+        f"has_answer) VALUES ('{ELIF}', '{KIM10}', '{CONVERSATION}', 'Mol nedir?', "
+        "'Mol bir miktar birimidir.', true)"
     )
-    path = f"/api/v1/conversations/{CONVERSATION}"
-    assert client.get(path, headers=bearer(ELIF, "student")).status_code == 200
+    path = f"/api/v1/conversations/{CONVERSATION}/questions"
+    own = client.get(path, headers=bearer(ELIF, "student"))
+    assert own.status_code == 200, own.text
+    assert "Mol nedir?" in own.text
 
     for staff, role in [(MURAT, "teacher"), (AYSE, "administrator")]:
         response = client.get(path, headers=bearer(staff, role))
         assert response.status_code == 403, response.text
-        assert "Mol sorularım" not in response.text
+        assert "Mol nedir?" not in response.text
