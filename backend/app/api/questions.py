@@ -1,7 +1,8 @@
 """Questions with cited answers: askQuestion and listQuestions in the contract (WBS-4.4).
 
 FR-18 (answer with citations), FR-19 (no answer from outside the sources), FR-20 (history),
-FR-37 (token limit). RAG design docs/design/rag.md, sections 7 and 8.
+FR-37 (token limit). RAG design docs/design/rag.md, sections 7 and 8. Follow-up questions:
+docs/design/conversations.md.
 """
 
 import base64
@@ -18,26 +19,44 @@ from typing import Annotated, Protocol
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, tuple_
+from sqlalchemy import Select, func, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.gateway import Gateway, GatewayError, TokenLimitReached, get_gateway
-from app.ai.rag.answer import MarkerFilter, RetrievedPassage, build_messages, citations, location
+from app.ai.rag.answer import (
+    MarkerFilter,
+    RetrievedPassage,
+    Turn,
+    build_messages,
+    citations,
+    location,
+    search_text,
+)
 from app.ai.rag.retrieval import default_retriever
 from app.api.deps import OwnCourse, Session, Student
 from app.api.problems import ProblemError, problem_body
-from app.db.models import Passage, Question, QuestionCitation, QuestionSource, Source, User
+from app.db.models import (
+    Conversation,
+    Passage,
+    Question,
+    QuestionCitation,
+    QuestionSource,
+    Source,
+    User,
+)
 from app.db.session import session_factory
+from app.services.conversations import conversation_title, own_conversation, recent_turns
 
 router = APIRouter(prefix="/api/v1/courses/{course_id}/questions", tags=["questions"])
 
-# NFR-09: the answer starts in 10 seconds after the question is sent (gateway design 4.2).
-ANSWER_START_SECONDS = 10.0
+# NFR-09: the answer starts in 20 seconds after the question is sent (gateway design 4.2, #158).
+ANSWER_START_SECONDS = 20.0
 
 AI_UNAVAILABLE_DETAIL = "Yapay zekâ şu anda cevap veremiyor. Lütfen tekrar dene."
 TOKEN_LIMIT_DETAIL = "Yapay zekâ kullanım sınırına ulaştın."
 SOURCE_NOT_FOUND_DETAIL = "Kaynak bulunamadı."
+CONVERSATION_NOT_FOUND_DETAIL = "Sohbet bulunamadı."
 INTERNAL_ERROR_DETAIL = "Beklenmeyen bir hata oluştu. Lütfen tekrar dene."
 
 log = logging.getLogger(__name__)
@@ -60,6 +79,7 @@ class QuestionRequest(BaseModel):
 
     source_ids: list[uuid.UUID] = Field(min_length=1)
     question: str = Field(min_length=1, max_length=2000)
+    conversation_id: uuid.UUID | None = None  # None: the API creates a conversation.
 
     @field_validator("source_ids")
     @classmethod
@@ -73,6 +93,7 @@ class QuestionAnswer(BaseModel):
     """Contract schema `QuestionAnswer`."""
 
     id: uuid.UUID
+    conversation_id: uuid.UUID | None
     question: str
     has_answer: bool
     answer: str
@@ -103,6 +124,38 @@ async def _check_sources(
         raise ProblemError(409, "source_not_ready", "Seçtiğin kaynaklardan biri hazır değil.")
 
 
+def conversation_not_found() -> ProblemError:
+    # The same for a conversation of another student, so the API does not tell which IDs exist.
+    return ProblemError(404, "not_found", CONVERSATION_NOT_FOUND_DETAIL)
+
+
+async def _conversation_for_question(
+    session: AsyncSession,
+    user: User,
+    course_id: uuid.UUID,
+    conversation_id: uuid.UUID | None,
+    question: str,
+) -> uuid.UUID:
+    """Create the conversation of a first question, or mark an existing one as updated."""
+    if conversation_id is None:
+        conversation = Conversation(
+            student_id=user.id, course_id=course_id, title=conversation_title(question)
+        )
+        session.add(conversation)
+        await session.flush()
+        return conversation.id
+    # The update locks the row, so the student cannot delete it before the commit.
+    updated = await session.scalar(
+        update(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.student_id == user.id)
+        .values(updated_at=func.now())
+        .returning(Conversation.id)
+    )
+    if updated is None:  # The student deleted the conversation during the answer.
+        raise conversation_not_found()
+    return updated
+
+
 def _event(name: str, data: dict) -> str:
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -120,6 +173,7 @@ def _error_event(error: GatewayError) -> str:
 async def _save(
     user: User,
     course_id: uuid.UUID,
+    conversation_id: uuid.UUID | None,
     question: str,
     answer: str,
     source_ids: list[uuid.UUID],
@@ -130,6 +184,9 @@ async def _save(
         row = Question(
             student_id=user.id,
             course_id=course_id,
+            conversation_id=await _conversation_for_question(
+                session, user, course_id, conversation_id, question
+            ),
             question=question,
             answer=answer,
             has_answer=bool(cited),
@@ -151,6 +208,7 @@ async def _save(
         await session.refresh(row)
     return QuestionAnswer(
         id=row.id,
+        conversation_id=row.conversation_id,
         question=question,
         has_answer=row.has_answer,
         answer=answer,
@@ -164,18 +222,20 @@ async def _answer_events(
     user: User,
     course_id: uuid.UUID,
     request: QuestionRequest,
+    history: list[Turn],
     retriever: Retriever,
     gateway: Gateway,
     deadline: datetime,
 ) -> AsyncIterator[str]:
     """The events of the contract. Sections 8.1 and 8.2 of rag.md."""
     try:
-        passages = await retriever.find(user.id, request.source_ids, request.question)
+        searched = search_text(request.question, history)
+        passages = await retriever.find(user.id, request.source_ids, searched)
         sent: list[str] = []
         cited: list[dict] = []
         if passages:  # Otherwise no passage fits: no LLM request (FR-19).
             marker_filter = MarkerFilter(range(1, len(passages) + 1))
-            messages = build_messages(request.question, passages)
+            messages = build_messages(request.question, passages, history)
             parts = gateway.stream(user.id, "question", messages, deadline)
             async with aclosing(parts):
                 async for part in parts:
@@ -189,7 +249,15 @@ async def _answer_events(
                 cited = citations(marker_filter.cited, passages)
                 yield _event("answer.citations", {"citations": cited})
         answer = "".join(sent) if cited else ""
-        saved = await _save(user, course_id, request.question, answer, request.source_ids, cited)
+        saved = await _save(
+            user,
+            course_id,
+            request.conversation_id,
+            request.question,
+            answer,
+            request.source_ids,
+            cited,
+        )
         yield _event("answer.done", saved)
     except GatewayError as error:
         yield _error_event(error)
@@ -213,6 +281,11 @@ async def ask_question(
 ) -> StreamingResponse:
     deadline = datetime.now(UTC) + timedelta(seconds=ANSWER_START_SECONDS)
     await _check_sources(session, user, course.id, request.source_ids)
+    history: list[Turn] = []
+    if request.conversation_id is not None:
+        if not await own_conversation(session, user.id, request.conversation_id, course.id):
+            raise conversation_not_found()
+        history = await recent_turns(session, request.conversation_id)
     # Give the connection back to the pool before the limit check and the stream. Both use their
     # own short sessions. FastAPI closes `session` only after the stream, so without this commit
     # each question holds one connection and waits for a second one (deployment.md, section 4).
@@ -225,7 +298,7 @@ async def ask_question(
             429, error.code, TOKEN_LIMIT_DETAIL, resets_at=error.resets_at.isoformat()
         ) from error
     return StreamingResponse(
-        _answer_events(user, course.id, request, retriever, gateway, deadline),
+        _answer_events(user, course.id, request, history, retriever, gateway, deadline),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache"},
     )
@@ -239,7 +312,7 @@ def _encode_cursor(row: Question) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         created_at, question_id = json.loads(raw)
@@ -287,6 +360,29 @@ async def _sources_of(session: AsyncSession, question_ids: list[uuid.UUID]) -> d
     return result
 
 
+async def question_page(session: AsyncSession, query: Select, limit: int) -> dict:
+    """Contract schema `QuestionPage`. The query has the order and the cursor condition."""
+    rows = list(await session.scalars(query.limit(limit + 1)))
+    page, more = rows[:limit], len(rows) > limit
+    ids = [row.id for row in page]
+    cited = await _citations_of(session, ids)
+    sources = await _sources_of(session, ids)
+    items = [
+        QuestionAnswer(
+            id=row.id,
+            conversation_id=row.conversation_id,
+            question=row.question,
+            has_answer=row.has_answer,
+            answer=row.answer,
+            citations=cited.get(row.id, []),
+            source_ids=sorted(sources.get(row.id, []), key=str),
+            created_at=row.created_at,
+        ).model_dump(mode="json")
+        for row in page
+    ]
+    return {"items": items, "next_cursor": _encode_cursor(page[-1]) if more else None}
+
+
 @router.get("")
 async def list_questions(
     course: OwnCourse,
@@ -300,25 +396,7 @@ async def list_questions(
         select(Question)
         .where(Question.student_id == user.id, Question.course_id == course.id)
         .order_by(Question.created_at.desc(), Question.id.desc())
-        .limit(limit + 1)
     )
     if cursor is not None:
-        query = query.where(tuple_(Question.created_at, Question.id) < _decode_cursor(cursor))
-    rows = list(await session.scalars(query))
-    page, more = rows[:limit], len(rows) > limit
-    ids = [row.id for row in page]
-    cited = await _citations_of(session, ids)
-    sources = await _sources_of(session, ids)
-    items = [
-        QuestionAnswer(
-            id=row.id,
-            question=row.question,
-            has_answer=row.has_answer,
-            answer=row.answer,
-            citations=cited.get(row.id, []),
-            source_ids=sorted(sources.get(row.id, []), key=str),
-            created_at=row.created_at,
-        ).model_dump(mode="json")
-        for row in page
-    ]
-    return {"items": items, "next_cursor": _encode_cursor(page[-1]) if more else None}
+        query = query.where(tuple_(Question.created_at, Question.id) < decode_cursor(cursor))
+    return await question_page(session, query, limit)

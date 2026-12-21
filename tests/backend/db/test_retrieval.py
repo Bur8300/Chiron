@@ -14,6 +14,7 @@ The embedding and the reranker are fakes. The vector search runs on the real dat
 import asyncio
 import random
 import uuid
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import pytest
@@ -132,6 +133,28 @@ def test_question_is_embedded_once_with_the_instruction_of_the_model(db):
             f"Query:{QUESTION}"
         ]
     ]
+
+
+def test_embedding_and_reranker_share_the_20_seconds_of_nfr_09(db):
+    """NFR-09: at least 90% of the cited answers start within 20 seconds (#158)."""
+    add_passage(db, PDF, 1, "yakın", unit(0), page=1)
+    deadlines = []
+
+    async def embed(texts, deadline):
+        deadlines.append(deadline)
+        return [unit(0) for _ in texts]
+
+    async def rerank(query, documents, deadline):
+        deadlines.append(deadline)
+        return [1.0 for _ in documents]
+
+    before = datetime.now(UTC)
+    find(retriever(embed, rerank))
+    after = datetime.now(UTC)
+
+    [embed_deadline, rerank_deadline] = deadlines
+    assert embed_deadline == rerank_deadline
+    assert before + timedelta(seconds=20) <= embed_deadline <= after + timedelta(seconds=20)
 
 
 def test_top_k_passages_by_vector_distance_go_to_the_reranker(db):

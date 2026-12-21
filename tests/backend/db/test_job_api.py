@@ -190,11 +190,14 @@ def test_job_of_another_user_is_not_found(db, client, owner) -> None:
     assert_problem(client.get(f"/api/v1/jobs/{uuid.uuid4()}"), 404, "not_found")
 
 
-def test_teacher_cannot_get_jobs(db, client) -> None:
-    # Contract, getJob: x-roles [student, administrator].
+def test_teacher_gets_own_job_and_not_another_users_job(db, client) -> None:
+    # Contract, getJob: x-roles [student, teacher, administrator], x-access own.
+    own_job = add_job(db, "quiz", "running", user_id=STUDENT)
+    other_job = add_job(db, "summary", "running", user_id=OTHER_STUDENT)
     login(STUDENT, "teacher")
 
-    assert_problem(client.get(f"/api/v1/jobs/{add_job(db)}"), 403, "forbidden")
+    assert client.get(f"/api/v1/jobs/{own_job}").json()["status"] == "running"
+    assert_problem(client.get(f"/api/v1/jobs/{other_job}"), 404, "not_found")
 
 
 # ---------------------------------------------------------------- retryJob

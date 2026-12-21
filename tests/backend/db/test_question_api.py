@@ -9,7 +9,8 @@ WBS-4.4 builds the endpoint. These tests check the citation part of the RAG desi
 - the saved question and its citations (8.3, step 5).
 
 WBS-4.4 adds the checks before the stream (sources, token limit), the `error` event, the
-question history (`listQuestions`, FR-20) and the passage of a citation (`getPassage`, FR-18).
+question history (`listQuestions`, FR-20), the passage of a citation (`getPassage`, FR-18) and
+the follow-up questions of a conversation (docs/design/conversations.md).
 
 The retrieval is not tested here: WBS-4.2 of Berkay tests it. These tests replace it with
 `FakeRetriever`, so the passages that fit are known. The endpoint gets the retrieval with
@@ -21,7 +22,7 @@ The LLM is the fake provider of WBS-1.5 on localhost. The real gateway sends the
 import asyncio
 import json
 import uuid
-from datetime import time
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -35,7 +36,7 @@ from app.ai.gateway.config import ModelConfig
 from app.ai.gateway.usage import SqlUsageStore
 from app.ai.rag.answer import RetrievedPassage
 from app.api.questions import get_retriever
-from app.db.models import Source, User
+from app.db.models import Conversation, Source, User
 from app.db.session import session_factory
 from app.main import app
 from app.services.auth.sessions import create_access_token
@@ -86,8 +87,10 @@ class FakeRetriever:
             )
             for name in names
         ]
+        self.questions: list[str] = []
 
     async def find(self, student_id, source_ids, question):
+        self.questions.append(question)
         return list(self.passages)
 
 
@@ -158,17 +161,18 @@ def client(db, gateway):
     app.dependency_overrides.clear()
 
 
-def use_passages(*names: str) -> None:
+def use_passages(*names: str) -> FakeRetriever:
     retriever = FakeRetriever(*names)
     app.dependency_overrides[get_retriever] = lambda: retriever
+    return retriever
 
 
-def ask(client: TestClient, question: str = QUESTION) -> list[tuple[str, dict]]:
+def ask(client: TestClient, question: str = QUESTION, **body) -> list[tuple[str, dict]]:
     """Ask a question. Return the events of the stream as (event, data) pairs."""
     token = create_access_token(User(id=uuid.UUID(STUDENT), role="student"))
     response = client.post(
         f"/api/v1/courses/{COURSE}/questions",
-        json={"source_ids": [SOURCE], "question": question},
+        json={"source_ids": [SOURCE], "question": question, **body},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 200
@@ -215,6 +219,31 @@ def test_answer_with_a_valid_marker_streams_the_events_of_the_contract(client, f
     assert done(events)["answer"] == answer_text(events)
     assert done(events)["question"] == QUESTION
     assert done(events)["source_ids"] == [SOURCE]
+
+
+def test_gateway_gets_the_sent_time_plus_20_seconds(client, fake_llm, gateway, monkeypatch):
+    """NFR-09: at least 90% of the cited answers start within 20 seconds (#158).
+
+    The 20 seconds start when the client sends the question (gateway design, section 4.2).
+    """
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp, ilgili kelimelerin bir arada kullanılmasıdır [1].")
+    deadlines = []
+    original = gateway.stream
+
+    def recording_stream(student_id, purpose, messages, deadline):
+        deadlines.append(deadline)
+        return original(student_id, purpose, messages, deadline)
+
+    monkeypatch.setattr(gateway, "stream", recording_stream)
+
+    before = datetime.now(UTC)
+    events = ask(client)
+    after = datetime.now(UTC)
+
+    assert done(events)["has_answer"] is True
+    [deadline] = deadlines
+    assert before + timedelta(seconds=20) <= deadline <= after + timedelta(seconds=20)
 
 
 def test_citations_map_the_markers_to_the_passages(client, fake_llm):
@@ -631,6 +660,180 @@ def test_history_with_an_invalid_cursor_gives_422(client):
 
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
+
+
+# ------------------------------------------- conversations (docs/design/conversations.md, 4)
+
+CONVERSATION = "00000000-0000-0000-0000-0000000000d1"
+FOLLOW_UP = "Peki neden?"
+
+
+def test_first_question_creates_a_conversation_with_a_title(client, db):
+    use_passages()
+
+    conversation_id = done(ask(client))["conversation_id"]
+
+    [row] = db("SELECT id, title, student_id, course_id FROM conversations")
+    assert [str(value) for value in row.values()] == [conversation_id, QUESTION, STUDENT, COURSE]
+
+
+def test_null_conversation_id_creates_a_conversation(client, db):
+    use_passages()
+
+    conversation_id = done(ask(client, conversation_id=None))["conversation_id"]
+
+    assert [str(row["id"]) for row in db("SELECT id FROM conversations")] == [conversation_id]
+
+
+def test_question_of_only_spaces_creates_a_titled_conversation(client, db):
+    use_passages()
+
+    ask(client, "   ")
+
+    assert [row["title"] for row in db("SELECT title FROM conversations")] == ["Yeni sohbet"]
+
+
+def test_follow_up_stays_in_the_conversation(client, db):
+    use_passages()
+    conversation_id = done(ask(client))["conversation_id"]
+    [before] = db("SELECT updated_at FROM conversations")
+
+    follow_up = done(ask(client, FOLLOW_UP, conversation_id=conversation_id))
+
+    assert follow_up["conversation_id"] == conversation_id
+    [after] = db("SELECT title, updated_at FROM conversations")
+    assert after["title"] == QUESTION
+    assert after["updated_at"] > before["updated_at"]
+    rows = db("SELECT conversation_id FROM questions")
+    assert [str(row["conversation_id"]) for row in rows] == [conversation_id] * 2
+
+
+def test_follow_up_searches_with_both_questions_and_saves_the_current_one(client):
+    retriever = use_passages()
+    conversation_id = done(ask(client))["conversation_id"]
+
+    follow_up = done(ask(client, FOLLOW_UP, conversation_id=conversation_id))
+
+    assert retriever.questions == [QUESTION, f"{QUESTION}\n{FOLLOW_UP}"]
+    assert follow_up["question"] == FOLLOW_UP
+    assert list_questions(client)["items"][0]["question"] == FOLLOW_UP
+
+
+def test_prompt_has_only_the_last_three_turns(client, fake_llm):
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, *[f"Cevap {n} [1]." for n in range(1, 6)])
+    conversation_id = None
+    for n in range(1, 6):
+        answer = done(ask(client, f"Soru {n}?", conversation_id=conversation_id))
+        conversation_id = answer["conversation_id"]
+
+    request = fake_llm.chat_requests(PRIMARY_MODEL)[-1]
+
+    assert request.body["messages"][-1]["content"].endswith(
+        "<history>\nSoru: Soru 2?\nCevap: Cevap 2.\nSoru: Soru 3?\nCevap: Cevap 3.\n"
+        "Soru: Soru 4?\nCevap: Cevap 4.\n</history>\n\nSoru: Soru 5?"
+    )
+
+
+def test_follow_up_answer_without_a_marker_gives_no_answer(client, fake_llm):
+    """The history is not a source: an answer from it has no marker (FR-18, FR-19)."""
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].", "Çünkü öyle söyledim.")
+    conversation_id = done(ask(client))["conversation_id"]
+
+    assert_no_answer(ask(client, FOLLOW_UP, conversation_id=conversation_id))
+
+
+@pytest.mark.parametrize("owner", ["other_student", "other_course", "unknown"])
+def test_conversation_of_another_student_or_course_is_not_found(
+    client, fake_llm, other_data, owner
+):
+    """FR-07: the API does not tell which conversation IDs exist."""
+    if owner != "unknown":
+        student = OTHER_STUDENT if owner == "other_student" else STUDENT
+        course = OTHER_COURSE if owner == "other_course" else COURSE
+        other_data(
+            "INSERT INTO conversations (id, student_id, course_id, title) "
+            f"VALUES ('{CONVERSATION}', '{student}', '{course}', 'Sohbet')"
+        )
+    use_passages("tenasup")
+
+    response = post_question(client, [SOURCE], conversation_id=CONVERSATION)
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "not_found"
+    assert fake_llm.chat_requests() == []
+
+
+def test_failed_question_creates_no_conversation(client, fake_llm, db):
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, bad_request())
+
+    events = ask(client)
+
+    assert [name for name, _ in events] == ["error"]
+    assert db("SELECT 1 FROM conversations") == []
+
+
+class ConversationDeletedRetriever(FakeRetriever):
+    """The student deletes the conversation in another tab after the search."""
+
+    async def find(self, student_id, source_ids, question):
+        async with session_factory()() as session:
+            await session.execute(delete(Conversation))
+            await session.commit()
+        return await super().find(student_id, source_ids, question)
+
+
+@pytest.mark.parametrize("names", [("tenasup",), ()], ids=["answer", "no passage fits"])
+def test_conversation_deleted_during_the_answer_gives_the_error_event(client, fake_llm, db, names):
+    use_passages()
+    conversation_id = done(ask(client))["conversation_id"]
+    retriever = ConversationDeletedRetriever(*names)
+    app.dependency_overrides[get_retriever] = lambda: retriever
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].")
+
+    events = ask(client, FOLLOW_UP, conversation_id=conversation_id)
+
+    assert events[-1][0] == "error"
+    assert "answer.done" not in [name for name, _ in events]
+    assert events[-1][1]["code"] == "not_found"
+    assert events[-1][1]["status"] == 404
+    assert db("SELECT 1 FROM questions") == []
+    assert db("SELECT 1 FROM conversations") == []
+
+
+def test_follow_up_works_after_the_first_source_is_deleted(client, fake_llm, db):
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp bir sanattır [1].", "Çünkü kelimeler ilgilidir [1].")
+    conversation_id = done(ask(client))["conversation_id"]
+    db(f"DELETE FROM sources WHERE id = '{SOURCE}'")
+    second = "00000000-0000-0000-0000-0000000000a3"
+    add_source(db, second, STUDENT, COURSE, "ready")
+    passage_id, position, text, page = PASSAGES["tenasup"]
+    db(
+        "INSERT INTO passages (id, source_id, position, text, page) "
+        f"VALUES ('{passage_id}', '{second}', {position}, '{text}', {page})"
+    )
+
+    events = ask(client, FOLLOW_UP, conversation_id=conversation_id, source_ids=[second])
+
+    assert done(events)["has_answer"] is True
+    assert done(events)["conversation_id"] == conversation_id
+
+
+def test_history_items_have_the_conversation(client, db):
+    """A question from before the conversations has none."""
+    db(
+        "INSERT INTO questions (student_id, course_id, question, answer, has_answer) "
+        f"VALUES ('{STUDENT}', '{COURSE}', 'Eski soru?', '', false)"
+    )
+    use_passages()
+    conversation_id = done(ask(client))["conversation_id"]
+
+    items = list_questions(client)["items"]
+
+    assert [item["conversation_id"] for item in items] == [conversation_id, None]
 
 
 # ---------------------------------------------------------------- passage (getPassage, FR-18)

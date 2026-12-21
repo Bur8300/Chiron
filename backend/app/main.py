@@ -14,11 +14,13 @@ from app.ai.gateway import load_settings
 from app.api import (
     admin,
     auth,
+    conversations,
     dashboard,
     jobs,
     me,
     passages,
     questions,
+    quizzes,
     sources,
     study_plans,
     summaries,
@@ -46,7 +48,7 @@ def add_cors(api: FastAPI) -> None:
     api.add_middleware(
         CORSMiddleware,
         allow_origins=[origin for origin in origins if origin],
-        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["Retry-After"],
     )
@@ -80,8 +82,10 @@ app.include_router(jobs.router)
 app.include_router(courses.router)
 app.include_router(sources.router)
 app.include_router(questions.router)
+app.include_router(conversations.router)
 app.include_router(passages.router)
 app.include_router(summaries.router)
+app.include_router(quizzes.router)
 app.include_router(study_plans.router)
 
 

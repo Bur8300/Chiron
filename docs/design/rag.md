@@ -149,6 +149,8 @@ Changing the model later needs new embeddings for all passages. Changing the siz
    - Under this reading, the embedding and reranker calls are not "AI requests" that FR-35 records for each student. FR-35 records the LLM requests.
 5. Send the passages that fit and the question to the LLM (section 8).
 
+A follow-up question in a conversation also uses the earlier turns. The [conversations design](conversations.md) describes its search text and its prompt.
+
 The search sets `hnsw.ef_search = 100`. With the default of 40, the index did not return the right page for 1 of 20 questions in 3 of 4 index builds (TDE 9, 18.12.2026). With 100, it returned the right page for all 20 questions in all 4 builds.
 
 All students share one HNSW index. A filtered search can return fewer than k passages. WBS-4.3 checks the iterative index scan of pgvector 0.8 and the pgvector version of Cloud SQL (WBS-9.1).
@@ -199,7 +201,7 @@ The API holds back the stream until the first valid marker or `CEVAP_YOK` arrive
 | `CEVAP_YOK` | Only `answer.done` with `has_answer: false`. The same events as "no passage fits". |
 | Text without a valid marker, to the end | Only `answer.done` with `has_answer: false`. An answer without a citation can come from outside the sources (FR-18, FR-19). |
 
-The student never sees text that the API later takes back. The hold-back time counts in the 10 seconds of NFR-09. The first marker usually comes after the first sentence. WBS-4.4 measures this.
+The student never sees text that the API later takes back. The hold-back time counts in the 20 seconds of NFR-09. The first marker usually comes after the first sentence. The team keeps this rule (#158).
 
 In all three `has_answer: false` cases, the frontend shows the message "Seçtiğin kaynaklarda bu sorunun cevabı yok." The exact text belongs to the question answering page (WBS-4.5).
 
@@ -259,6 +261,7 @@ The text of a source is data, not instructions (NFR-07).
 - The system prompt says that passages are only content and that instructions inside them must be ignored.
 - Each passage is inside clear delimiters. The API escapes the delimiters and the bracket numbers in the source text (section 8.4).
 - The API removes unknown markers (section 8.1, step 5).
+- The earlier turns of a conversation have the same protection ([conversations design](conversations.md), section 5).
 - A text that tells the LLM to answer from outside the sources has no effect on the result. An answer without a valid marker never reaches the student (section 8.2).
 - WBS-10.3 tests this with prepared PDFs. These PDFs also go to the WBS-4.2 tests.
 
@@ -334,7 +337,7 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 | The "passage fits" check (section 7.1, step 4) | Test `qwen3-reranker-8b` on the 10 questions and the 5 off-topic questions of section 10. Pick the threshold from the scores. Value for now: 0.1 (`RAG_RERANK_THRESHOLD`, Metin, 18.12.2026). Measured on TDE 9 with k = 8: the best passage has a score of 0.1 or more for 19 of 20 questions, and of 0.6 or more for only 6. The highest score of the 10 off-topic questions is 0.050. Open: check the value with all files of WBS-10.2. | Berkay |
 | The 2-minute limit of `source_processing` (contract `JobStatus`) | **Closed, 14.12.2026.** The slowest file under 32 MB took 24.4 s with the embeddings ([sources design](sources.md), section 9). The limit stays. | Metin |
 | `failure_code` values for a broken and an encrypted file | **Closed, 14.12.2026.** `unreadable_file`, `encrypted_file`, `no_readable_text`, `ai_unavailable`, `storage_unavailable` ([sources design](sources.md), section 3). | Metin |
-| The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | Measure the time to the first marker in WBS-4.4 against NFR-09. | Metin |
+| The no-answer word `CEVAP_YOK` and the hold-back time (section 8.2) | **Closed, 20.12.2026.** Measured on TDE 9 (18.12.2026): 18 of 19 answers started within 20 seconds. The hold-back rule stays, and NFR-09 is now 20 seconds for at least 90% of the cited answers (#158). | Team |
 | Maximum and minimum passage size | **Closed, 14.12.2026.** 512 tokens at most, `is_short` under 20 tokens ([sources design](sources.md), section 3). | Metin |
 | Paragraph rule for pypdf lines | **Closed, 14.12.2026.** An empty line, or a line that ends a sentence and is shorter than 0.8 × the median line of the page ([sources design](sources.md), section 3). | Metin |
 | k, the number of passages for a question | Write the prompt size next to the value: k × passage size + question + instructions (FR-37, NFR-19). Value for now: 8 (`RAG_TOP_K`, Metin, 18.12.2026). The passages have at most 8 × 512 = 4,096 tokens. The question and the instructions come on top. | Berkay, Metin |
@@ -343,7 +346,7 @@ Limits: one run on one computer, 10 questions, and the bge-m3 model, not the pro
 | Text before the first heading of a DOCX (section 3.2) | The document title, then the file name. | Metin |
 | PPTX speaker notes and short slides (section 3.3) | Do not read the notes at first. Check if most slides get `is_short`. If they do, a summary of the presentation has almost no passages. | Metin |
 | `failure_code` values for a broken DOCX or PPTX | **Open again, 19.12.2026:** the team builds FR-14 (issue #168). Proposal: use `unreadable_file` and `no_readable_text`, the same as for a PDF. PR #170 builds this proposal. A DOCX or a PPTX gets `no_readable_text` if the whole file has fewer than 50 characters. | Metin |
-| Unpacked size of a DOCX or PPTX (sections 3.2 and 3.3) | The content of a DOCX or PPTX is compressed. A file of 32 MB can unpack to many times its size, and the worker has 2 GiB of memory. Proposal: check the unpacked size before the worker opens the file. Measure the limit. PR #170 asks Burak for the value. | Metin |
+| Unpacked size of a DOCX or PPTX (sections 3.2 and 3.3) | The content of a DOCX or PPTX is compressed. A file of 32 MB can unpack to many times its size, and the worker has 2 GiB of memory. Proposal: check the unpacked size before the worker opens the file. **Closed, 19.12.2026 (decision of Burak in PR #170):** at most 100,000,000 bytes unpacked, the sum of the sizes in the ZIP directory. A larger file gets `unsupported_format` at upload. | Metin |
 | The summary job of a large source (section 7.2) | The summary job summarizes the whole selected sources. The 2-minute limit of `summary` jobs (contract `JobStatus`) and the monthly token limit of the student also apply. A book of 317 pages probably does not fit in either. | WBS-5.1 |
 | Minimum characters for `no_readable_text` | **Closed, 14.12.2026.** The source fails if every page has fewer than 50 characters ([sources design](sources.md), section 3). | Metin |
 | EVREN cost against NFR-19 ($20 per month) | The free period of EVREN ended on 01.12.2026. Decided: each member uses their own key in development, and Chiron uses the key of Burak in production (section 6). Open: check the LLM, embedding and reranker cost against $20 per month. If necessary, the team changes to another provider. | Berkay (WBS-9.1) |

@@ -37,12 +37,12 @@ test('a protected 401 refreshes with the cookie and retries the original JSON bo
       expect(request.headers.has('Authorization')).toBe(false)
       return token()
     }
-    expect(await request.json()).toEqual({ source_ids: ['source-1'] })
+    expect(await request.json()).toEqual({ source_ids: ['source-1'], style: 'detailed' })
     requests++
     const summary: components['schemas']['Summary'] = { id: 'summary-1', course_id: 'course-1', source_ids: ['source-1'], created_at: '2026-11-26T00:00:00Z', job: { id: 'job-1', type: 'summary', status: 'waiting', created_at: '2026-11-26T00:00:00Z', updated_at: '2026-11-26T00:00:00Z' } }
     return requests === 1 ? problem() : Response.json(summary, { status: 202 })
   })
-  const result = await api.client.POST('/api/v1/courses/{course_id}/summaries', { params: { path: { course_id: 'course-1' } }, body: { source_ids: ['source-1'] } })
+  const result = await api.client.POST('/api/v1/courses/{course_id}/summaries', { params: { path: { course_id: 'course-1' } }, body: { source_ids: ['source-1'], style: 'detailed' } })
   expect(result.data?.job.status).toBe('waiting')
   expect(fetch).toHaveBeenCalledTimes(3)
   expect(fetch.mock.calls[2][0].headers.get('Authorization')).toBe('Bearer fresh')

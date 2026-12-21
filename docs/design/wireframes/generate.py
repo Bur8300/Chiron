@@ -14,11 +14,11 @@ SCREENS = {
         ('İlk kez mi geliyorsun?', 'Hesabını etkinleştir → etkinleştirme ekranı.'),
     ], 'Hatalı kimlik veya şifre: aynı hata mesajı. Alan değerlerini koru.'),
     'activation': ('Hesabını etkinleştir', 'UC-01 · FR-02', [
-        ('Portal kimliği', 'Yalnızca portalda bulunan hesaplar.'),
+        ('Portal kimliği ve kod', 'Portalda bulunan hesap ve öğretmen veya yöneticinin verdiği tek kullanımlık kod.'),
         ('Yeni şifre', 'Şifre kuralları erişim tasarımında belirlenecek.'),
         ('Hesabını etkinleştir', 'Başarılı işlem → rolün başlangıç sayfası.'),
         ('Zaten bir hesabın var mı?', 'Girişe dön.'),
-    ], 'Portal hesabı bulunamadı veya hesap zaten etkin. Açık kayıt sunulmaz.'),
+    ], 'Bilinmeyen kimlik, geçersiz kod veya etkin hesap: aynı hata mesajı. Açık kayıt sunulmaz.'),
     'courses': ('Derslerim', 'UC-03 · FR-10', [
         ('Ders seçimi', 'Ders adı / üniteler / konular. Veriler portaldan gelir.'),
         ('Ders çalışma alanı', 'Seçili ders: kaynaklar, soru-cevap, özet, sınav.'),

@@ -4,5 +4,6 @@ export const publicOperations: readonly string[] = [
   "POST /api/v1/auth/activate",
   "POST /api/v1/auth/login",
   "POST /api/v1/auth/logout",
-  "POST /api/v1/auth/refresh"
+  "POST /api/v1/auth/refresh",
+  "POST /api/v1/auth/reset-password"
 ]

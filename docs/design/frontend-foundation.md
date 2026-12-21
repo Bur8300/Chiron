@@ -192,3 +192,9 @@ Phone:      [ brand and menu                    ]
 The plan review rejected a marketing hero and decorative charts because the project has no live study data yet.
 The visual emphasis is the blue navigation area. The study content uses quiet surfaces and consistent edges.
 This is a proposed refinement for Faruk and Hasan to review. It changes no feature acceptance criteria.
+
+## Question composer
+
+Select the only ready source by default on the first load. Show selected files above the question.
+Let students remove each file or change the selection in the source list.
+Enter sends a valid question. Shift+Enter adds a line. Keep the send button available on touch screens.

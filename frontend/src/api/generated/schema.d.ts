@@ -28,16 +28,34 @@ export interface paths {
         put?: never;
         /**
          * Activate an imported account and log in
-         * @description The user sets a password on the first login (FR-02).
-         *     The API gives the same error for an unknown portal ID and for an account that is already active.
+         * @description The user sets a password on the first login with a single-use activation code (FR-02).
+         *     The API gives the same error for an unknown portal ID, an invalid or expired code, and an account that is already active.
          *     This does not tell which portal IDs exist (FR-05).
          *     Password rules and rate limits: `docs/design/access-privacy.md`.
-         *
-         *     Open point: with only the portal ID, a person who knows the portal ID of another user
-         *     can activate that account first. The team decides on a second check (for example a
-         *     one-time activation code in the portal data). See `docs/design/access-privacy.md` section 7.
          */
         post: operations["activateAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset password with a single-use reset code
+         * @description The user sets a new password with a single-use reset code issued by a teacher or administrator.
+         *     The API revokes all active refresh tokens of the user and logs the user in.
+         *     The API gives the same error for an unknown portal ID and for an invalid or expired reset code (FR-05).
+         */
+        post: operations["resetPassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -148,6 +166,26 @@ export interface paths {
          */
         get: operations["getMyTokenUsage"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/study-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update the weekly study hour cap of the student
+         * @description Sets the weekly study hour cap (2 to 25 hours, default 10) used by the weekly planner.
+         */
+        put: operations["updateStudyPreferences"];
         post?: never;
         delete?: never;
         options?: never;
@@ -353,6 +391,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{course_id}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List Q&A conversations of the student in a course
+         * @description Newest updated conversation first.
+         */
+        get: operations["listConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a conversation and its messages */
+        delete: operations["deleteConversation"];
+        options?: never;
+        head?: never;
+        /** Rename a conversation */
+        patch: operations["renameConversation"];
+        trace?: never;
+    };
+    "/api/v1/conversations/{conversation_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List questions and answers in a conversation
+         * @description Ordered chronologically for the chat thread.
+         */
+        get: operations["listConversationQuestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -495,6 +597,7 @@ export interface paths {
          * Get a quiz
          * @description Before the submission, the API does not send the correct options.
          *     After the submission, the API also sends the result (FR-24).
+         *     If the student deleted a cited source after the quiz was created (FR-17), that question's `citation` in `result` is `null`.
          */
         get: operations["getQuiz"];
         put?: never;
@@ -547,6 +650,45 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/study-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List past and current weekly study plans of the student
+         * @description Returns historical weekly plans with completion statistics and adherence metrics.
+         */
+        get: operations["listStudyPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/study-plans/steps/{step_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step_id: components["parameters"]["StepId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark a study plan step as completed or not completed */
+        patch: operations["updateStudyPlanStep"];
         trace?: never;
     };
     "/api/v1/dashboard/students": {
@@ -606,6 +748,319 @@ export interface paths {
         get: operations["getDashboardTokenUsage"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/token-analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get course-level and trend AI token analytics for assigned students
+         * @description Returns total and average token consumption broken down by student, course and date.
+         *     Anonymous global average is returned only when the cohort has at least 15 active students.
+         *     Pass `format=csv` or `Accept: text/csv` to export the filtered report as CSV.
+         */
+        get: operations["getDashboardTokenAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the courses of the teacher
+         * @description The courses of the subject of the teacher, with the classes of the assigned students.
+         */
+        get: operations["listTeacherCourses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/courses/{course_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /** List the sources of the teacher in a course */
+        get: operations["listTeacherSources"];
+        put?: never;
+        /**
+         * Upload a teacher source and share it with assigned students or a class
+         * @description The teacher uploads a PDF, DOCX or PPTX source for a course in the teacher's subject.
+         *     Student personal sources remain private.
+         */
+        post: operations["uploadTeacherSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a source of the teacher
+         * @description The API deletes the file, its passages and its shares. The students cannot select it after this (FR-17).
+         */
+        delete: operations["deleteTeacherSource"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/courses/{course_id}/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        /** List the summaries of the teacher in a course */
+        get: operations["listTeacherSummaries"];
+        put?: never;
+        /**
+         * Generate a summary from teacher sources and share it with assigned students
+         * @description AI token usage is billed to the teacher.
+         */
+        post: operations["createTeacherSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/summaries/{summary_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                summary_id: components["parameters"]["SummaryId"];
+            };
+            cookie?: never;
+        };
+        /** Download a summary PDF of the teacher */
+        get: operations["downloadTeacherSummaryPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/courses/{course_id}/quizzes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate a draft quiz from teacher sources for review before publishing
+         * @description Starts a background job with the requested Bloom difficulty profile.
+         *     The teacher reviews questions, removes unwanted ones, or regenerates the entire quiz before publishing.
+         */
+        post: operations["createTeacherQuiz"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/quizzes/{quiz_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Preview a teacher-owned draft or published quiz with correct options
+         * @description Allows the teacher who created the quiz to review questions, difficulty tags and correct options
+         *     before removing unwanted questions or publishing to students.
+         */
+        get: operations["getTeacherQuiz"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/quizzes/{quiz_id}/questions/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+                question_id: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an unwanted question from an unpublished teacher quiz draft */
+        delete: operations["removeTeacherQuizQuestion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/quizzes/{quiz_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a reviewed teacher quiz to assigned students or a class */
+        post: operations["publishTeacherQuiz"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/quiz-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List quizzes assigned by the teacher */
+        get: operations["listTeacherQuizAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/quiz-assignments/{assignment_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: components["parameters"]["AssignmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get student scores for a teacher-assigned quiz
+         * @description Returns only attempts for this assigned quiz. Self-study quizzes remain private.
+         */
+        get: operations["getTeacherQuizAssignmentResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/students/{student_id}/study-plan-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a subject-scoped mentor note to an assigned student's weekly study plan */
+        post: operations["createStudyPlanNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/access-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a single-use activation or password reset code for a user
+         * @description Creates a 14-day single-use `XXXX-XXXX` code and returns the plaintext code once.
+         *     Any previous active code of the same purpose for the user is invalidated.
+         */
+        post: operations["createAccessCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/access-codes/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue single-use activation or password reset codes for a list of assigned users */
+        post: operations["createBulkAccessCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -784,12 +1239,52 @@ export interface components {
         ActivateRequest: {
             portal_id: string;
             /**
+             * @description Single-use 8-character activation code (`XXXX-XXXX`) issued by a teacher or administrator.
+             *     The team does not accept an activation with only a portal ID (FR-02, v1.1).
+             *     #183 makes this field required, together with the check in the backend and the field on the activation page (#193).
+             */
+            activation_code?: string;
+            /**
              * Format: password
              * @description 8 to 128 characters. The API refuses a common password and a password that is the same as
              *     the portal ID (`weak_password`). No other rules (docs/design/access-privacy.md section 2).
              */
             password: string;
             client?: components["schemas"]["ClientType"];
+        };
+        ResetPasswordRequest: {
+            portal_id: string;
+            /** @description Single-use 8-character password reset code (`XXXX-XXXX`). */
+            reset_code: string;
+            /**
+             * Format: password
+             * @description 8 to 128 characters. Follows the same rules as `ActivateRequest.password`.
+             */
+            password: string;
+            client?: components["schemas"]["ClientType"];
+        };
+        /** @enum {string} */
+        AccessCodePurpose: "activation" | "password_reset";
+        CreateAccessCodeRequest: {
+            purpose: components["schemas"]["AccessCodePurpose"];
+        };
+        /** @description Give a class or a list of users. Give only one of them. */
+        CreateBulkAccessCodesRequest: {
+            purpose: components["schemas"]["AccessCodePurpose"];
+            /** Format: uuid */
+            class_id?: string;
+            user_ids?: string[];
+        } & (unknown | unknown);
+        IssuedAccessCode: {
+            /** Format: uuid */
+            user_id: string;
+            portal_id: string;
+            full_name: string;
+            purpose: components["schemas"]["AccessCodePurpose"];
+            /** @description Shown once in plaintext (`XXXX-XXXX`). Only its hash is stored. */
+            code: string;
+            /** Format: date-time */
+            expires_at: string;
         };
         LoginRequest: {
             portal_id: string;
@@ -830,6 +1325,12 @@ export interface components {
             limit_tokens: number;
             /** Format: date-time */
             resets_at: string;
+        };
+        StudyPreferencesRequest: {
+            weekly_hour_cap: number;
+        };
+        StudyPreferences: {
+            weekly_hour_cap: number;
         };
         Subject: {
             /** Format: uuid */
@@ -894,8 +1395,18 @@ export interface components {
              * @description The processing job.
              */
             job_id?: string;
+            /**
+             * @description The teacher that shared the source (`source_shares`). The student can select it, but cannot delete it or download its file.
+             *     `null` for a source of the student.
+             */
+            shared_by?: components["schemas"]["TeacherRef"] | null;
             /** Format: date-time */
             created_at: string;
+        };
+        TeacherRef: {
+            /** Format: uuid */
+            id: string;
+            full_name: string;
         };
         /** @description Where the passage is in the file (FR-18). One of the fields is set, as given by the format of the source. */
         Location: {
@@ -926,8 +1437,9 @@ export interface components {
             location: components["schemas"]["Location"];
         };
         /**
-         * @description All sources must belong to the logged-in student and to the course of the path.
-         *     For a source of another course or of another user, the API returns `404` (`source_not_found`).
+         * @description Each source must be in the course of the path. It must belong to the logged-in user.
+         *     For a student, a teacher can also share it with the student or with the class of the student (`source_shares`).
+         *     For any other source, the API returns `404` (`source_not_found`).
          *     It does not tell which source IDs exist.
          */
         SourceSelection: {
@@ -935,10 +1447,31 @@ export interface components {
         };
         QuestionRequest: components["schemas"]["SourceSelection"] & {
             question: string;
+            /**
+             * Format: uuid
+             * @description Optional conversation ID. When omitted, the API creates a new conversation.
+             */
+            conversation_id?: string | null;
+        };
+        ConversationSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            course_id: string;
+            title: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        RenameConversationRequest: {
+            title: string;
         };
         QuestionAnswer: {
             /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            conversation_id?: string | null;
             question: string;
             /** @description `false` if the selected sources do not contain an answer (FR-19). */
             has_answer: boolean;
@@ -974,15 +1507,111 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        CreateSummaryRequest: components["schemas"]["SourceSelection"] & {
+            /** @description Optional topic filter for scoped summaries. */
+            topic_ids?: string[];
+            /**
+             * @default detailed
+             * @enum {string}
+             */
+            style: "quick_review" | "detailed" | "exam_prep";
+            /** @description Optional student instruction (up to 800 characters). */
+            custom_prompt?: string | null;
+        };
+        CreateTeacherSummaryRequest: components["schemas"]["CreateSummaryRequest"] & ({
+            /** Format: uuid */
+            class_id?: string;
+            student_ids?: string[];
+        } & (unknown | unknown));
         Summary: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
             course_id: string;
             source_ids: string[];
+            topic_ids?: string[];
+            /** @enum {string} */
+            style?: "quick_review" | "detailed" | "exam_prep";
+            custom_prompt?: string | null;
+            /** @description `true` when shared by a teacher with the student. */
+            is_shared?: boolean;
             job: components["schemas"]["Job"];
             /** Format: date-time */
             created_at: string;
+        };
+        /**
+         * @default balanced
+         * @enum {string}
+         */
+        DifficultyProfile: "balanced" | "easy" | "medium" | "hard";
+        /** @enum {string} */
+        QuestionDifficulty: "easy" | "medium" | "hard";
+        CreateTeacherQuizRequest: components["schemas"]["SourceSelection"] & {
+            difficulty_profile?: components["schemas"]["DifficultyProfile"];
+            /** @default 10 */
+            question_count: number;
+        };
+        /**
+         * @description Publish the quiz to a class or to a list of assigned students. Give only one of them.
+         *     Each student gets a copy of the quiz (`quiz_attempts`).
+         */
+        PublishTeacherQuizRequest: {
+            title?: string | null;
+            /** Format: uuid */
+            class_id?: string;
+            student_ids?: string[];
+            /** Format: date-time */
+            due_at?: string | null;
+        } & (unknown | unknown);
+        TeacherQuizOption: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            is_correct: boolean;
+        };
+        TeacherQuizQuestion: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            topic: components["schemas"]["Topic"];
+            /** @description `null` for a question of v1.0. */
+            difficulty?: components["schemas"]["QuestionDifficulty"] | null;
+            options: components["schemas"]["TeacherQuizOption"][];
+            /** @description The passage of the question. The teacher checks the question against the source. `null` if the source is deleted. */
+            citation: components["schemas"]["Citation"] | null;
+        };
+        TeacherQuizDraft: components["schemas"]["QuizSummary"] & {
+            questions: components["schemas"]["TeacherQuizQuestion"][];
+        };
+        QuizAssignmentSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            quiz_id: string;
+            /** Format: uuid */
+            course_id: string;
+            title?: string | null;
+            /**
+             * Format: uuid
+             * @description The class, when the teacher published the quiz to a class.
+             */
+            class_id?: string | null;
+            /** @description The students that got a copy of the quiz (`quiz_attempts`). For a class, its students at the time of publication. */
+            student_ids: string[];
+            /** Format: date-time */
+            due_at?: string | null;
+            /** Format: date-time */
+            published_at: string;
+        };
+        QuizAssignmentResults: {
+            assignment: components["schemas"]["QuizAssignmentSummary"];
+            attempts: {
+                student: components["schemas"]["StudentRef"];
+                submitted: boolean;
+                score: number | null;
+                /** Format: date-time */
+                submitted_at?: string | null;
+            }[];
         };
         QuizSummary: {
             /** Format: uuid */
@@ -990,6 +1619,9 @@ export interface components {
             /** Format: uuid */
             course_id: string;
             source_ids: string[];
+            difficulty_profile?: components["schemas"]["DifficultyProfile"];
+            /** Format: uuid */
+            assignment_id?: string | null;
             job: components["schemas"]["Job"];
             submitted: boolean;
             /** @description Score in percent. `null` before the submission. */
@@ -1007,6 +1639,8 @@ export interface components {
             id: string;
             text: string;
             topic: components["schemas"]["Topic"];
+            /** @description `null` for a question of v1.0. */
+            difficulty?: components["schemas"]["QuestionDifficulty"] | null;
             options: components["schemas"]["QuizOption"][];
         };
         Quiz: components["schemas"]["QuizSummary"] & {
@@ -1039,7 +1673,8 @@ export interface components {
                 /** Format: uuid */
                 correct_option_id: string;
                 is_correct: boolean;
-                citation: components["schemas"]["Citation"];
+                /** @description `null` if the student deleted the cited source after the quiz was created (FR-17). */
+                citation: components["schemas"]["Citation"] | null;
             }[];
             /** @description Score per topic (FR-24). */
             topic_scores: {
@@ -1055,11 +1690,22 @@ export interface components {
              */
             week_start: string;
             /**
-             * @description `no_weak_topics`: UC-08 A1. `no_grades`: UC-08 E1. `items` is empty for both.
+             * @description `no_weak_topics`: UC-08 A1. `items` has the topics of the maintenance plan (`plan_mode: maintenance`), or is empty for a v1.0 plan.
+             *     `no_grades`: UC-08 E1. `items` is empty.
              * @enum {string}
              */
             status: "ready" | "no_weak_topics" | "no_grades";
+            /**
+             * @description `remediation` for weak topics; `maintenance` for a 2 to 3 hour review plan when no weak topics exist.
+             *     In `maintenance` mode, the items have `reason: maintenance` and `class_average: null`.
+             * @enum {string}
+             */
+            plan_mode?: "remediation" | "maintenance";
+            weekly_hour_cap?: number;
+            /** @description Percentage of completed study steps in this plan. */
+            adherence_rate?: number | null;
             items: components["schemas"]["StudyPlanItem"][];
+            notes?: components["schemas"]["StudyPlanNote"][];
             /**
              * Format: date-time
              * @description When Chiron read the grades of this plan from the portal (UC-12 A1). A later grade read does not change it.
@@ -1069,27 +1715,82 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        StudyPlanPage: {
+            items: components["schemas"]["StudyPlan"][];
+            next_cursor: string | null;
+        };
         StudyPlanItem: {
             topic: components["schemas"]["Topic"];
             /** Format: uuid */
             course_id: string;
             /**
              * @description Which rule of FR-28 put the topic in the plan.
+             *     `maintenance`: the topic is not weak. The maintenance plan reviews it.
              * @enum {string}
              */
-            reason: "below_threshold" | "below_class_average";
+            reason: "below_threshold" | "below_class_average" | "maintenance";
             success_rate: number;
             /** @description Only when the class rule applies (FR-31). Otherwise `null`. */
             class_average: number | null;
             /** @description Study hours for the week (FR-29). */
             hours: number;
+            /** @description `null` for a plan of v1.0. */
+            priority_rank?: number | null;
+            /** @description `true` when deferred to backlog because the weekly hour cap was reached. */
+            is_deferred?: boolean;
             steps: components["schemas"]["StudyStep"][];
         };
         StudyStep: {
+            /** Format: uuid */
+            id?: string;
             /** @enum {string} */
             kind: "review_topic" | "practice_questions";
             /** @description The step in Turkish. The AI writes it (UC-12). */
             text: string;
+            /** Format: date-time */
+            completed_at?: string | null;
+        };
+        UpdateStudyStepRequest: {
+            completed: boolean;
+        };
+        CreateStudyPlanNoteRequest: {
+            /** Format: uuid */
+            course_id: string;
+            /** Format: uuid */
+            topic_id?: string | null;
+            /** Format: date */
+            week_start: string;
+            note_text: string;
+        };
+        StudyPlanNote: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teacher_id: string;
+            teacher_name: string;
+            /** Format: uuid */
+            course_id: string;
+            /** Format: uuid */
+            topic_id?: string | null;
+            /** Format: date */
+            week_start: string;
+            note_text: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        TeacherCourse: {
+            /** Format: uuid */
+            id: string;
+            /** @example Kimya 10 */
+            name: string;
+            subject: components["schemas"]["Subject"];
+            /** @description The classes of the assigned students in this course. */
+            classes: {
+                /** Format: uuid */
+                id: string;
+                /** @example 10-A */
+                name: string;
+            }[];
         };
         StudentRef: {
             /** Format: uuid */
@@ -1099,16 +1800,63 @@ export interface components {
         };
         StudentPerformance: {
             student: components["schemas"]["StudentRef"];
+            /** @description Average score across teacher-assigned quizzes in the visible subject(s). */
+            assigned_quiz_average?: number | null;
             topics: {
                 topic: components["schemas"]["Topic"];
                 subject: components["schemas"]["Subject"];
                 success_rate: number;
+                /**
+                 * @description Change compared to the previous grade snapshot.
+                 * @enum {string}
+                 */
+                trend?: "up" | "down" | "flat";
             }[];
         };
         StudentTokenUsage: {
             student: components["schemas"]["StudentRef"];
             total_tokens: number;
             request_count: number;
+        };
+        TokenAnalyticsReport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            total_tokens: number;
+            request_count: number;
+            /** @description Anonymous platform-wide student average. Returned only when at least 15 active students exist. */
+            global_average_tokens?: number | null;
+            by_course: {
+                /** Format: uuid */
+                course_id: string | null;
+                course_name: string;
+                total_tokens: number;
+                average_tokens: number;
+                request_count: number;
+            }[];
+            /** @description The average token usage of the students of each class. */
+            by_class: {
+                /** Format: uuid */
+                class_id: string;
+                class_name: string;
+                total_tokens: number;
+                average_tokens: number;
+                student_count: number;
+            }[];
+            by_student: {
+                student: components["schemas"]["StudentRef"];
+                total_tokens: number;
+                request_count: number;
+                /** @description Can be more than 100, because the gateway checks the limit before a request and not during it. */
+                monthly_quota_percent: number;
+            }[];
+            daily_series: {
+                /** Format: date */
+                date: string;
+                total_tokens: number;
+                request_count: number;
+            }[];
         };
         AssignmentTree: {
             /** @description The other administrators. The administrator can move a teacher or a student to them. */
@@ -1250,6 +1998,11 @@ export interface components {
         SummaryId: string;
         QuizId: string;
         StudentId: string;
+        UserId: string;
+        ConversationId: string;
+        StepId: string;
+        AssignmentId: string;
+        QuestionId: string;
         Limit: number;
         /** @description The `next_cursor` value of the previous page. */
         Cursor: string;
@@ -1297,6 +2050,41 @@ export interface operations {
         };
         responses: {
             /** @description The account is active. The user is logged in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["ActivationFailed"];
+            /** @description The request is not valid (`validation_error`), or the password does not follow the password rules (`weak_password`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyAttempts"];
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description The password is updated. The user is logged in. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1446,6 +2234,33 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    updateStudyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyPreferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated study preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPreferences"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationError"];
         };
     };
     listCourses: {
@@ -1762,6 +2577,114 @@ export interface operations {
             429: components["responses"]["TokenLimitReached"];
         };
     };
+    listConversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversation is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    renameConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameConversationRequest"];
+            };
+        };
+        responses: {
+            /** @description The renamed conversation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    listConversationQuestions: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` value of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                conversation_id: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of conversation messages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     getJob: {
         parameters: {
             query?: never;
@@ -1863,7 +2786,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SourceSelection"];
+                "application/json": components["schemas"]["CreateSummaryRequest"];
             };
         };
         responses: {
@@ -2095,6 +3018,63 @@ export interface operations {
             };
         };
     };
+    listStudyPlans: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` value of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The weekly study plans, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    updateStudyPlanStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step_id: components["parameters"]["StepId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStudyStepRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated study step. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyStep"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     listDashboardStudents: {
         parameters: {
             query?: {
@@ -2167,6 +3147,518 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StudentTokenUsage"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getDashboardTokenAnalytics: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                class_id?: string;
+                course_id?: string;
+                student_id?: string;
+                purpose?: "question" | "summary" | "quiz" | "study_plan" | "teacher_quiz" | "teacher_summary";
+                /** @description Only for an administrator. A teacher gets `403` with this filter. */
+                role?: "student" | "teacher";
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token analytics report in JSON or CSV format. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenAnalyticsReport"];
+                    "text/csv": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    listTeacherCourses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The courses of the teacher. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeacherCourse"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listTeacherSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sources that the teacher uploaded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadTeacherSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file: Blob;
+                    /** Format: uuid */
+                    class_id?: string;
+                    student_ids?: string[];
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            /** @description The API accepted the file. The source has the status `processing`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The file is larger than 32,000,000 bytes (`file_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The file format is not accepted (`unsupported_format`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["StorageUnavailable"];
+        };
+    };
+    deleteTeacherSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listTeacherSummaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summaries that the teacher created. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createTeacherSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeacherSummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description The summary job started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SourceNotReady"];
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TokenLimitReached"];
+        };
+    };
+    downloadTeacherSummaryPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                summary_id: components["parameters"]["SummaryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The summary is not ready (`summary_not_ready`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["StorageUnavailable"];
+        };
+    };
+    createTeacherQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: components["parameters"]["CourseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeacherQuizRequest"];
+            };
+        };
+        responses: {
+            /** @description The draft quiz job started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SourceNotReady"];
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TokenLimitReached"];
+        };
+    };
+    getTeacherQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The teacher quiz preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeacherQuizDraft"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    removeTeacherQuizQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+                question_id: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The question is removed from the draft quiz. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The quiz is already published or has too few remaining questions (`quiz_not_editable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    publishTeacherQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quiz_id: components["parameters"]["QuizId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishTeacherQuizRequest"];
+            };
+        };
+        responses: {
+            /** @description The quiz is published and assigned. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizAssignmentSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The quiz is not ready or has already been published (`quiz_not_ready`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    listTeacherQuizAssignments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quiz assignments of the teacher. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizAssignmentSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTeacherQuizAssignmentResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: components["parameters"]["AssignmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assignment results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizAssignmentResults"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createStudyPlanNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: components["parameters"]["StudentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStudyPlanNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description The mentor note is saved. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanNote"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    createAccessCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccessCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description The single-use code is issued. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedAccessCode"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    createBulkAccessCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBulkAccessCodesRequest"];
+            };
+        };
+        responses: {
+            /** @description The issued single-use codes. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedAccessCode"][];
                 };
             };
             401: components["responses"]["Unauthorized"];
