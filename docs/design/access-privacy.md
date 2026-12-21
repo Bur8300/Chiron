@@ -148,7 +148,7 @@ Two tabs of one browser can refresh with the same token at the same time. So the
 | Questions, summaries, quizzes, jobs | Own | No | Own import jobs |
 | Study plan | Own | No | No |
 | Per-topic success rates of students | No | Assigned students, own subject only | Assigned students, all subjects |
-| Token usage of students | No | Assigned students: own subject, and the overall monthly quota percentage | Assigned students, all courses. The anonymous school average only when at least 15 students have data. |
+| Token usage of students | No | Assigned students: own subject, and the overall monthly quota percentage. The anonymous school average of the own subject only when at least 15 students have data. | Assigned students, all courses. The anonymous school average only when at least 15 students have data. |
 | Activation and reset codes | No | Create for assigned students | Create for students and teachers of own group |
 | Assignments | No | No | Own group: move students to teachers and to administrators, move teachers to administrators |
 | Portal import | No | No | Yes |
