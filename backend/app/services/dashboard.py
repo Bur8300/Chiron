@@ -444,7 +444,7 @@ async def token_analytics(
         totals["tokens"] += tokens
         totals["requests"] += requests
 
-    if ids:
+    if ids and role == "student":  # Only students have a monthly limit (FR-37).
         month_rows = await session.execute(
             select(TokenUsage.student_id, func.sum(_ROW_TOKENS))
             .where(

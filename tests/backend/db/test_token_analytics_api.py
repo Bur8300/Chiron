@@ -221,7 +221,8 @@ def test_administrator_with_role_teacher_sees_the_teachers_of_the_assigned_stude
         f"('{uid(902)}', '{HAKAN}', '{MAT10}', 'teacher_summary', 'evren', 'm', 400, 0, 0, "
         "'2026-11-20T09:00Z'), "
         f"('{uid(903)}', '{NURCAN}', '{KIM10}', 'teacher_quiz', 'evren', 'm', 900, 0, 0, "
-        "'2026-11-20T09:00Z')"
+        "'2026-11-20T09:00Z'), "
+        f"('{uid(904)}', '{MURAT}', '{KIM10}', 'teacher_quiz', 'evren', 'm', 700, 0, 0, now())"
     )
 
     teachers = report(client, AYSE, "administrator", f"{PERIOD}&role=teacher")
@@ -234,6 +235,8 @@ def test_administrator_with_role_teacher_sees_the_teachers_of_the_assigned_stude
     ]
     assert teachers["total_tokens"] == 1000
     assert teachers["global_average_tokens"] is None
+    # Teachers have no monthly limit (FR-37 is for students).
+    assert {t["monthly_quota_percent"] for t in teachers["by_student"]} == {0}
     # Without the role filter the report has only the students.
     assert students["total_tokens"] == 6500
 
