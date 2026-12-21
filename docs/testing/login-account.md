@@ -5,7 +5,7 @@
 | Activity | WBS-2.4 and the frontend part of #43 |
 | Owner | Abdullah Faruk Özbek |
 | Date | 9 December 2026 |
-| Status | Hasan approved the 9 December draft on 16 December 2026. The local recovery fix needs review and backend acceptance. |
+| Status | The team merged [PR #122](https://github.com/Bur8300/Chiron/pull/122). The #43 validation update is a draft based on e82ae53. |
 | Branch | `feat/wbs-2-4-login-account`, based on `a42931d` |
 | Sources | [Design note](../design/login-account.md), `contracts/openapi.yaml`, root and frontend `AGENTS.md` |
 | Environment | Node 24.19.0, npm 11.17.0, Linux, local Google Chrome for Playwright |
@@ -48,18 +48,32 @@ The updated client allows a manual retry after rejection and still blocks recove
 All 50 unit and component tests and all nine browser tests passed with synthetic data.
 Lint, test type checks, build and API drift checks passed on the PR branch.
 Port 4173 was in use. A temporary copy of the Playwright configuration used port 4187.
-These checks use mocked API responses. The backend from #123 and #124 still needs integration testing.
+These checks use mocked API responses. See the integrated run below for the backend from #123 and #124.
 
-## Pending acceptance
+## Preview retirement (#43)
 
-- Run with the repository's Node 22 environment and CI after publication.
-- Test the merged #55 backend with the frontend. Check imported-account activation, login and invalid credentials.
-- Verify real HttpOnly cookie rotation and server revocation, including a refresh in flight during logout.
-- Verify wrong-role and unassigned-student API requests are denied by the backend.
-- Test server 429 responses and real deployment routing for `/api/v1` and SPA deep links.
-- Complete the manual assistive-technology and deployment accessibility checks.
-- Implement and verify the remaining administrator account operations mapped to WBS-2.4. The personal account page does not implement FR-08 or FR-09.
-- Review the follow-up before publication. Faruk must confirm his personal AI-reading checklist in the PR.
+The local validation draft uses the application at `e82ae53` and the new browser regression test.
+The earlier results above describe the original PR.
 
-These results establish frontend behavior against mocked contract responses.
-They do not prove backend security, complete #43 or #56, or satisfy the full course acceptance on their own.
+1. Build the web app. Serve the output through FastAPI with `CHIRON_WEB_DIR`.
+2. Use isolated PostgreSQL and Redis instances. Apply migrations and run the mock portal setup.
+3. Open the old student, teacher and administrator links in Chrome. All three returned to login.
+4. Activate a mock student and open the administrator account page. The app denied access.
+   The refresh cookie had the HttpOnly flag. Its value changed on session restoration.
+5. Log out, go back and sign in again. Logout removed the cookie. Back returned to login.
+   The student could sign in again.
+
+This local run used real API responses and mock identities. It did not use the cloud deployment.
+The [browser suite](../../tests/frontend/browser/foundation.browser.ts) separately uses synthetic API responses.
+It checks all three preview paths, wrong-role visits through browser history and logout.
+Run `npm run test:browser` from `frontend/`.
+
+The [dashboard](../../tests/backend/db/test_dashboard_api.py) and
+[reassignment](../../tests/backend/db/test_dashboard_reassignment.py) suites passed all 10 local tests.
+They check assigned students and changes to access after reassignment.
+The [backend CI job](https://github.com/Bur8300/Chiron/actions/runs/50884273660/job/157063640670)
+ran the [role matrix](../../tests/backend/db/test_authorization.py) and
+[session tests](../../tests/backend/db/test_auth_api.py), including concurrent refresh and logout.
+The full backend job reported 1,178 passes and six skips.
+
+This check does not cover the later one-time code flow, cloud routing, rate limits or manual accessibility acceptance.
