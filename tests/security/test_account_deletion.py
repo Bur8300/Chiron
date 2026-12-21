@@ -14,6 +14,7 @@ import asyncio
 from app.db.session import session_factory
 from app.services.storage import LocalStorage
 from app.worker.cleanup import cleanup_once
+from code_factory import add_code
 from security_db import (
     AUTH,
     AYSE,
@@ -198,7 +199,8 @@ def test_the_keys_of_all_files_of_the_student_wait_for_the_deletion(client, db) 
 
 def test_the_deleted_account_cannot_log_in_or_refresh(client, db) -> None:
     body = {"portal_id": "OGR-1001", "password": PASSWORD}
-    pair = client.post(f"{AUTH}/activate", json=body).json()
+    activation = body | {"activation_code": add_code(db, "OGR-1001")}
+    pair = client.post(f"{AUTH}/activate", json=activation).json()
 
     assert delete_user(client, ELIF).status_code == 204
 
@@ -207,7 +209,7 @@ def test_the_deleted_account_cannot_log_in_or_refresh(client, db) -> None:
     assert refresh.status_code == 401
     me = client.get("/api/v1/me", headers={"Authorization": f"Bearer {pair['access_token']}"})
     assert me.status_code == 401
-    assert client.post(f"{AUTH}/activate", json=body).status_code == 400
+    assert client.post(f"{AUTH}/activate", json=activation).status_code == 400
 
 
 def test_the_worker_deletes_the_files_from_the_storage(client, db, tmp_path) -> None:

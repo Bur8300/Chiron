@@ -1042,6 +1042,7 @@ export interface paths {
          * Issue a single-use activation or password reset code for a user
          * @description Creates a 14-day single-use `XXXX-XXXX` code and returns the plaintext code once.
          *     Any previous active code of the same purpose for the user is invalidated.
+         *     `activation` is for an account that is not active, `password_reset` for an active account.
          */
         post: operations["createAccessCode"];
         delete?: never;
@@ -1059,7 +1060,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue single-use activation or password reset codes for a list of assigned users */
+        /**
+         * Issue single-use activation or password reset codes for a list of assigned users
+         * @description The answer has a code only for the users in the scope of the caller who can use it:
+         *     `activation` for accounts that are not active, `password_reset` for active accounts.
+         *     The API leaves out the other users without an error. The answer can be an empty list.
+         */
         post: operations["createBulkAccessCodes"];
         delete?: never;
         options?: never;
@@ -1240,10 +1246,10 @@ export interface components {
             portal_id: string;
             /**
              * @description Single-use 8-character activation code (`XXXX-XXXX`) issued by a teacher or administrator.
-             *     The team does not accept an activation with only a portal ID (FR-02, v1.1).
-             *     #183 makes this field required, together with the check in the backend and the field on the activation page (#193).
+             *     A portal ID alone does not activate an account (FR-02, v1.1).
+             *     Lower case letters, spaces and a missing hyphen are accepted.
              */
-            activation_code?: string;
+            activation_code: string;
             /**
              * Format: password
              * @description 8 to 128 characters. The API refuses a common password and a password that is the same as
@@ -1254,7 +1260,7 @@ export interface components {
         };
         ResetPasswordRequest: {
             portal_id: string;
-            /** @description Single-use 8-character password reset code (`XXXX-XXXX`). */
+            /** @description Single-use 8-character password reset code (`XXXX-XXXX`). Lower case letters, spaces and a missing hyphen are accepted. */
             reset_code: string;
             /**
              * Format: password
@@ -1945,7 +1951,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The portal ID is unknown or the account is already active (`activation_failed`). The message is the same for both. */
+        /** @description The portal ID is unknown, the code is wrong, used or expired, or the account is not in the correct state (`activation_failed`). The message is the same for all cases of one operation. */
         ActivationFailed: {
             headers: {
                 [name: string]: unknown;
@@ -3645,6 +3651,19 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description The user cannot use a code of this purpose:
+             *     - `account_already_active`: an `activation` code for an active account.
+             *     - `account_not_active`: a `password_reset` code for an account that is not active.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             422: components["responses"]["ValidationError"];
         };
     };
