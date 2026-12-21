@@ -125,9 +125,24 @@ def test_teacher_report_has_classes_and_days(client):
         },
     ]
     assert body["daily_series"] == [
-        {"date": "2026-11-20", "total_tokens": 1000, "request_count": 1},
-        {"date": "2026-11-21", "total_tokens": 3000, "request_count": 1},
+        {
+            "date": "2026-11-20",
+            "total_tokens": 1000,
+            "request_count": 1,
+            "by_course": [{"course_id": KIM10, "total_tokens": 1000}],
+        },
+        {
+            "date": "2026-11-21",
+            "total_tokens": 3000,
+            "request_count": 1,
+            "by_course": [{"course_id": KIM10, "total_tokens": 3000}],
+        },
     ]
+    assert body["by_purpose"] == [
+        {"purpose": "question", "total_tokens": 1000, "request_count": 1},
+        {"purpose": "quiz", "total_tokens": 3000, "request_count": 1},
+    ]
+    assert [s["top_course_name"] for s in body["by_student"]] == ["Kimya 10", "Kimya 10"]
 
 
 def test_teacher_sees_the_overall_monthly_quota_percent(client, db):
@@ -189,6 +204,47 @@ def test_administrator_sees_all_courses_of_the_assigned_students(client):
         (ELIF, 3500),
         (IRMAK, 3000),
     ]
+
+
+def test_administrator_report_has_purposes_course_days_and_top_courses(client):
+    body = report(client, AYSE, "administrator")
+
+    # The purposes in the order of the gateway, only with usage (UI-10 purpose chart).
+    assert body["by_purpose"] == [
+        {"purpose": "question", "total_tokens": 3000, "request_count": 2},
+        {"purpose": "quiz", "total_tokens": 3000, "request_count": 1},
+        {"purpose": "study_plan", "total_tokens": 500, "request_count": 1},
+    ]
+    # Each day split by course, in the order of by_course (UI-10 daily chart).
+    assert [(d["date"], d["by_course"]) for d in body["daily_series"]] == [
+        (
+            "2026-11-20",
+            [
+                {"course_id": KIM10, "total_tokens": 1000},
+                {"course_id": MAT10, "total_tokens": 2000},
+            ],
+        ),
+        (
+            "2026-11-21",
+            [
+                {"course_id": KIM10, "total_tokens": 3000},
+                {"course_id": None, "total_tokens": 500},
+            ],
+        ),
+    ]
+    # The course with the most tokens. Usage without a course does not count.
+    assert [(s["student"]["id"], s["top_course_name"]) for s in body["by_student"]] == [
+        (DERYA, None),
+        (ELIF, "Matematik 10"),
+        (IRMAK, "Kimya 10"),
+    ]
+
+
+def test_top_course_is_none_with_only_study_plan_usage(client):
+    body = report(client, AYSE, "administrator", f"{PERIOD}&purpose=study_plan")
+
+    elif_row = next(s for s in body["by_student"] if s["student"]["id"] == ELIF)
+    assert (elif_row["total_tokens"], elif_row["top_course_name"]) == (500, None)
 
 
 @pytest.mark.parametrize(

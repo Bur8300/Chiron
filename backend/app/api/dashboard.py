@@ -143,12 +143,25 @@ class StudentUsageOut(BaseModel):
     total_tokens: int
     request_count: int
     monthly_quota_percent: float = Field(ge=0)
+    top_course_name: str | None
+
+
+class PurposeUsageOut(BaseModel):
+    purpose: str
+    total_tokens: int
+    request_count: int
+
+
+class DayCourseUsageOut(BaseModel):
+    course_id: uuid.UUID | None
+    total_tokens: int
 
 
 class DayUsageOut(BaseModel):
     date: date
     total_tokens: int
     request_count: int
+    by_course: list[DayCourseUsageOut]
 
 
 class TokenAnalyticsReportOut(BaseModel):
@@ -162,6 +175,7 @@ class TokenAnalyticsReportOut(BaseModel):
     by_course: list[CourseUsageOut]
     by_class: list[ClassUsageOut]
     by_student: list[StudentUsageOut]
+    by_purpose: list[PurposeUsageOut]
     daily_series: list[DayUsageOut]
 
 

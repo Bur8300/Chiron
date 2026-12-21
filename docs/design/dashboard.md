@@ -75,6 +75,10 @@ The team decided on 20.12.2026 that the anonymous school average and the CSV exp
 - **Administrator:** the report has all courses of the assigned students. With `role=teacher`, the report has the teachers who teach at least one assigned student (decision of Berkay, 21.12.2026).
 - **`monthly_quota_percent`:** all usage of the student in the current calendar month, divided by the monthly limit. A teacher also sees this overall value, without the details of other subjects. With `role=teacher` the value is 0, because teachers have no monthly limit.
 - **Averages:** the total divided by the students with usage. Values have 2 decimals.
+- **For the UI-10 charts and table** (design package of Burak, 21.12.2026):
+  - `by_purpose` gives the tokens and requests of each purpose with usage, in the order of the purpose enum.
+  - Each day of `daily_series` has `by_course`: the tokens of each course on that day, in the order of `by_course`.
+  - `top_course_name` of a student is the course with the most tokens in the period. With equal tokens, the first course in `by_course` wins. Usage without a course does not count. A student without usage in a course gets `null`.
 - **Anonymous school average:** all students of the school, with the same period, course and purpose filters. A teacher gets the average of the own subject. The API returns it only when at least 15 students have usage. With 14 students it returns `null`. Teachers and administrators both get it (decision of Berkay, 21.12.2026). With `role=teacher` it is `null`.
 - **CSV:** `format=csv` or `Accept: text/csv`. One row for each student, with the same filters and access rules as the JSON report. The file starts with a UTF-8 byte order mark, so spreadsheet programs show the Turkish letters.
 - **Teacher requests:** `teacher_quiz` and `teacher_summary` rows are recorded under the teacher. The gateway does not check the student limits for them.

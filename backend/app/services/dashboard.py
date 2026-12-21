@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Select, String, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.gateway.core import PURPOSES
 from app.db.models import (
     Assessment,
     AssessmentTopic,
@@ -399,12 +400,13 @@ async def token_analytics(
                 select(
                     TokenUsage.student_id,
                     TokenUsage.course_id,
+                    TokenUsage.purpose,
                     day.label("day"),
                     func.sum(_ROW_TOKENS).label("tokens"),
                     func.count(TokenUsage.id).label("requests"),
                 )
                 .where(TokenUsage.student_id.in_(ids), *conditions)
-                .group_by(TokenUsage.student_id, TokenUsage.course_id, day)
+                .group_by(TokenUsage.student_id, TokenUsage.course_id, TokenUsage.purpose, day)
             )
         )
         if ids
@@ -417,6 +419,7 @@ async def token_analytics(
             "total_tokens": 0,
             "request_count": 0,
             "monthly_quota_percent": 0.0,
+            "top_course_name": None,
         }
         for student, class_name in students
     }
@@ -424,6 +427,8 @@ async def token_analytics(
     courses: dict[uuid.UUID | None, dict[str, Any]] = {}
     classes: dict[uuid.UUID, dict[str, Any]] = {}
     days: dict[date, dict[str, Any]] = {}
+    purposes: dict[str, dict[str, int]] = {}
+    student_courses: dict[uuid.UUID, dict[uuid.UUID, int]] = {}
     for row in rows:
         tokens, requests = int(row.tokens), int(row.requests)
         entry = by_student[row.student_id]
@@ -440,9 +445,16 @@ async def token_analytics(
             )
             group["tokens"] += tokens
             group["students"].add(row.student_id)
-        totals = days.setdefault(row.day, {"tokens": 0, "requests": 0})
+        totals = days.setdefault(row.day, {"tokens": 0, "requests": 0, "courses": {}})
         totals["tokens"] += tokens
         totals["requests"] += requests
+        totals["courses"][row.course_id] = totals["courses"].get(row.course_id, 0) + tokens
+        used = purposes.setdefault(row.purpose, {"tokens": 0, "requests": 0})
+        used["tokens"] += tokens
+        used["requests"] += requests
+        if row.course_id is not None:
+            mine = student_courses.setdefault(row.student_id, {})
+            mine[row.course_id] = mine.get(row.course_id, 0) + tokens
 
     if ids and role == "student":  # Only students have a monthly limit (FR-37).
         month_rows = await session.execute(
@@ -479,6 +491,11 @@ async def token_analytics(
         for key, value in courses.items()
     ]
     by_course.sort(key=lambda c: (c["course_id"] is None, c["course_name"]))
+    course_order = {c["course_id"]: n for n, c in enumerate(by_course)}
+    # The course with the most tokens; with equal tokens the first in by_course.
+    for student, used_courses in student_courses.items():
+        top = min(used_courses, key=lambda c: (-used_courses[c], course_order[c]))
+        by_student[student]["top_course_name"] = names[top]
 
     # The anonymous average: all students of the school, the same period and filters.
     school = list(
@@ -516,8 +533,25 @@ async def token_analytics(
             key=lambda c: c["class_name"],
         ),
         "by_student": list(by_student.values()),
+        "by_purpose": [
+            {
+                "purpose": key,
+                "total_tokens": purposes[key]["tokens"],
+                "request_count": purposes[key]["requests"],
+            }
+            for key in PURPOSES
+            if key in purposes
+        ],
         "daily_series": [
-            {"date": key, "total_tokens": value["tokens"], "request_count": value["requests"]}
+            {
+                "date": key,
+                "total_tokens": value["tokens"],
+                "request_count": value["requests"],
+                "by_course": [
+                    {"course_id": course, "total_tokens": value["courses"][course]}
+                    for course in sorted(value["courses"], key=course_order.__getitem__)
+                ],
+            }
             for key, value in sorted(days.items())
         ],
     }
