@@ -47,8 +47,11 @@ The code is in `backend/app/services/auth/`, `backend/app/api/auth.py`, `backend
 
 ### 3.1 Activation and login
 
-- **Planned (#183):** activation needs the portal ID and a valid single-use activation code (FR-02). A portal ID alone is not accepted. An unknown portal ID, a wrong, used or expired code and an active account get the same error (FR-05).
-- Activation sets the password only if the account has no password. One SQL statement does the check and the change. Two requests at the same time cannot both activate the account.
+- Activation needs the portal ID and a valid single-use activation code (FR-02, #183). A portal ID alone is not accepted. An unknown portal ID, a wrong, used or expired code and an active account get the same error (FR-05).
+- Activation sets the password only if the account has no password. One transaction sets the password and marks the code as used. Two requests at the same time cannot both activate the account.
+- A password reset (`POST /auth/reset-password`) needs a reset code and an active account. It changes the password, ends all sessions of the user and logs the user in. All failures give the same error (FR-05).
+- A new session starts only if the password is still the one that the API checked. A login with the old password during a reset gets `login_failed`.
+- For an unknown portal ID, the API checks the code against a fixed hash. The answer then takes about the same time.
 - Login returns `login_failed` for an unknown portal ID, a wrong password and an account that is not active (FR-05).
 - For an unknown or inactive account, the API checks the password against a fixed hash. The answer then takes about the same time.
 - **Proposal:** Argon2id uses 19 MiB of memory, 2 iterations and 1 thread. This is the minimum in the OWASP Password Storage Cheat Sheet. It keeps the memory of a Cloud Run instance low when a class logs in together.
@@ -127,6 +130,7 @@ The check ignores upper and lower case.
 The tests are in `tests/backend/`. The team writes them before the code.
 
 - Activation: success, unknown ID, missing, wrong, used or expired code (#183), active account, two activations at the same time, weak passwords.
+- One-time codes and password reset (#183): who can create a code, codes for a class, a new code, the end of all sessions, the codes of the setup import.
 - Login: the same answer for a wrong ID, a wrong password and an inactive account.
 - Web and mobile: the cookie attributes, and no refresh token in the body for `client: web`.
 - Refresh: rotation, expiry, two refreshes at the same time, reuse after 10 seconds.
@@ -139,6 +143,5 @@ The tests are in `tests/backend/`. The team writes them before the code.
 
 | Limit | Status |
 |---|---|
-| The code on `main` still activates an account with only a portal ID. | **Not accepted** (team decision, 20.12.2026). This replaces the decision of 14.12.2026. FR-02 now needs a single-use activation code. #183 builds it. |
-| There is no password reset yet. | FR-02 now asks for it. #183 builds `POST /api/v1/auth/reset-password` with a 14-day single-use reset code from a teacher or administrator. Chiron then needs no e-mail address or phone number (NFR-04). |
+| The web application has no page yet for a password reset and for the creation of codes. | #193 adds the reset page. #195 adds the creation of codes for teachers and administrators. Until then, only the API can do this. |
 | A test with the real login pages needs users in the database. | WBS-3.3 imports them. |

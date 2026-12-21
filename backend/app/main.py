@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException
 import app.api.courses as courses
 from app.ai.gateway import load_settings
 from app.api import (
+    access_codes,
     admin,
     auth,
     conversations,
@@ -77,6 +78,7 @@ app.add_exception_handler(ProblemError, problem_response)
 app.add_exception_handler(HTTPException, http_problem)
 app.add_exception_handler(RequestValidationError, validation_problem)
 app.add_exception_handler(TooManyAttempts, auth.too_many_attempts)
+app.include_router(access_codes.router)
 app.include_router(admin.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)

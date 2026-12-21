@@ -226,7 +226,7 @@ test('activation uses the web contract and 429 keeps Retry-After without retry',
     expect((await r.json()).client).toBe('web')
     return Response.json({ type: 'about:blank', title: 'Rate limited', status: 429, code: 'too_many_attempts' }, { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '60' } })
   })
-  const result = await api.activate({ portal_id: 'OGR-1001', password: 'mock-password' })
+  const result = await api.activate({ portal_id: 'OGR-1001', activation_code: 'ABCD-2345', password: 'mock-password' })
   expect(result.error?.code).toBe('too_many_attempts')
   expect(result.response.headers.get('Retry-After')).toBe('60')
   expect(fetch).toHaveBeenCalledTimes(1)

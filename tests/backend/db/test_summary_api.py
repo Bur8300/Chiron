@@ -348,7 +348,7 @@ def test_the_job_uses_the_turkish_date_and_course_in_the_header(client, fake_llm
     run_job(start(client).json()["job"]["id"])
 
     assert seen["course"] == "Kimya 10"
-    assert seen["file_names"] == ["kaynak-1.pdf", "kaynak-2.pdf"]
+    assert [name for _, name in seen["sources"]] == ["kaynak-1.pdf", "kaynak-2.pdf"]
 
 
 # ---------------------------------------------------------------- connections and locks
