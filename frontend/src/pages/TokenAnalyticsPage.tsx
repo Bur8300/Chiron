@@ -37,6 +37,8 @@ const dayLabel = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "shor
 const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
 const NO_COURSE = "#878787";
 const QUOTA_WARNING = 80; // ≥%80, product package decision (Kota Uyarısı).
+// The purposes in the report of a teacher: student usage with a course (review of #210).
+const TEACHER_PURPOSES: string[] = ["question", "summary", "quiz"];
 const control = "min-h-11 min-w-0 study-control border border-(--input-border) px-3 font-normal";
 const panel = "min-w-0 study-panel p-4 sm:p-6";
 
@@ -175,12 +177,9 @@ export function TokenAnalyticsPage() {
     total: d.total_tokens,
     ...Object.fromEntries(d.by_course.map((c) => [c.course_id ?? "none", c.total_tokens])),
   }));
-  // A teacher compares the classes of the own subject; an administrator compares the courses.
-  const compare = report
-    ? teacher
-      ? report.by_class.map((c) => ({ name: c.class_name, average: c.average_tokens }))
-      : report.by_course.map((c) => ({ name: c.course_name, average: c.average_tokens }))
-    : [];
+  // Both roles compare the classes: the class averages and the school line cover the same
+  // courses (all courses, or the own subject of a teacher).
+  const compare = (report?.by_class ?? []).map((c) => ({ name: c.class_name, average: c.average_tokens }));
   const people = [...(report?.by_student ?? [])].sort((a, b) => {
     const order =
       sort.key === "name"
@@ -276,7 +275,10 @@ export function TokenAnalyticsPage() {
           </p>
         )}
         <div className="mt-4 flex flex-wrap gap-3">
-          <Select label={copy.group} all={copy.groups} value={query.class_id} options={[...options.classes]} onChange={(class_id) => change({ class_id })} />
+          {/* Teachers have no class, so the API ignores class_id with role=teacher. */}
+          {!teachersShown && (
+            <Select label={copy.group} all={copy.groups} value={query.class_id} options={[...options.classes]} onChange={(class_id) => change({ class_id })} />
+          )}
           <Select label={copy.course} all={copy.courses} value={query.course_id} options={[...options.courses]} onChange={(course_id) => change({ course_id })} />
           <Select
             label={personLabel}
@@ -289,7 +291,8 @@ export function TokenAnalyticsPage() {
             label={copy.purpose}
             all={copy.purposes}
             value={query.purpose}
-            options={Object.entries(copy.purposeNames)}
+            // The report of a teacher has only student usage with a course.
+            options={Object.entries(copy.purposeNames).filter(([p]) => !teacher || TEACHER_PURPOSES.includes(p))}
             onChange={(purpose) => change({ purpose: purpose as Purpose | undefined })}
           />
           {!teacher && (
@@ -343,14 +346,15 @@ export function TokenAnalyticsPage() {
                   : copy.school(number.format(report.global_average_tokens))}
               </p>
             </li>
-            {!teachersShown && (
-              <li className={panel}>
-                <p className="text-sm text-(--muted)">{copy.quota}</p>
-                <p className="text-2xl font-bold tabular-nums">
-                  {copy.quotaCount(report.by_student.filter((s) => s.monthly_quota_percent >= QUOTA_WARNING).length)}
-                </p>
-              </li>
-            )}
+            <li className={panel}>
+              <p className="text-sm text-(--muted)">{copy.quota}</p>
+              <p className="text-2xl font-bold tabular-nums">
+                {copy.quotaCount(
+                  report.by_student.filter((s) => s.monthly_quota_percent >= QUOTA_WARNING).length,
+                  teachersShown,
+                )}
+              </p>
+            </li>
             <li className={panel}>
               <p className="text-sm text-(--muted)">{copy.active}</p>
               <p className="text-2xl font-bold tabular-nums">
@@ -517,7 +521,7 @@ export function TokenAnalyticsPage() {
                   <th scope="col" className="p-2 sm:p-3">{copy.topCourse}</th>
                   {sortable("tokens", copy.tokens, "text-right")}
                   <th scope="col" className="p-2 text-right sm:p-3">{copy.requests}</th>
-                  {!teachersShown && sortable("quota", copy.quotaColumn, "text-right")}
+                  {sortable("quota", copy.quotaColumn, "text-right")}
                 </tr>
               </thead>
               <tbody className="divide-y divide-(--border)">
@@ -532,16 +536,14 @@ export function TokenAnalyticsPage() {
                       <td className="p-2 sm:p-3">{row.top_course_name ?? copy.none}</td>
                       <td className="p-2 text-right font-semibold tabular-nums sm:p-3">{number.format(row.total_tokens)}</td>
                       <td className="p-2 text-right tabular-nums sm:p-3">{number.format(row.request_count)}</td>
-                      {!teachersShown && (
-                        <td className="p-2 text-right sm:p-3">
-                          <span
-                            className={`inline-block rounded px-2 py-0.5 tabular-nums ${near ? "bg-[#fdecc8] text-[#6b3d00]" : "bg-(--soft) text-(--primary-dark)"}`}
-                          >
-                            %{number.format(row.monthly_quota_percent)}
-                            {near && " · " + copy.near}
-                          </span>
-                        </td>
-                      )}
+                      <td className="p-2 text-right sm:p-3">
+                        <span
+                          className={`inline-block rounded px-2 py-0.5 tabular-nums ${near ? "bg-[#fdecc8] text-[#6b3d00]" : "bg-(--soft) text-(--primary-dark)"}`}
+                        >
+                          %{number.format(row.monthly_quota_percent)}
+                          {near && " · " + copy.near}
+                        </span>
+                      </td>
                     </tr>
                   );
                 })}

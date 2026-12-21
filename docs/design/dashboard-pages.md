@@ -34,12 +34,12 @@ The layout follows the UI-10 Stitch screen of the product package of Burak.
 The teacher view and the table view follow the HTML prototype of the same package.
 
 - **Period:** Bugün, Son 7 gün, Son 30 gün (default), Bu ay, or a custom range. Both dates count. The page rejects reversed dates.
-- **Filters:** class, course, person, purpose and, for an administrator only, role. The options come from all reports of the current role, so one filter does not hide the other options. Usage without a course is not a filter option.
-- **Cards:** total tokens, average per student with usage (the same rule as the API averages) with the school average or a "not enough data" text, the number of students at ≥80% of the monthly quota, and active users.
-- **Charts:** daily tokens stacked by course, the purpose split in percent, and the average per class (teacher) or per course (administrator) with the school average as a dashed line.
+- **Filters:** class, course, person, purpose and, for an administrator only, role. The options come from all reports of the current role, so one filter does not hide the other options. Usage without a course is not a filter option. A teacher sees only the purposes of student usage with a course: question, summary and quiz. With `role=teacher` the class filter is hidden, because teachers have no class.
+- **Cards:** total tokens, average per student with usage (the same rule as the API averages) with the school average or a "not enough data" text, the number of students (or teachers) at ≥80% of the monthly quota, and active users.
+- **Charts:** daily tokens stacked by course, the purpose split in percent, and the average per class with the school average as a dashed line. The administrator also sees classes, not courses: a class average and the school average both cover all courses, so the line is a fair comparison (review of #210).
 - **Accessibility (NFR-15):** the charts are hidden from screen readers. "Tablo görünümü" gives the same data as tables. The quota badge shows the percentage and, at ≥80%, the text "Sınıra yakın". The student table scrolls inside its own keyboard-reachable region on small screens.
 - **CSV:** the page downloads the CSV with the current filters through the authenticated API client.
-- **With `role=teacher`:** the quota card and the quota column are hidden, because teachers have no monthly limit.
+- **With `role=teacher`:** the quota card and the quota column show the usage of the teachers, because a teacher has the same monthly limit as a student (#215, decision 3).
 - The page is loaded on demand, because Recharts is large. Students do not load it.
 
 ## Limits

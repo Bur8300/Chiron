@@ -152,7 +152,7 @@ export const tr = {
     school: (n: string) => "Okul ort.: " + n,
     noSchool: "Okul ortalaması için en az 15 öğrenci gerekir.",
     quota: "Kota uyarısı (≥%80)",
-    quotaCount: (n: number) => n + " öğrenci",
+    quotaCount: (n: number, teachers = false) => n + (teachers ? " öğretmen" : " öğrenci"),
     active: "Aktif kullanıcı",
     activeNote: "Seçilen dönemde kullanımı olan",
     daily: "Günlük token kullanımı",

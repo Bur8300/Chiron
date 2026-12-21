@@ -114,8 +114,11 @@ test("table view gives the chart data as tables (NFR-15)", async () => {
   const rows = within(daily).getAllByRole("row").slice(1).map((tr) => tr.textContent);
   expect(rows[0]).toContain("1.000");
   expect(rows[1]).toContain("3.500");
+  // The administrator compares the classes too: the bars and the school line both cover all
+  // courses (review of #210).
   const compare = screen.getByRole("table", { name: "Ortalama token karşılaştırması" });
-  expect(within(compare).getByText("Matematik 10").closest("tr")?.textContent).toContain("2.000");
+  expect(within(compare).getByText("10-A").closest("tr")?.textContent).toContain("3.500");
+  expect(within(compare).queryByText("Matematik 10")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Grafik görünümü" }));
   expect(screen.queryByRole("table", { name: "Günlük token kullanımı" })).toBeNull();
 });
@@ -175,13 +178,17 @@ test("filters are sent and the options stay after filtering", async () => {
   expect(within(screen.getByRole("combobox", { name: "Sınıf" })).getAllByRole("option")).toHaveLength(3);
 });
 
-test("administrator role filter shows teachers without quota", async () => {
+test("administrator role filter shows teachers with their quota and no class filter", async () => {
   const { requests } = mount();
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Rol" }), "teacher");
   await waitFor(() => expect(requests().at(-1)?.searchParams.get("role")).toBe("teacher"));
   const table = await screen.findByRole("table", { name: "Öğretmen token tablosu" });
-  expect(within(table).queryByRole("columnheader", { name: /Aylık kota/ })).toBeNull();
-  expect(screen.queryByText("Kota uyarısı (≥%80)")).toBeNull();
+  // #215, decision 3: a teacher has the same monthly limit as a student.
+  expect(within(table).getByRole("columnheader", { name: /Aylık kota/ })).toBeTruthy();
+  const cards = screen.getByRole("list", { name: "Özet" });
+  expect(within(cards).getByText("Kota uyarısı (≥%80)").parentElement?.textContent).toContain("1 öğretmen");
+  // Teachers have no class, so the API ignores class_id.
+  expect(screen.queryByRole("combobox", { name: "Sınıf" })).toBeNull();
 });
 
 test("teacher has no role filter and sees the own subject", async () => {
@@ -189,6 +196,9 @@ test("teacher has no role filter and sees the own subject", async () => {
   await screen.findByRole("heading", { name: "AI Token Analitiği", level: 1 });
   await screen.findByText(/Kimya/, { selector: "p" });
   expect(screen.queryByRole("combobox", { name: "Rol" })).toBeNull();
+  // The report of a teacher has only student usage with a course.
+  const purposes = within(screen.getByRole("combobox", { name: "Amaç" })).getAllByRole("option");
+  expect(purposes.map((o) => o.textContent)).toEqual(["Tüm amaçlar", "Soru-Cevap", "Özet", "Kısa sınav"]);
   await waitFor(() => expect(requests()).toHaveLength(1));
   expect(requests()[0].searchParams.has("role")).toBe(false);
 });
