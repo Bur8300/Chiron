@@ -238,12 +238,9 @@ class Gateway:
 
         async def attempt(model: ModelConfig, seconds: float) -> Completion:
             async with self._timeout(seconds):
-                if json_mode is None:
-                    completion = await self._client.complete(model, messages, seconds)
-                else:
-                    completion = await self._client.complete(
-                        model, messages, seconds, response_format=json_mode
-                    )
+                completion = await self._client.complete(
+                    model, messages, seconds, response_format=json_mode
+                )
             if not completion.text.strip():
                 if completion.usage:
                     await self._record(

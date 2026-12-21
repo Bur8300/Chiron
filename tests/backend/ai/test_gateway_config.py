@@ -215,9 +215,10 @@ def test_the_json_purposes_come_from_the_file(tmp_path):
     assert settings.json_purposes == ("summary", "quiz")
 
 
-def test_an_unknown_json_purpose_the_configuration_check_fails(tmp_path):
+@pytest.mark.parametrize("purposes", ['["chat"]', '["quiz", "quiz"]'], ids=["unknown", "twice"])
+def test_a_wrong_list_of_json_purposes_the_configuration_check_fails(tmp_path, purposes):
     with pytest.raises(ConfigError, match="json_purposes"):
-        load_settings(write_with(tmp_path, 'json_purposes = ["chat"]'), env=KEYS)
+        load_settings(write_with(tmp_path, f"json_purposes = {purposes}"), env=KEYS)
 
 
 def test_the_repository_runs_jobs_on_gemma_first_with_json():

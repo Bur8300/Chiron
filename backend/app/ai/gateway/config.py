@@ -116,6 +116,8 @@ def _json_purposes(data: dict) -> tuple[str, ...]:
     purposes = data.get("json_purposes", [])
     if not isinstance(purposes, list) or any(p not in JSON_PURPOSES for p in purposes):
         raise ConfigError(f"json_purposes must be a list of {JSON_PURPOSES}")
+    if len(set(purposes)) != len(purposes):
+        raise ConfigError("json_purposes has a purpose two times")
     return tuple(purposes)
 
 
