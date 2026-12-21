@@ -105,7 +105,7 @@ The steps of `sources.md` section 6.1 change for a PDF:
 5. Convert the OCR text (section 5.5) and clean it with the rules of `rag.md` section 3.1, step 4.
 6. Make the passages from all pages, then embed and save them as today.
 
-The rule "if no page has readable text, the job fails with `no_readable_text`" uses the text after OCR. A page that pypdf skipped and OCR read is a normal page. It goes back to its place in the order of the pages.
+`parse_pdf` keeps its checks. A file in which no page has readable pypdf text still fails with `no_readable_text` before OCR (scanned PDFs are not in this work, section 1). A page that pypdf skipped and OCR read is a normal page. It goes back to its place in the order of the pages.
 
 The selection uses the cleaned pypdf text (`ParsedPdf.pages`) and the skipped pages (`ParsedPdf.skipped_pages`). `pdf.py` does not change.
 
