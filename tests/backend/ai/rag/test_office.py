@@ -5,9 +5,17 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.ai.rag.errors import NO_READABLE_TEXT, UNREADABLE_FILE, DeadlinePassed, SourceError
-from app.ai.rag.office import detect_format, parse_docx, parse_pptx
+from app.ai.rag.office import MAX_UNPACKED_BYTES, detect_format, parse_docx, parse_pptx
 from app.ai.rag.passages import make_passages
-from office_factory import make_docx, make_pptx, make_zip, with_main_type, without_style_name
+from office_factory import (
+    make_docx,
+    make_pptx,
+    make_zip,
+    unpacked_size,
+    with_main_type,
+    with_padding,
+    without_style_name,
+)
 
 TEXT = "Atom, çekirdek ve çevresindeki elektronlardan oluşur. Proton sayısı atom numarasıdır."
 OTHER = "İyonik bağ, elektron alışverişi ile oluşur. Kovalent bağda elektronlar ortaktır."
@@ -187,3 +195,16 @@ def test_a_passage_never_crosses_a_heading_or_a_slide():
         assert all(TEXT not in p.text or getattr(p, key) == first for p in passages)
         assert all(OTHER not in p.text or getattr(p, key) == second for p in passages)
         assert all(not (TEXT in p.text and OTHER in p.text) for p in passages)
+
+
+def test_a_file_larger_than_100_mb_unpacked_has_no_format():
+    """Decision of Burak, 19.12.2026 (#170): at most 100,000,000 bytes unpacked, the sum of the
+    sizes in the ZIP directory. A ZIP bomb must not fill the memory of the worker."""
+    docx = make_docx([("p", TEXT)])
+    at_limit = with_padding(docx, MAX_UNPACKED_BYTES - unpacked_size(docx))
+    over = with_padding(docx, MAX_UNPACKED_BYTES - unpacked_size(docx) + 1)
+
+    assert MAX_UNPACKED_BYTES == 100_000_000
+    assert unpacked_size(at_limit) == MAX_UNPACKED_BYTES
+    assert detect_format(at_limit) == "docx"
+    assert detect_format(over) is None

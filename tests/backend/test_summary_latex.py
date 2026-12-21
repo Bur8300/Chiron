@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import uuid
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -19,11 +20,13 @@ from app.ai.generation import PromptPassage
 from app.ai.latex import (
     CompileFailed,
     InvalidSummary,
+    NoTopicMatch,
     compile_pdf,
     escape,
     parse_summary,
     render_summary,
 )
+from app.ai.prompts.summary import EXAMPLES
 
 SUMMARY = {
     "title": "Kimyasal Bağlar — Ders Özeti",
@@ -39,13 +42,17 @@ SUMMARY = {
 }
 
 
+FIRST, SECOND = uuid.uuid4(), uuid.uuid4()
+SOURCES = [(FIRST, "Kimya notları_1.pdf"), (SECOND, "100% özet.pdf")]
+
+
 def passage(
     index: int, page: int | None = None, slide: int | None = None, heading: str | None = None
 ) -> PromptPassage:
     return PromptPassage(
         index=index,
         id=uuid.uuid4(),
-        source_id=uuid.uuid4(),
+        source_id=FIRST,
         file_name="Kimya notları_1.pdf",
         page=page,
         slide=slide,
@@ -64,7 +71,7 @@ def render(content: dict, passages=PASSAGES) -> str:
         summary,
         passages,
         course="Kimya 10",
-        file_names=["Kimya notları_1.pdf", "100% özet.pdf"],
+        sources=SOURCES,
         day=date(2026, 12, 18),
     )
 
@@ -123,17 +130,18 @@ def test_a_marker_of_an_unknown_passage_is_rejected():
 
 
 def test_the_markers_become_source_locations():
-    """Section 3.1, step 2: `[P2]` becomes the file name and the page."""
+    """Section 3.1, step 2: `[P2]` becomes the number of the source and the page."""
     latex = render(SUMMARY)
 
-    assert r"oluşur (Kimya notları\_\allowbreak{}1.pdf, s.~3)." in latex  # The space stays.
+    assert "oluşur ([1] s.~3)." in latex  # The space stays.
+    assert r"[1] Kimya notları\_\allowbreak{}1.pdf, [2] 100\% özet.pdf" in latex
     assert "[P2]" not in latex
 
 
 def test_a_slide_marker_shows_the_slide():
     latex = render(dict(SUMMARY, overview="Sunum [P1]."), {**PASSAGES, 1: passage(1, slide=4)})
 
-    assert r"(Kimya notları\_\allowbreak{}1.pdf, slayt~4)" in latex
+    assert "([1] slayt~4)" in latex
 
 
 def test_a_docx_marker_shows_the_escaped_heading():
@@ -142,7 +150,7 @@ def test_a_docx_marker_shows_the_escaped_heading():
     docx = passage(1, heading=r"Bağlar & \input{x}")
     latex = render(dict(SUMMARY, overview="Not [P1]."), {**PASSAGES, 1: docx})
 
-    assert r"(Kimya notları\_\allowbreak{}1.pdf, “Bağlar \& \textbackslash{}input\{x\}”)" in latex
+    assert r"([1] “Bağlar \& \textbackslash{}input\{x\}”)" in latex
 
 
 def test_the_template_escapes_the_model_output():
@@ -234,9 +242,129 @@ def test_a_grouped_marker_is_checked():
 def test_a_grouped_marker_becomes_all_its_locations():
     latex = render(dict(SUMMARY, overview="İki kaynak [P1, P2] ve [P1,P2]."))
 
-    both = r"(Kimya notları\_\allowbreak{}1.pdf, s.~1; Kimya notları\_\allowbreak{}1.pdf, s.~3)"
-    assert latex.count(both) == 2
+    assert latex.count("([1] s.~1, 3)") == 2
     assert "[P" not in latex
+
+
+def one_source(overview: str, passages) -> str:
+    summary = parse_summary(json.dumps(dict(SUMMARY, overview=overview)), passages)
+    return render_summary(
+        summary, passages, course="K", sources=SOURCES[:1], day=date(2026, 12, 18)
+    )
+
+
+def test_one_source_shows_only_the_pages():
+    """The file name is in the header, so each point stays easy to read (#184)."""
+    latex = one_source("Bir [P1, P2, P3].", {**PASSAGES, 3: passage(3, page=3)})
+
+    assert "Bir (s.~1, 3)." in latex  # Page 3 only one time.
+    assert latex.count("Kimya notları") == 1
+    assert "[1]" not in latex
+
+
+def test_two_sources_are_told_apart_by_their_numbers():
+    other = replace(passage(1, slide=4), source_id=SECOND)
+    latex = render(dict(SUMMARY, overview="İki [P1, P2]."), {**PASSAGES, 1: other})
+
+    assert "İki ([2] slayt~4; [1] s.~3)." in latex
+
+
+def test_two_files_with_the_same_name_are_told_apart():
+    """A student can upload two files with one name. A citation must not show the wrong file."""
+    second = replace(passage(2, page=3), source_id=SECOND)
+    content = dict(SUMMARY, overview="Bir [P1], iki [P2], ikisi [P1, P2].")
+    passages = {1: passage(1, page=3), 2: second}
+    latex = render_summary(
+        parse_summary(json.dumps(content), passages),
+        passages,
+        course="K",
+        sources=[(FIRST, "a.pdf"), (SECOND, "a.pdf")],
+        day=date(2026, 12, 18),
+    )
+
+    assert "Bir ([1] s.~3), iki ([2] s.~3), ikisi ([1] s.~3; [2] s.~3)." in latex
+    assert "[1] a.pdf, [2] a.pdf" in latex
+
+
+def test_a_passage_without_a_place_shows_its_source():
+    nowhere = {1: passage(1), 2: passage(2, heading="Bağlar")}
+
+    assert r"Bir (Kimya notları\_\allowbreak{}1.pdf)." in one_source("Bir [P1].", nowhere)
+    assert "Bir ([1])." in render(dict(SUMMARY, overview="Bir [P1]."), nowhere)
+
+
+TABLE = {"headers": ["", "İyonik", "Kovalent"], "rows": [["Oluşum & $", "Alışveriş [P1]", "Ortak"]]}
+
+
+def with_section(**parts) -> dict:
+    return dict(SUMMARY, sections=[dict(SUMMARY["sections"][0], **parts)])
+
+
+def test_a_table_and_mistakes_are_escaped_in_the_template():
+    latex = render(with_section(table=TABLE, mistakes=[r"\input{x} [P2]"]))
+
+    assert r"Oluşum \& \$" in latex and "Alışveriş ([1] s.~1)" in latex
+    assert "Sık yapılan hatalar" in latex
+    assert r"\textbackslash{}input\{x\} ([1] s.~3)" in latex
+
+
+def test_a_summary_without_a_table_and_mistakes_has_no_empty_parts():
+    latex = render(SUMMARY)
+
+    assert "longtable}{" not in latex and "Sık yapılan hatalar" not in latex
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        {"headers": ["a", "b"], "rows": [["1"]]},
+        {"headers": ["a"], "rows": [["1"]]},
+        {"headers": list("abcde"), "rows": [list("12345")]},
+        {"headers": ["a", "b"], "rows": []},
+        {"headers": ["a", "b"], "rows": [["1", "2"]] * 9},
+        {"headers": ["a", "b"], "rows": [["1", "[P9]"]]},
+        {"headers": ["a", "b"], "rows": [["1", "x" * 301]]},
+    ],
+    ids=[
+        "short-row",
+        "one-column",
+        "five-columns",
+        "no-rows",
+        "nine-rows",
+        "unknown-passage",
+        "long-cell",
+    ],
+)
+def test_a_table_outside_the_limits_is_rejected(table):
+    with pytest.raises(InvalidSummary):
+        parse_summary(json.dumps(with_section(table=table)), PASSAGES)
+
+
+def test_no_match_has_its_own_error():
+    with pytest.raises(NoTopicMatch):
+        parse_summary('{"no_match": true}', PASSAGES)
+
+
+@pytest.mark.parametrize("style", sorted(EXAMPLES))
+def test_the_example_of_each_style_is_valid_and_compiles(style):
+    """The PO gate of #184: the model gets only examples that the application accepts."""
+    need_tectonic()
+    summary = parse_summary(json.dumps(EXAMPLES[style], ensure_ascii=False), PASSAGES)
+    latex = render_summary(
+        summary, PASSAGES, course="X", sources=SOURCES[:1], day=date(2026, 12, 21)
+    )
+
+    assert asyncio.run(compile_pdf(latex, timeout=60)).startswith(b"%PDF")
+    assert (summary.sections[0].table is not None) == (style == "exam_prep")
+
+
+def test_the_largest_table_compiles_and_can_break_over_pages():
+    need_tectonic()
+    cell = "Uzunkelimelibirhücre " * 14
+    table = {"headers": ["", "A", "B", "C"], "rows": [[cell] * 4] * 8}
+    latex = render(with_section(table=table, mistakes=["[x] Köşeli parantez"]))
+
+    assert asyncio.run(compile_pdf(latex, timeout=60)).startswith(b"%PDF")
 
 
 def test_a_long_file_name_can_break_after_an_underscore():
@@ -245,7 +373,7 @@ def test_a_long_file_name_can_break_after_an_underscore():
         summary,
         PASSAGES,
         course="Türk Dili",
-        file_names=["Turk_Dili_ve_Edebiyati_9_Ders_Kitabi_2026.pdf"],
+        sources=[(FIRST, "Turk_Dili_ve_Edebiyati_9_Ders_Kitabi_2026.pdf")],
         day=date(2026, 12, 18),
     )
 
@@ -313,6 +441,8 @@ def test_the_warm_up_file_loads_everything_that_the_template_loads():
         r"\begin{itemize}",
         r"\begin{enumerate}",
         r"\begin{description}",
+        r"\begin{longtable}",
+        r"\toprule",
     ):
         assert command in warm_up
 

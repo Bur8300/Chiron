@@ -16,6 +16,7 @@ from app.db.models import User
 from app.db.session import session_factory
 from app.main import app
 from app.services.auth.sessions import create_access_token
+from code_factory import add_code
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
 CLASS = "00000000-0000-0000-0000-000000000002"
@@ -115,6 +116,7 @@ def test_activated_user_reads_the_own_job(client, db) -> None:
         f"VALUES ('{job}', '{STUDENT}', 'quiz', 'waiting')"
     )
     body = {"portal_id": "OGR-1001", "password": "mavi-kalem-42"}
+    body["activation_code"] = add_code(db, "OGR-1001")
     token = client.post("/api/v1/auth/activate", json=body).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get(f"/api/v1/jobs/{job}", headers=headers).json()["id"] == str(job)

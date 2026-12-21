@@ -95,3 +95,18 @@ def without_style_name(data: bytes) -> bytes:
     out = BytesIO()
     document.save(out)
     return out.getvalue()
+
+
+def with_padding(data: bytes, unpacked_bytes: int) -> bytes:
+    """The same file with one more member of zero bytes: small packed, large unpacked."""
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
+        for info in source.infolist():
+            target.writestr(info, source.read(info.filename))
+        target.writestr("word/media/padding.bin", bytes(unpacked_bytes), zipfile.ZIP_DEFLATED)
+    return out.getvalue()
+
+
+def unpacked_size(data: bytes) -> int:
+    with zipfile.ZipFile(BytesIO(data)) as archive:
+        return sum(info.file_size for info in archive.infolist())

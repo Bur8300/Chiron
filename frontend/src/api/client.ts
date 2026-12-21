@@ -5,6 +5,7 @@ import { readAnswerEvents } from './answer-stream'
 import { ApiError, isProblem, responseError } from './problem'
 
 type Credentials = Omit<components['schemas']['LoginRequest'], 'client'>
+type Activation = Omit<components['schemas']['ActivateRequest'], 'client'>
 type RequestFetch = (request: Request) => Promise<Response>
 type Options = { baseUrl?: string; fetch?: RequestFetch; onSessionExpired?: () => void }
 
@@ -93,7 +94,7 @@ export function createWebApi(options: Options = {}) {
   }
   const client = createClient<paths>({ baseUrl: base.origin, credentials: 'include', fetch: transport })
 
-  async function performAuthentication(kind: 'login' | 'activate', credentials: Credentials, signal?: AbortSignal) {
+  async function performAuthentication(credentials: Credentials | Activation, signal?: AbortSignal) {
     const started = ++epoch
     accessToken = undefined
     // A rejected sign-in must not silently reuse a cookie. Keep explicit restore
@@ -102,17 +103,17 @@ export function createWebApi(options: Options = {}) {
     // Finish a prior cookie rotation before replacing the session with a login.
     if (refreshFlight) await waitFor(refreshFlight.catch(() => false), signal ?? new AbortController().signal)
     if (epoch !== started) throw abortError()
-    const result = kind === 'login'
-      ? await auth.POST('/api/v1/auth/login', { body: { ...credentials, client: 'web' }, signal })
-      : await auth.POST('/api/v1/auth/activate', { body: { ...credentials, client: 'web' }, signal })
+    const result = 'activation_code' in credentials
+      ? await auth.POST('/api/v1/auth/activate', { body: { ...credentials, client: 'web' }, signal })
+      : await auth.POST('/api/v1/auth/login', { body: { ...credentials, client: 'web' }, signal })
     if (epoch !== started) throw abortError()
     if (result.data) { accessToken = result.data.access_token; loggedOut = false; automaticRefresh = true }
     return result
   }
 
-  async function authenticate(kind: 'login' | 'activate', credentials: Credentials, signal?: AbortSignal) {
+  async function authenticate(credentials: Credentials | Activation, signal?: AbortSignal) {
     if (authenticationFlight || signingOut) throw new Error('A session change is already in progress')
-    const pending = performAuthentication(kind, credentials, signal)
+    const pending = performAuthentication(credentials, signal)
     authenticationFlight = pending
     try { return await pending } finally { authenticationFlight = undefined }
   }
@@ -133,8 +134,8 @@ export function createWebApi(options: Options = {}) {
 
   return {
     client, refresh, logout,
-    login: (credentials: Credentials, signal?: AbortSignal) => authenticate('login', credentials, signal),
-    activate: (credentials: Credentials, signal?: AbortSignal) => authenticate('activate', credentials, signal),
+    login: (credentials: Credentials, signal?: AbortSignal) => authenticate(credentials, signal),
+    activate: (credentials: Activation, signal?: AbortSignal) => authenticate(credentials, signal),
     uploadSource(courseId: string, file: File, signal?: AbortSignal) {
       return client.POST('/api/v1/courses/{course_id}/sources', {
         params: { path: { course_id: courseId } }, body: { file }, signal,
