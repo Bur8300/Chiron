@@ -1000,8 +1000,6 @@ h1 {
   .register h2,.work-list h2 {letter-spacing:-.6px;font-size:22px}
   .register .study-control {min-height:44px}
   .rate-strip {mask-image:repeating-linear-gradient(90deg,black 0 calc(10% - 2px),transparent calc(10% - 2px) 10%);}
-  .usage-column {border-top:2px solid var(--ink);padding-top:18px}
-  .usage-column caption {color:var(--ink);font-weight:600}
   .period-form {grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr))}
   .period-form .primary-button {background:var(--ink);min-height:44px}
   .source-picker,.upload-band {background:#e7eaff;border-radius:3px}
@@ -1016,8 +1014,6 @@ h1 {
   .week-strip {border-radius:5px;}
   .person-row h2 {letter-spacing:-.5px}
   @media(min-width:1150px) {
-    .register:has(.usage-column:not([hidden])) {grid-template-columns:minmax(0,1fr) 380px}
-    .usage-column {border-top:0;padding:0 0 0 32px}
     .person-row {grid-template-columns:1fr 1fr;align-items:end}
     .person-row h2,.person-row [role=group] {grid-column:1/-1}
   }

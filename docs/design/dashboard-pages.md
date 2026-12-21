@@ -20,22 +20,27 @@ The printed percentage provides the same information as the bar.
 Selecting a name requests the student detail from the API.
 A denied request shows an access message. The page does not use cached grades for that detail.
 Returning to the list keeps the filters and restores keyboard focus to the student.
+Each topic rate has a trend arrow (`↑`, `↓` or `→`) when the API gives a trend.
+A text for screen readers says the same thing. A topic without a trend has no arrow.
+A separate column shows the average score of the quizzes that the teacher assigned (`assigned_quiz_average`).
+A student without an assigned quiz shows `—`.
 
-## Token usage
+## AI token analytics (UI-10)
 
-[TokenTable](../../frontend/src/pages/TokenTable.tsx) starts with the current month through today in Istanbul.
-This is a display default. Staff can select another period. Both dates count.
-The caption shows the applied dates while the user edits the next query.
-The page rejects reversed dates and cancels obsolete requests.
+The token usage table moved from UI-08 to a separate page (#194).
+[TokenAnalyticsPage](../../frontend/src/pages/TokenAnalyticsPage.tsx) is at `/ogretmen/token-analitigi` and `/yonetici/token-analitigi`.
+It uses `GET /api/v1/dashboard/token-analytics` ([dashboard design](dashboard.md), section 3.1).
+The layout follows the UI-10 Stitch screen of the product package of Burak.
+The teacher view and the table view follow the HTML prototype of the same package.
 
-The client joins usage to assigned students by student ID.
-Zero usage shows zero tokens and zero requests. A missing response row shows a missing data label.
-The subject filter affects grades only. Token usage covers all subjects.
-The class filter affects both tables. StudentRef provides the class name without a class ID.
-The page filters the authorized rows by that name. Classes with identical names would share a filter.
-
-A separate page, UI-10, will show the course-level analytics, the anonymous school average and the CSV export (#189, #194).
-See the [dashboard design](dashboard.md), section 3.1.
+- **Period:** Bugün, Son 7 gün, Son 30 gün (default), Bu ay, or a custom range. Both dates count. The page rejects reversed dates.
+- **Filters:** class, course, person, purpose and, for an administrator only, role. The options come from all reports of the current role, so one filter does not hide the other options. Usage without a course is not a filter option.
+- **Cards:** total tokens, average per student with usage (the same rule as the API averages) with the school average or a "not enough data" text, the number of students at ≥80% of the monthly quota, and active users.
+- **Charts:** daily tokens stacked by course, the purpose split in percent, and the average per class (teacher) or per course (administrator) with the school average as a dashed line.
+- **Accessibility (NFR-15):** the charts are hidden from screen readers. "Tablo görünümü" gives the same data as tables. The quota badge shows the percentage and, at ≥80%, the text "Sınıra yakın". The student table scrolls inside its own keyboard-reachable region on small screens.
+- **CSV:** the page downloads the CSV with the current filters through the authenticated API client.
+- **With `role=teacher`:** the quota card and the quota column are hidden, because teachers have no monthly limit.
+- The page is loaded on demand, because Recharts is large. Students do not load it.
 
 ## Limits
 

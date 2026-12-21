@@ -6,6 +6,7 @@ type IconName =
   | "quiz"
   | "calendar"
   | "users"
+  | "chart"
   | "arrow"
   | "menu"
   | "close";
@@ -19,6 +20,7 @@ const paths: Record<IconName, string> = {
   calendar: "M4 5h16v16H4V5Zm4-3v6m8-6v6M4 11h16m-12 4h2m4 0h2",
   users:
     "M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3m20 0v-3a4 4 0 0 0-3-4M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8 0a4 4 0 0 1 0 8",
+  chart: "M4 20V4m0 16h16M8 16v-5m4 5V7m4 9v-3",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "m6 6 12 12M6 18 18 6",
