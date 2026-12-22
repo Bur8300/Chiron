@@ -293,3 +293,93 @@ def test_a_selection_locks_the_sources_in_the_order_of_the_ids(client, db, app_d
         )
 
     assert response.status_code == 202, response.text
+
+
+# ---------------------------------------------------------------- the whole flow
+
+
+def events_of(response) -> list[tuple[str, dict]]:
+    assert response.status_code == 200, response.text
+    events = []
+    for block in response.text.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if "event" in fields:
+            events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+async def rerank_all(query, documents, deadline):
+    return [1.0 for _ in documents]
+
+
+def test_teacher_upload_to_cited_answer(client, db, fake_llm, monkeypatch):
+    """FR-42: Murat uploads for 10-A, the worker processes the file, and Elif gets a citation."""
+    monkeypatch.setenv("EVREN_BASE_URL", fake_llm.base_url)
+    monkeypatch.setenv("EVREN_API_KEY", "test-key")
+    search = Retriever(
+        embed=_embed_question,
+        rerank=rerank_all,
+        settings=RetrievalSettings(top_k=3, rerank_threshold=0.5),
+    )
+    monkeypatch.setitem(app.dependency_overrides, get_retriever, lambda: search)
+    page = "Mol, tanecik sayısını gösteren bir miktar birimidir. " * 3
+
+    uploaded = client.post(
+        f"/api/v1/teacher/courses/{KIM10}/sources",
+        files={"file": ("mol-notlari.pdf", make_pdf([page]))},
+        data={"class_id": CLASS_10A},
+        headers=bearer(MURAT, "teacher"),
+    ).json()
+    assert listed(client, ELIF) == []  # Not ready.
+    run_job(uploaded["job_id"])
+
+    [source] = listed(client, ELIF)
+    assert (source["id"], source["status"]) == (uploaded["id"], "ready")
+    fake_llm.reply(PRIMARY_MODEL, "Mol bir miktar birimidir [1].")
+    events = events_of(select(client, ELIF, "questions", uploaded["id"]))
+
+    name, answer = events[-1]
+    assert name == "answer.done", events
+    [citation] = answer["citations"]
+    assert citation["source_file_name"] == "mol-notlari.pdf"
+    passage = client.get(
+        f"/api/v1/passages/{citation['passage_id']}", headers=bearer(ELIF, "student")
+    )
+    assert passage.json()["source_id"] == uploaded["id"]
+    # One copy of the passages for all students, and the tokens count for the student who asks.
+    assert len(db(f"SELECT 1 FROM passages WHERE source_id = '{uploaded['id']}'")) == 1
+    new_usage = db(
+        "SELECT student_id FROM token_usage WHERE created_at > now() - interval '1 hour'"
+    )
+    assert {str(row["student_id"]) for row in new_usage} == {ELIF}
+
+
+def test_a_shared_source_deleted_during_the_answer_gives_the_error_event(
+    client, db, fake_llm, monkeypatch
+):
+    share(db, class_id=CLASS_10A)
+
+    class DeletedSource:
+        """The teacher deletes the source after the search."""
+
+        async def find(self, student_id, source_ids, question):
+            async with session_factory()() as session:
+                await session.execute(delete(Source).where(Source.id == uuid.UUID(SHARED)))
+                await session.commit()
+            return [
+                RetrievedPassage(
+                    passage_id=uuid.UUID(PASSAGE),
+                    source_id=uuid.UUID(SHARED),
+                    source_file_name="murat-notlari.pdf",
+                    text="Mol bir miktar birimidir.",
+                    page=1,
+                )
+            ]
+
+    monkeypatch.setitem(app.dependency_overrides, get_retriever, DeletedSource)
+    fake_llm.reply(PRIMARY_MODEL, "Mol bir miktar birimidir [1].")
+
+    name, problem = events_of(select(client, ELIF, "questions"))[-1]
+
+    assert (name, problem["code"]) == ("error", "source_not_found")
+    assert db("SELECT 1 FROM questions") == []
