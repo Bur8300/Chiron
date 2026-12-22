@@ -278,6 +278,34 @@ def test_ai_prompt_omits_personal_data_and_validates_output() -> None:
     )
     assert steps_ai.parse_ai_steps(ascii_tr, items) is not None
 
+    # Valid Turkish STEM steps using math/Greek symbols and circumflex vowels pass.
+    stem_tr = json.dumps(
+        {
+            str(_uid(101)): [
+                {
+                    "kind": "review_topic",
+                    "text": "Diskriminant (Δ = b² - 4ac) ve köklerin doğasını tekrar et.",
+                },
+                {
+                    "kind": "practice_questions",
+                    "text": "Δ ≥ 0 durumları için 10 soru çöz ve hâl değişimi grafiğine bak.",
+                },
+            ],
+            str(_uid(102)): [
+                {
+                    "kind": "review_topic",
+                    "text": "Kayıp güç P = I²·R ve direnç (Ω) ilişkilerini özetle.",
+                },
+                {
+                    "kind": "practice_questions",
+                    "text": "Seri-paralel devrelerde π ve √2 içeren örnek soruları çöz.",
+                },
+            ],
+        },
+        ensure_ascii=False,
+    )
+    assert steps_ai.parse_ai_steps(stem_tr, items) is not None
+
 
 @pytest.mark.anyio
 async def test_generate_ai_steps_falls_back_on_gateway_errors() -> None:

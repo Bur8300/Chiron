@@ -20,7 +20,10 @@ EXPECTED_KINDS = ("review_topic", "practice_questions")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 _TURKISH_CHARS = frozenset("çğıİöşüÇĞÖŞÜ")
 _WORD_RE = re.compile(r"[A-Za-zçğıİöşüÇĞÖŞÜ]+")
-_NON_LATIN_RE = re.compile(r"[^\x20-\x7eçğıİöşüÇĞÖŞÜ’‘“”–—•…°€₺]")
+_NON_LATIN_RE = re.compile(
+    r"[^\x20-\x7eçğıİöşüÇĞÖŞÜâîûÂÎÛ’‘“”–—•…°€₺′″"
+    r"ΔπΩαβγθλμρσω²³¹⁰⁻⁺₀-₉√±×÷·≤≥≠≈∞→←⇌∈⊆∩∪]"
+)
 _ENGLISH_WORDS = frozenset(
     {
         "the",
