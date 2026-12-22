@@ -1,6 +1,6 @@
 # Frontend rules
 
-Follow [the design system](../DESIGN.md) for interface changes.
+Follow [the design system](../docs/design/DESIGN.md) for interface changes.
 Read the root `AGENTS.md` first.
 
 ## Scope
