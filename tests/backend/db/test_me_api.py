@@ -152,3 +152,33 @@ def test_a_teacher_has_no_own_course(db) -> None:
     with pytest.raises(ProblemError) as error:
         own_course(TEACHER, COURSE)
     assert error.value.status == 404
+
+
+# ---------------------------------------------------------------- shutdown (#222)
+
+
+def test_the_application_closes_its_database_connections_at_shutdown(db) -> None:
+    """An open connection keeps a read pending in the event loop of the application. On Windows,
+    that loop then cannot close, and the TestClient waits forever (#222)."""
+    with TestClient(app) as client:
+        assert me(client, bearer(STUDENT)).status_code == 200
+        engine = session_factory().kw["bind"]
+        assert engine.pool.checkedin() == 1
+
+    assert engine.pool.checkedin() == 0
+
+
+def test_the_application_also_closes_an_engine_that_left_the_cache(db) -> None:
+    """Tests clear the engine cache while a TestClient runs, for example to run a job in its own
+    event loop (run_job). The engine of the TestClient must still close at shutdown (#222)."""
+    with TestClient(app) as client:
+        assert me(client, bearer(STUDENT)).status_code == 200
+        first = session_factory().kw["bind"]
+        session_factory.cache_clear()
+        assert me(client, bearer(STUDENT)).status_code == 200
+        second = session_factory().kw["bind"]
+        assert first is not second
+        assert first.pool.checkedin() == 1
+
+    assert first.pool.checkedin() == 0
+    assert second.pool.checkedin() == 0

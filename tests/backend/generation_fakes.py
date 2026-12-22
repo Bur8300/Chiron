@@ -14,6 +14,7 @@ import asyncio
 import json
 import os
 import stat
+import sys
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -161,17 +162,36 @@ def run_job(job_id: str, **kwargs) -> None:
         session_factory.cache_clear()
 
 
-def fake_tectonic(directory: Path, monkeypatch, *, exit_code: int = 1, seconds: int = 0) -> None:
-    """Put a fake `tectonic` first on PATH. It waits `seconds`, writes no PDF and exits."""
+def install_fake_tectonic(directory: Path, monkeypatch, code: str) -> None:
+    """Put a fake `tectonic` first on PATH. It runs the Python `code` with the arguments.
+
+    A shell script and a `.cmd` file start the same code, so the fake also runs on Windows (#222).
+    """
     directory.mkdir(exist_ok=True)
+    script = directory / "fake_tectonic.py"
+    script.write_text(code, encoding="utf-8")
     unix = directory / "tectonic"
-    unix.write_text(f"#!/bin/sh\nsleep {seconds}\nexit {exit_code}\n", encoding="utf-8")
+    unix.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
     unix.chmod(unix.stat().st_mode | stat.S_IEXEC)
-    pings = f"ping -n {seconds + 1} 127.0.0.1 >nul\r\n" if seconds else ""
     (directory / "tectonic.cmd").write_text(
-        f"@echo off\r\n{pings}exit /b {exit_code}\r\n", encoding="utf-8"
+        f'@"{sys.executable}" "{script}" %*\r\n@exit /b %errorlevel%\r\n', encoding="utf-8"
     )
     monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
+
+
+def fake_tectonic(directory: Path, monkeypatch, *, exit_code: int = 1, seconds: int = 0) -> None:
+    """A fake `tectonic` that waits `seconds`, writes no PDF and exits."""
+    code = f"import sys, time\ntime.sleep({seconds})\nsys.exit({exit_code})\n"
+    install_fake_tectonic(directory, monkeypatch, code)
+
+
+def pdf_tectonic(directory: Path, monkeypatch) -> None:
+    """A fake `tectonic` that writes a small PDF next to its input, like the real one."""
+    code = (
+        "import pathlib, sys\n"
+        "pathlib.Path(sys.argv[-1]).with_suffix('.pdf').write_bytes(b'%PDF-1.4 fake')\n"
+    )
+    install_fake_tectonic(directory, monkeypatch, code)
 
 
 def chat_text(request) -> str:

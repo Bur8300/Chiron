@@ -16,6 +16,7 @@ import contextlib
 import html
 import json
 import re
+import shutil
 import tempfile
 import uuid
 from datetime import date
@@ -214,7 +215,8 @@ async def compile_pdf(latex: str, *, timeout: float, offline: bool = True) -> by
             args.insert(0, "--only-cached")
         try:
             process = await asyncio.create_subprocess_exec(
-                "tectonic",
+                # Windows starts only an `.exe` from a bare name. `which` also finds a `.cmd` file.
+                shutil.which("tectonic") or "tectonic",
                 *args,
                 cwd=folder,
                 stdin=asyncio.subprocess.DEVNULL,
