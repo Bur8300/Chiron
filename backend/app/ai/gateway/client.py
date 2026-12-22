@@ -46,7 +46,11 @@ class Part:
 
 class ProviderClient(Protocol):
     async def complete(
-        self, model: ModelConfig, messages: list[dict], timeout: float
+        self,
+        model: ModelConfig,
+        messages: list[dict],
+        timeout: float,
+        response_format: dict | None = None,
     ) -> Completion: ...
 
     def stream(
@@ -93,10 +97,17 @@ class RouterClient:
         )
 
     async def complete(
-        self, model: ModelConfig, messages: list[dict], timeout: float
+        self,
+        model: ModelConfig,
+        messages: list[dict],
+        timeout: float,
+        response_format: dict | None = None,
     ) -> Completion:
+        options = _options(model)
+        if response_format is not None:  # Section 8.2: quiz and summary jobs ask for JSON.
+            options["response_format"] = response_format
         response = await self.router.acompletion(
-            model=model.name, messages=messages, timeout=timeout, **_options(model)
+            model=model.name, messages=messages, timeout=timeout, **options
         )
         text = response.choices[0].message.content if response.choices else None
         return Completion(text=text or "", usage=_usage(response))

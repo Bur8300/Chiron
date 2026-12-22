@@ -119,6 +119,7 @@ def _gateway(fake_llm, monthly_limit: int) -> Gateway:
     settings = replace(
         load_settings(env={}),
         models=models,
+        job_models=None,  # `load_settings` has no key here. None: jobs use the order of `models`.
         monthly_token_limit=monthly_limit,
         daily_token_limit=monthly_limit,
     )
