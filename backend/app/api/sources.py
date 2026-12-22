@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -11,14 +12,15 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Select, delete, func, or_, select
-from starlette.datastructures import UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException
 
 from app.ai.rag.errors import MESSAGES, STORAGE_UNAVAILABLE
 from app.ai.rag.office import detect_format
 from app.api.deps import OwnCourse, Session, Student
 from app.api.problems import ProblemError
-from app.db.models import MAX_SOURCE_BYTES, Job, Source, StorageDeletion, User
+from app.db.models import MAX_SOURCE_BYTES, Job, Source, SourceShare, StorageDeletion, User
 from app.services.deletion import record_files
 from app.services.sources.access import usable_by
 from app.services.storage import StorageError, get_storage, new_source_key
@@ -26,7 +28,7 @@ from app.worker import queue
 
 router = APIRouter(prefix="/api/v1", tags=["sources"])
 
-MAX_SOURCES = 20  # For each student and course (FR-13).
+MAX_SOURCES = 20  # For each owner (student or teacher) and course (FR-13).
 # The multipart body is a little larger than its file: boundaries, headers and the file name.
 MAX_BODY_BYTES = MAX_SOURCE_BYTES + 64 * 1024
 MAX_FILE_NAME = 255  # sources.file_name
@@ -116,8 +118,9 @@ def _out(source: Source, owner: User, student_id: uuid.UUID) -> SourceOut:
     return out
 
 
-async def _read_upload(request: Request) -> tuple[str, bytes]:
-    """The name and the content of the part `file`. Stops reading after the size limit.
+async def read_upload(request: Request) -> tuple[str, bytes, FormData]:
+    """The name and the content of the part `file`, and the form with all parts. Stops reading
+    after the size limit.
 
     The endpoint has no `UploadFile` parameter: FastAPI reads the whole body of such an endpoint
     before it checks the user, and it has no size limit.
@@ -139,7 +142,7 @@ async def _read_upload(request: Request) -> tuple[str, bytes]:
                 raise _unsupported()
             if file.size > MAX_SOURCE_BYTES:
                 raise _too_large()
-            return file.filename or "", await file.read()
+            return file.filename or "", await file.read(), form
     except HTTPException as error:  # The body is not valid multipart data.
         raise _unsupported() from error
 
@@ -159,7 +162,19 @@ async def upload_source(
 ) -> Source:
     # End the transaction of the access check. A slow upload must not keep a connection.
     await session.commit()
-    name, data = await _read_upload(request)
+    name, data, _ = await read_upload(request)
+    return await save_source(session, user.id, course.id, name, data)
+
+
+async def save_source(
+    session: AsyncSession,
+    owner_id: uuid.UUID,
+    course_id: uuid.UUID,
+    name: str,
+    data: bytes,
+    shares: Sequence[SourceShare] = (),
+) -> Source:
+    """Check and store the file, save the source with its shares, and start its job."""
     # Only .pdf, .docx and .pptx, and the content must match the extension (decision of Metin,
     # 19.12.2026; rag.md section 3, FR-14). Opening a ZIP directory with many members takes
     # seconds, so it runs in a thread and the API can answer other requests (review of #177).
@@ -168,7 +183,7 @@ async def upload_source(
         raise _unsupported()
     # Two uploads at the same time can both pass this check. This is accepted (sources.md 5.1).
     count = await session.scalar(
-        select(func.count()).where(Source.student_id == user.id, Source.course_id == course.id)
+        select(func.count()).where(Source.student_id == owner_id, Source.course_id == course_id)
     )
     if count >= MAX_SOURCES:
         raise ProblemError(
@@ -188,12 +203,12 @@ async def upload_source(
         log.error("The file %s cannot be stored: %s", key, error)
         raise _not_stored() from error
 
-    job = Job(user_id=user.id, type="source_processing", status="waiting")
+    job = Job(user_id=owner_id, type="source_processing", status="waiting")
     session.add(job)
     await session.flush()
     source = Source(
-        student_id=user.id,
-        course_id=course.id,
+        student_id=owner_id,
+        course_id=course_id,
         file_name=_clean_name(name, file_format),
         format=file_format,
         size_bytes=len(data),
@@ -203,6 +218,9 @@ async def upload_source(
     )
     session.add(source)
     await session.flush()
+    for share in shares:
+        share.source_id = source.id
+    session.add_all(shares)
     kept = await session.scalar(
         delete(StorageDeletion)
         .where(StorageDeletion.storage_key == key)
@@ -243,10 +261,15 @@ async def get_source(source_id: uuid.UUID, user: Student, session: Session) -> S
 
 @router.delete("/sources/{source_id}", status_code=204)
 async def delete_source(source_id: uuid.UUID, user: Student, session: Session) -> None:
-    """The database deletes the passages. The cleanup of the worker deletes the file."""
+    await remove_source(session, source_id, user.id)
+
+
+async def remove_source(session: AsyncSession, source_id: uuid.UUID, owner_id: uuid.UUID) -> None:
+    """Delete an own source. The database deletes the passages and the shares. The cleanup of
+    the worker deletes the file."""
     key = await session.scalar(
         delete(Source)
-        .where(Source.id == source_id, Source.student_id == user.id)
+        .where(Source.id == source_id, Source.student_id == owner_id)
         .returning(Source.storage_key)
     )
     if key is None:
