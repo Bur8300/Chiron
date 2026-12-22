@@ -13,6 +13,7 @@ from app.ai.gateway import Gateway, get_gateway
 from app.api.deps import Session, Student, require_role
 from app.api.problems import ProblemError, check_token_limit
 from app.db.models import Job, Quiz, QuizSource, Source, Summary, SummarySource, User
+from app.services.sources.access import usable_by
 from app.worker import queue
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
@@ -44,7 +45,7 @@ async def _own_job(session: AsyncSession, job_id: uuid.UUID, user: User) -> Job:
 
 
 async def _sources_ready(session: AsyncSession, job: Job) -> bool:
-    """All selected sources of a summary or quiz job still exist and are `ready`.
+    """The student can still use all selected sources of the job, and they are `ready`.
 
     The link of a deleted source is gone (ON DELETE CASCADE), so the count of the ready links
     must be the count of the selection (summary-quiz.md 1.2, rule 2).
@@ -55,7 +56,11 @@ async def _sources_ready(session: AsyncSession, job: Job) -> bool:
         row, links = Quiz, select(QuizSource.source_id).join(Quiz)
     selected = await session.scalar(select(row.source_count).where(row.job_id == job.id))
     links = links.where(row.job_id == job.id)
-    statuses = list(await session.scalars(select(Source.status).where(Source.id.in_(links))))
+    statuses = list(
+        await session.scalars(
+            select(Source.status).where(Source.id.in_(links), usable_by(job.user_id))
+        )
+    )
     ready = sum(status == "ready" for status in statuses)
     return selected is not None and ready == len(statuses) == selected
 
