@@ -114,7 +114,19 @@ The three PDFs took 88.1, 60.2 and 65.2 seconds. The limit of a job is 120 secon
 
 **Compared with other measurements.** Both summaries of the trial at 19:47 on the same day compiled (43.8 and 59.5 seconds). So the result depends on the load of EVREN.
 
-**Open question for the team.** NFR-21 says that the summaries "shall compile to PDF". No compile failed in this run, but only 3 summaries came to the compile. That is too few to show that the PDF step meets 95%. The team decides if a time-out of EVREN counts for NFR-21. Until then, the result is "failed".
+**The limit of 60 seconds.** A part of the cause is in Chiron. The gateway stops each job request after 60 seconds (`JOB_REQUEST_TIMEOUT`, [gateway design](../design/gateway.md), section 4.2). Burak measured the models without this limit:
+
+| Model | Summary | Time |
+|---|---|---|
+| `gemma-4-31b` | Detailed | 80 s |
+| `gemma-4-31b` | Exam preparation | 83 s |
+| `deepseek-v4.1-flash` | Not recorded here | Not complete after 200 s |
+
+So Chiron can stop `gemma-4-31b` before a long summary is complete. The job then goes to `deepseek-v4.1-flash`, which is slower or refuses the request with `429`. This agrees with the results: in the two runs, only 1 of 40 detailed and exam preparation summaries became a PDF, but 9 of 20 quick reviews did. The limit does not explain all failures. Some jobs ended after 10 to 16 seconds, probably because both models refused the request.
+
+Burak will increase the limit to 90 seconds in a separate PR. Then the summaries need a third run. If the long summaries still stop too early, the team discusses the limit of 2 minutes for a job (NFR-18).
+
+**Decision of the team.** A time-out of EVREN counts for NFR-21 (Burak, 22.12.2026). So the result stays "failed" for now. No compile failed, but only 3 summaries came to the compile in this run. That is too few to show that the PDF step meets 95%.
 
 ### 3.1 Second run of the summaries
 
@@ -148,6 +160,7 @@ The table has only the requests with a complete answer. It does not have the tri
 
 ## 5. Limits and open points
 
+- The summaries need a third run after the limit of a job request changes to 90 seconds (section 3).
 - One run of the questions and two runs of the summaries, on one evening. The results change with the load of EVREN.
 - Three sources and 50 questions. The questions are short and ask for facts.
 - A team member read 10 of the 50 answers, not all of them.
