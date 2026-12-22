@@ -136,6 +136,8 @@ async function fakeApi(page: Page) {
       return json({ used_tokens: 1200, limit_tokens: 200000, resets_at: "2027-01-01T00:00:00Z" });
     if (path === "/courses") return json([{ id: "c", name: "Kimya 10", class_name: "10-A" }]);
     if (path === "/courses/c/sources") return json([source]);
+    // Without this answer the page of #219 hides the "Yeni sohbet" button (the #192 probe).
+    if (path === "/courses/c/conversations") return json([]);
     if (path === "/courses/c/questions") {
       if (request.method() === "GET") return json({ items: [], next_cursor: null });
       const answer = {
