@@ -13,15 +13,16 @@ From the repository root, with infra/docker-compose.yml running and EVREN_API_KE
       -e REDIS_URL=redis://redis:6379/14 \
       chiron-evaluation python /chiron/tests/evaluation/run_evaluation.py
 
-It uses the real API and the real job handlers:
+It uses the real API, on a free local port, and the real job handlers:
 
 1. Upload the sources and process them. A part of a split book is one file.
 2. Ask each question with all files selected, as in rag.md section 10.
-3. Make one summary for each file and each style.
+3. Make two summaries for each file and each style.
 
 It has its own database, `chiron_evaluation`, on the server of DATABASE_URL. The results go to
 `--results` after each step. A second run continues: it skips the finished sources, questions
-and summaries, and repeats the ones with an error. For a new measurement, use a new `--results`.
+and summaries. A question with `ai_unavailable` gets one more try. Each other error is a result,
+because more tries would give a better score. For a new measurement, use a new `--results`.
 """
 
 import argparse
@@ -35,12 +36,16 @@ import sys
 import tempfile
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BACKEND = Path(os.environ.get("CHIRON_BACKEND", HERE.parents[1] / "backend"))
 DATABASE = "chiron_evaluation"
 STYLES = ("quick_review", "detailed", "exam_prep")
+SUMMARY_RUNS = 2  # 30 summaries: with 15, one failure is 93.3% and fails NFR-21.
+FIRST_TEXT_SECONDS = 20  # NFR-09
 # The account limit of EVREN is 8 requests at the same time. Production uses it too.
 PARALLEL = 2
 COURSE_PATH = "/api/v1/courses/{}/{}"
@@ -73,13 +78,28 @@ def is_correct(question: dict, citations: list[dict], sources: list[dict]) -> bo
     return bool(expected & cited_pages(citations, sources))
 
 
+def summary_plan(sources: dict[str, str]) -> dict[str, tuple[str, str]]:
+    """The source ID and the style of each summary. `sources` has the ID of each file."""
+    return {
+        f"{Path(name).stem}-{style}" + (f"-{run}" if run > 1 else ""): (source_id, style)
+        for run in range(1, SUMMARY_RUNS + 1)
+        for name, source_id in sources.items()
+        for style in STYLES
+    }
+
+
 def totals(questions: list[dict], off_topic: list[dict], summaries: list[dict]) -> dict:
     correct = sum(q["correct"] for q in questions)
+    asked = questions + off_topic
+    # NFR-09 is for the cited answers. Results of an older script have no time.
+    times = [q["first_text"] for q in questions if q["status"] == "answered" and "first_text" in q]
     return {
         "correct_of_all": (correct, len(questions)),
         "correct_of_answers": (correct, sum(q["status"] == "answered" for q in questions)),
+        "first_text_in_20_seconds": (sum(t <= FIRST_TEXT_SECONDS for t in times), len(times)),
         "off_topic_refused": (sum(q["status"] == "no_answer" for q in off_topic), len(off_topic)),
         "summaries_compiled": (sum(s["status"] == "done" for s in summaries), len(summaries)),
+        "ai_unavailable_retries": (sum(q.get("retried", False) for q in asked), len(asked)),
     }
 
 
@@ -210,16 +230,33 @@ class Evaluation:
                 ready[name] = body["id"]
         return {name: ready[name] for s in self.data["sources"] for name, *_ in files_of(s)}
 
-    async def ask(self, group: str, question: dict, source_ids: list[str]) -> None:
+    async def ask(
+        self, group: str, question: dict, source_ids: list[str], retried: bool = False
+    ) -> None:
+        name, body, first_text = "error", {"code": "stream_ended"}, None
         async with self.slots:
             start = time.monotonic()
-            response = await self.client.post(
+            async with self.client.stream(
+                "POST",
                 COURSE_PATH.format(self.course, "questions"),
                 json={"question": question["question"], "source_ids": source_ids},
-            )
+            ) as response:
+                if response.status_code != 200:
+                    # For example the token limit. It is not an answer, so the run stops.
+                    await response.aread()
+                    raise RuntimeError(f"{response.status_code}: {response.text[:300]}")
+                event = None
+                async for line in response.aiter_lines():
+                    key, _, value = line.partition(": ")
+                    if key == "event":
+                        event = value
+                    elif key == "data" and event == "answer.delta" and first_text is None:
+                        first_text = round(time.monotonic() - start, 1)
+                    elif key == "data" and event in ("answer.done", "error"):
+                        name, body = event, json.loads(value)
             seconds = round(time.monotonic() - start, 1)
         row = {"status": "error", "correct": False, "seconds": seconds, "citations": []}
-        name, body = last_event(response)
+        row |= {"first_text": first_text, "retried": retried}
         if name == "answer.done":
             citations = body["citations"]
             pages = sorted(cited_pages(citations, self.data["sources"]))
@@ -228,11 +265,11 @@ class Evaluation:
             if group == "questions":
                 row["correct"] = is_correct(question, citations, self.data["sources"])
         else:
-            row["error"] = body.get("code", response.status_code)
+            row["error"] = body["code"]
         row["best_score"] = self.best_score.get(question["question"])
         self.save(group, question["id"], row)
 
-    async def summarize(self, name: str, source_id: str, style: str) -> None:
+    async def summarize(self, key: str, source_id: str, style: str) -> None:
         async with self.slots:
             start = time.monotonic()
             response = await self.client.post(
@@ -242,37 +279,50 @@ class Evaluation:
             body = response.raise_for_status().json()
             job = await self.run_job(body["job"]["id"])
             seconds = round(time.monotonic() - start, 1)
-        key = f"{Path(name).stem}-{style}"
         if job["status"] == "done":
             pdf = await self.client.get(f"/api/v1/summaries/{body['id']}/pdf")
             (self.results / f"{key}.pdf").write_bytes(pdf.raise_for_status().content)
         row = {"status": job["status"], "error": job["error_code"], "seconds": seconds}
         self.save("summaries", key, row)
 
-    def left(self, group: str, keys: list[str], bad: str) -> list[str]:
-        saved = self.saved[group]
-        return [key for key in keys if key not in saved or saved[key]["status"] == bad]
-
     async def run(self, limit: int | None) -> None:
         sources = await self.upload()
         ids = list(sources.values())
         for group in ("questions", "off_topic"):
-            rows = {q["id"]: q for q in self.data[group][:limit]}
-            left = self.left(group, list(rows), "error")
+            rows, saved = {q["id"]: q for q in self.data[group][:limit]}, self.saved[group]
+            left = [key for key in rows if key not in saved]
             await asyncio.gather(*(self.ask(group, rows[key], ids) for key in left))
+            again = [
+                key
+                for key in rows
+                if saved[key].get("error") == "ai_unavailable" and not saved[key].get("retried")
+            ]
+            await asyncio.gather(*(self.ask(group, rows[key], ids, retried=True) for key in again))
         # A failed summary is a result of NFR-21. It is not repeated.
-        pairs = {f"{Path(n).stem}-{s}": (n, i, s) for n, i in sources.items() for s in STYLES}
-        left = self.left("summaries", list(pairs)[:limit], "")
-        await asyncio.gather(*(self.summarize(*pairs[key]) for key in left))
+        plan = list(summary_plan(sources).items())[:limit]
+        left = [(key, *entry) for key, entry in plan if key not in self.saved["summaries"]]
+        await asyncio.gather(*(self.summarize(*entry) for entry in left))
 
 
-def last_event(response) -> tuple[str, dict]:
-    if response.status_code != 200:
-        return "error", response.json()
-    fields = [line.split(": ", 1) for line in response.text.splitlines() if ": " in line]
-    names = [value for key, value in fields if key == "event"]
-    bodies = [value for key, value in fields if key == "data"]
-    return names[-1], json.loads(bodies[-1])
+@asynccontextmanager
+async def served(api) -> AsyncIterator[str]:
+    """The address of the API on a free local port. Without a server, httpx collects the whole
+    answer first, so the time of the first text is not visible."""
+    import uvicorn
+
+    config = uvicorn.Config(api, host="127.0.0.1", port=0, lifespan="off", log_level="warning")
+    server = uvicorn.Server(config)
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        if task.done():
+            await task
+            raise RuntimeError("The API did not start.")
+        await asyncio.sleep(0.05)
+    try:
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    finally:
+        server.should_exit = True
+        await task
 
 
 async def evaluate(args: argparse.Namespace, data: dict) -> dict:
@@ -288,13 +338,17 @@ async def evaluate(args: argparse.Namespace, data: dict) -> dict:
     from app.services.auth.sessions import create_access_token
 
     student, course = await seed()
-    token = create_access_token(User(id=student, role="student"))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=api),
-        base_url="http://evaluation",
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=None,
-    ) as client:
+
+    def sign_in(request: httpx.Request) -> httpx.Request:
+        """A new token for each request: a token is valid for 15 minutes, a full run is longer."""
+        token = create_access_token(User(id=student, role="student"))
+        request.headers["Authorization"] = f"Bearer {token}"
+        return request
+
+    async with (
+        served(api) as address,
+        httpx.AsyncClient(base_url=address, auth=sign_in, timeout=None) as client,
+    ):
         evaluation = Evaluation(client, course, data, args.results)
 
         async def scored(question, documents, deadline):

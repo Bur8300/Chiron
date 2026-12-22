@@ -3,15 +3,26 @@
 The evaluation itself calls EVREN and does not run in CI. These checks keep the file valid.
 """
 
+import asyncio
+import json
 import sys
 from pathlib import Path
 
+import httpx
+import pytest
 import yaml
 
 EVALUATION = Path(__file__).resolve().parents[1] / "evaluation"
 sys.path.insert(0, str(EVALUATION))
 
-from run_evaluation import cited_pages, files_of, is_correct, totals  # noqa: E402
+from run_evaluation import (  # noqa: E402
+    Evaluation,
+    cited_pages,
+    files_of,
+    is_correct,
+    summary_plan,
+    totals,
+)
 
 SET = yaml.safe_load((EVALUATION / "questions.yaml").read_text(encoding="utf-8"))
 SOURCES = {source["id"]: source for source in SET["sources"]}
@@ -75,16 +86,102 @@ def test_an_answer_is_correct_when_one_citation_is_on_an_expected_page() -> None
 
 def test_the_report_counts_questions_without_an_answer_as_not_correct() -> None:
     questions = [
-        {"id": "A", "status": "answered", "correct": True},
-        {"id": "B", "status": "answered", "correct": False},
+        {"id": "A", "status": "answered", "correct": True, "first_text": 20.0},
+        {"id": "B", "status": "answered", "correct": False, "first_text": 20.1},
         {"id": "C", "status": "no_answer", "correct": False},
-        {"id": "D", "status": "error", "correct": False},
+        {"id": "D", "status": "error", "correct": False, "retried": True},
     ]
     off_topic = [{"id": "X", "status": "no_answer"}, {"id": "Y", "status": "answered"}]
     summaries = [{"id": "S1", "status": "done"}, {"id": "S2", "status": "failed"}]
     assert totals(questions, off_topic, summaries) == {
         "correct_of_all": (1, 4),
         "correct_of_answers": (1, 2),
+        "first_text_in_20_seconds": (1, 2),
         "off_topic_refused": (1, 2),
         "summaries_compiled": (1, 2),
+        "ai_unavailable_retries": (1, 6),
     }
+
+
+# ---------------------------------------------------------------- the run
+
+
+UNAVAILABLE = [("error", {"status": 503, "code": "ai_unavailable"})]
+INTERNAL = [("error", {"status": 500, "code": "internal_error"})]
+CITED = [
+    ("answer.delta", {"text": "Herodot [1]."}),
+    (
+        "answer.done",
+        {"has_answer": True, "answer": "Herodot [1].", "citations": [cite("tarih9-2.pdf", 23)]},
+    ),
+]
+
+
+class FakeRun(Evaluation):
+    """The real question and retry code. The sources are ready and there are no summaries."""
+
+    async def upload(self) -> dict[str, str]:
+        return {}
+
+
+def run(results: Path, replies: list, count: int = 1) -> tuple[Evaluation, list[str]]:
+    """Run `count` questions. The replies come in order. Gives the questions that were sent."""
+    asked: list[str] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(request.content)["question"])
+        answer = replies.pop(0)
+        if isinstance(answer, int):
+            return httpx.Response(answer, json={"code": "token_limit_reached"})
+        events = "".join(f"event: {n}\ndata: {json.dumps(b)}\n\n" for n, b in answer)
+        return httpx.Response(200, text=events)
+
+    questions = [
+        {"id": f"Q{n}", "question": f"Soru {n}", "source": "tarih9", "pages": [88]}
+        for n in range(count)
+    ]
+    data = {"sources": SET["sources"], "questions": questions, "off_topic": []}
+
+    async def start() -> Evaluation:
+        transport = httpx.MockTransport(reply)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            evaluation = FakeRun(client, "course", data, results)
+            await evaluation.run(None)
+            return evaluation
+
+    return asyncio.run(start()), asked
+
+
+def test_a_cited_answer_is_saved_with_the_time_of_its_first_text(tmp_path) -> None:
+    evaluation, _ = run(tmp_path, [CITED])
+    row = evaluation.saved["questions"]["Q0"]
+    assert (row["status"], row["correct"], row["retried"]) == ("answered", True, False)
+    assert 0 <= row["first_text"] <= row["seconds"] + 0.1
+
+
+def test_ai_unavailable_gets_one_more_try_after_the_other_questions(tmp_path) -> None:
+    evaluation, asked = run(tmp_path, [UNAVAILABLE, CITED, UNAVAILABLE], count=2)
+    assert asked == ["Soru 0", "Soru 1", "Soru 0"]
+    row = evaluation.saved["questions"]["Q0"]
+    assert (row["status"], row["retried"]) == ("error", True)
+    # A new start does not try a third time: more tries would give a better score.
+    assert run(tmp_path, [], count=2)[1] == []
+
+
+def test_another_error_is_a_result_and_is_not_repeated(tmp_path) -> None:
+    assert run(tmp_path, [INTERNAL])[1] == ["Soru 0"]
+    assert run(tmp_path, [])[1] == []
+
+
+def test_a_refused_request_stops_the_run_and_is_not_a_wrong_answer(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="429.*token_limit_reached"):
+        run(tmp_path, [429])
+    assert run(tmp_path, [CITED])[1] == ["Soru 0"]
+
+
+def test_each_file_has_two_summaries_in_each_style() -> None:
+    # With 15 summaries, one failure is 93.3% and fails NFR-21. With 30, one failure is 96.7%.
+    names = [name for source in SET["sources"] for name, *_ in files_of(source)]
+    plan = summary_plan({name: f"id-{name}" for name in names})
+    assert len(plan) == 30
+    assert plan["tde9-detailed"] == plan["tde9-detailed-2"] == ("id-tde9.pdf", "detailed")
