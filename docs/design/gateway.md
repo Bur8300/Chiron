@@ -518,15 +518,23 @@ Conditions: Tuesday, 19:27 to 19:36, two runs. Each question went to both models
 
 All passages of the 3 questions with no answer were under the threshold, so the application would send no request for them. The comparison sent the best three passages to test the models. Of the other 22 questions for each model, 4 of `gemma-4-31b` started after more than 8 seconds and none of `deepseek-v4.1-flash`.
 
-**Answers.** Claude Code compared the answers with the passages. No team member checked them.
+**Answers.** Claude Code compared all answers with the passages. Burak also read 12 of them (6 questions, one answer of each model).
 
 - Both models answered `CEVAP_YOK` to the 3 questions with no answer in the pages, in both runs.
 - The citations of both models pointed to passages with the cited information.
 - One question had only half of its answer in the passages. `deepseek-v4.1-flash` answered `CEVAP_YOK`. `gemma-4-31b` gave the half with a citation and wrote that the other half is missing.
 - The passages of one question (the electrons of chromium) did not have the reason that the question asks for. Both models refused it in both runs. In one run, `deepseek-v4.1-flash` explained the refusal with citations and then wrote `CEVAP_YOK`. This is one of its 19 texts with a marker.
-- `gemma-4-31b` also wrote `CEVAP_YOK` after a cited half answer, one time in the test with four questions. PR #234 (open) removes the word, but the text stays as an answer.
+- `gemma-4-31b` also wrote `CEVAP_YOK` after a cited half answer, one time in the test with four questions. The application now removes the word (#234), but the text stays as an answer.
 - `gemma-4-31b` wrote LaTeX in 4 of its 28 answers and Markdown stars in 7. On `main`, the page shows plain text, so the student sees these signs. PR #219 (open) adds Markdown and formulas to the page. In one of the answers, citation markers were inside the formula signs (`$[2][4]$`). `deepseek-v4.1-flash` used no LaTeX and only simple lists with "-".
 - One answer of `gemma-4-31b` had the English word "Electron".
+
+Result of the reading by Burak (22.12.2026). The 6 questions are those where the models differ, so they do not show the average quality.
+
+- He found no wrong fact in the answers.
+- The Turkish text of `gemma-4-31b` was better in two questions (skin contact with an acid, limits of the Bohr theory).
+- The cited half answer of `gemma-4-31b` was more useful than `CEVAP_YOK`.
+- For the chromium question, the approach of `deepseek-v4.1-flash` was better, because it explained why there is no answer.
+- The format of `gemma-4-31b` was worse in two questions (LaTeX signs, and "Electron").
 
 **Four questions at the same time.** In the first run, both models took all four. In the second run, `gemma-4-31b` refused two of the four and `deepseek-v4.1-flash` one, with the `429` of section 8.3 (at most 2 requests at the same time for this model). These `429` answers came after 5.4 to 5.8 seconds. In the same run, one accepted answer of `deepseek-v4.1-flash` started after 34.7 seconds and two of `gemma-4-31b` after 9.7 seconds.
 
