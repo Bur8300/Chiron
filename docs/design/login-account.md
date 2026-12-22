@@ -29,7 +29,7 @@ The issue due date remains 6 December 2026. This draft does not change that date
 
 | Requirement | Implementation | Evidence / limit |
 |---|---|---|
-| FR-02 | Activate an existing portal account with a new password. There is no public registration endpoint. | Confirmation and contract password validation; server weak-password feedback. Real imported-account acceptance needs #55. FR-02 changed on 20.12.2026: activation also needs a single-use code, and a password reset is new. The page does not have them yet (#193). |
+| FR-02 | Activate an existing portal account with a new password. There is no public registration endpoint. | Confirmation and contract password validation; server weak-password feedback. Real imported-account acceptance needs #55. FR-02 changed on 20.12.2026: activation also needs a single-use code, and a password reset is new. The page has the code field (#183). The password reset page comes with #193. |
 | FR-03 | Login with portal ID and Chiron password. Resolve the role with `GET /api/v1/me`. | Tests cover student, teacher and administrator homes. |
 | FR-04 | Remove local account state immediately on logout. Revoke the refresh cookie through the logout endpoint. | Tests cover logout, failure, retry and browser history. Real cookie revocation remains unverified. |
 | FR-05 | Use one generic invalid-login message. Do not display server error details. | Component tests. Activation failures also avoid account enumeration. |

@@ -26,6 +26,8 @@ class UsageRecord:
     completion_tokens: int
     cost_usd: Decimal
     created_at: datetime
+    # The course of the request (#189). None for a study plan, which covers all subjects.
+    course_id: uuid.UUID | None = None
 
 
 class UsageStore(Protocol):
@@ -64,6 +66,7 @@ class SqlUsageStore:
             session.add(
                 TokenUsage(
                     student_id=row.student_id,
+                    course_id=row.course_id,
                     job_id=row.job_id,
                     purpose=row.purpose,
                     provider=row.provider,

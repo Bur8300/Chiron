@@ -32,7 +32,7 @@ export function Budget({ revision = 0 }: { revision?: number }) {
       {tr.studyUI.quota} · {usage.used_tokens.toLocaleString("tr-TR")} /{" "}
       {usage.limit_tokens.toLocaleString("tr-TR")}
       <progress
-        className="w-full h-2"
+        className="quota-bar w-full h-2"
         max={usage.limit_tokens}
         value={usage.used_tokens}
       />

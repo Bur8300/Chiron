@@ -5,14 +5,26 @@ import { AssignmentsPage } from "./AssignmentsPage";
 import { Link } from "react-router";
 import { type PageRoute } from "../app/routes";
 import { DashboardPage } from "./DashboardPage";
+import { lazy, Suspense } from "react";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
+
+// Recharts is large; only teachers and administrators load it (UI-10).
+const TokenAnalyticsPage = lazy(() =>
+  import("./TokenAnalyticsPage").then((m) => ({ default: m.TokenAnalyticsPage })),
+);
 
 export function StudyPage({ route }: { route: PageRoute }) {
   if (route.page === "courses" || route.page === "sources") return <CoursesPage page={route.page}/>;
   if (route.page === "summaries" || route.page === "quizzes") return <MaterialsPage page={route.page}/>;
   if (route.page === "planner") return <StudyPlanPage/>;
   if (route.page === "accounts") return <AssignmentsPage />;
+  if (route.page === "analytics")
+    return (
+      <Suspense fallback={<p role="status">{tr.analytics.loading}</p>}>
+        <TokenAnalyticsPage />
+      </Suspense>
+    );
   const copy = tr.pages[route.page];
   return (
     <div className="page-content">

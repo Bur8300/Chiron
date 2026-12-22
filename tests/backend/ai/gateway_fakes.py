@@ -100,6 +100,7 @@ class Call:
     kind: str
     messages: list[dict]
     timeout: float
+    response_format: dict | None = None
 
 
 @dataclass
@@ -116,8 +117,10 @@ class FakeClient:
             return Answer()
         return results.pop(0) if len(results) > 1 else results[0]
 
-    async def complete(self, model: ModelConfig, messages, timeout: float) -> Completion:
-        self.calls.append(Call(model.name, "complete", messages, timeout))
+    async def complete(
+        self, model: ModelConfig, messages, timeout: float, response_format: dict | None = None
+    ) -> Completion:
+        self.calls.append(Call(model.name, "complete", messages, timeout, response_format))
         result = self._next(model)
         self.time.advance(result.delay)
         if isinstance(result, Fail):

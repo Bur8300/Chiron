@@ -1717,6 +1717,7 @@ paths:
       description: |
         Creates a 14-day single-use `XXXX-XXXX` code and returns the plaintext code once.
         Any previous active code of the same purpose for the user is invalidated.
+        `activation` is for an account that is not active, `password_reset` for an active account.
       operationId: createAccessCode
       x-roles: [teacher, administrator]
       x-access: assigned
@@ -1739,6 +1740,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            The user cannot use a code of this purpose:
+            - `account_already_active`: an `activation` code for an active account.
+            - `account_not_active`: a `password_reset` code for an account that is not active.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "422":
           $ref: "#/components/responses/ValidationError"
 
@@ -1746,6 +1756,10 @@ paths:
     post:
       tags: [admin]
       summary: Issue single-use activation or password reset codes for a list of assigned users
+      description: |
+        The answer has a code only for the users in the scope of the caller who can use it:
+        `activation` for accounts that are not active, `password_reset` for active accounts.
+        The API leaves out the other users without an error. The answer can be an empty list.
       operationId: createBulkAccessCodes
       x-roles: [teacher, administrator]
       x-access: assigned
@@ -2099,7 +2113,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     ActivationFailed:
-      description: The portal ID is unknown or the account is already active (`activation_failed`). The message is the same for both.
+      description: The portal ID is unknown, the code is wrong, used or expired, or the account is not in the correct state (`activation_failed`). The message is the same for all cases of one operation.
       content:
         application/problem+json:
           schema:
@@ -2179,16 +2193,17 @@ components:
         `mobile`: the API puts the refresh token in the body. The application keeps it in secure storage (FR-40).
     ActivateRequest:
       type: object
-      required: [portal_id, password]
+      required: [portal_id, activation_code, password]
       properties:
         portal_id:
           type: string
         activation_code:
           type: string
+          maxLength: 64
           description: |
             Single-use 8-character activation code (`XXXX-XXXX`) issued by a teacher or administrator.
-            The team does not accept an activation with only a portal ID (FR-02, v1.1).
-            #183 makes this field required, together with the check in the backend and the field on the activation page (#193).
+            A portal ID alone does not activate an account (FR-02, v1.1).
+            Lower case letters, spaces and a missing hyphen are accepted.
         password:
           type: string
           format: password
@@ -2207,7 +2222,8 @@ components:
           type: string
         reset_code:
           type: string
-          description: Single-use 8-character password reset code (`XXXX-XXXX`).
+          maxLength: 64
+          description: Single-use 8-character password reset code (`XXXX-XXXX`). Lower case letters, spaces and a missing hyphen are accepted.
         password:
           type: string
           format: password
@@ -2673,15 +2689,23 @@ components:
               items:
                 type: string
                 format: uuid
-              description: Optional topic filter for scoped summaries.
+              description: |
+                Topics of the course. The summary is only about these topics. An empty list means all topics.
+                For a topic of another course, the API returns `404` (`topic_not_found`).
+                If the sources have nothing about the topics, the job fails with `topics_not_found`.
             style:
               type: string
               enum: [quick_review, detailed, exam_prep]
               default: detailed
+              description: |
+                `quick_review`: at most 2 pages with short points. `detailed`: full explanations.
+                `exam_prep`: definitions, comparison tables, common mistakes and exam questions.
             custom_prompt:
               type: [string, "null"]
               maxLength: 800
-              description: Optional student instruction (up to 800 characters).
+              description: |
+                A wish of the student about the focus or the wording (up to 800 characters). It cannot change the rules of the summary (NFR-07).
+                The API removes spaces at both ends. An empty text is the same as `null`.
     CreateTeacherSummaryRequest:
       allOf:
         - $ref: "#/components/schemas/CreateSummaryRequest"
@@ -3266,7 +3290,7 @@ components:
           type: integer
     TokenAnalyticsReport:
       type: object
-      required: [from, to, total_tokens, request_count, by_course, by_class, by_student, daily_series]
+      required: [from, to, total_tokens, request_count, by_course, by_class, by_student, by_purpose, daily_series]
       properties:
         from:
           type: string
@@ -3320,7 +3344,7 @@ components:
           type: array
           items:
             type: object
-            required: [student, total_tokens, request_count, monthly_quota_percent]
+            required: [student, total_tokens, request_count, monthly_quota_percent, top_course_name]
             properties:
               student:
                 $ref: "#/components/schemas/StudentRef"
@@ -3332,11 +3356,28 @@ components:
                 type: number
                 minimum: 0
                 description: Can be more than 100, because the gateway checks the limit before a request and not during it.
+              top_course_name:
+                type: [string, "null"]
+                description: The course with the most tokens in the period. Null when the student has no usage with a course.
+        by_purpose:
+          type: array
+          description: The usage of each purpose with usage, in the order of the purpose enum.
+          items:
+            type: object
+            required: [purpose, total_tokens, request_count]
+            properties:
+              purpose:
+                type: string
+                enum: [question, summary, quiz, study_plan, teacher_quiz, teacher_summary]
+              total_tokens:
+                type: integer
+              request_count:
+                type: integer
         daily_series:
           type: array
           items:
             type: object
-            required: [date, total_tokens, request_count]
+            required: [date, total_tokens, request_count, by_course]
             properties:
               date:
                 type: string
@@ -3345,6 +3386,18 @@ components:
                 type: integer
               request_count:
                 type: integer
+              by_course:
+                type: array
+                description: The tokens of the day for each course, in the order of `by_course`. A null `course_id` is the usage without a course.
+                items:
+                  type: object
+                  required: [course_id, total_tokens]
+                  properties:
+                    course_id:
+                      type: [string, "null"]
+                      format: uuid
+                    total_tokens:
+                      type: integer
 
     # ---------------- admin
     AssignmentTree:

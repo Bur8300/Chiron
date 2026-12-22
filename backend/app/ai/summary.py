@@ -2,7 +2,8 @@
 
 The worker runs `run_summary` for a `summary` job:
 
-1. Load the passages of the selected sources (app.ai.generation).
+1. Load the passages of the selected sources (app.ai.generation). With topics, only the
+   passages that are nearest to them (section 3.3).
 2. Ask the model for the summary JSON through the gateway. One corrective request if the JSON
    is not valid and 35 seconds or more are left.
 3. Fill the LaTeX template and compile it with Tectonic (app.ai.latex).
@@ -11,9 +12,10 @@ The worker runs `run_summary` for a `summary` job:
 Each known failure is a `JobError` with the code and the Turkish message of section 1.2.
 """
 
+import asyncio
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select
@@ -21,18 +23,31 @@ from sqlalchemy import delete, select
 from app.ai import gateway as ai_gateway
 from app.ai.gateway import Answer, GatewayError, TokenLimitReached
 from app.ai.gateway.core import JOB_MIN_LEFT
-from app.ai.generation import load_passages
+from app.ai.generation import load_passages, rank_by_topics
 from app.ai.latex import (
     COMPILE_TIMEOUT,
     CompileFailed,
     CompileTimeout,
     InvalidSummary,
+    NoTopicMatch,
+    SummaryContent,
     compile_pdf,
     parse_summary,
     render_summary,
 )
 from app.ai.prompts.summary import correction_message, summary_messages
-from app.db.models import Course, Job, Source, StorageDeletion, Summary, SummarySource
+from app.ai.rag.errors import DeadlinePassed, SourceError
+from app.db.models import (
+    Course,
+    Job,
+    Source,
+    StorageDeletion,
+    Summary,
+    SummarySource,
+    SummaryTopic,
+    Topic,
+    Unit,
+)
 from app.db.session import session_factory
 from app.services.deletion import record_files
 from app.services.storage import StorageError, get_storage
@@ -40,6 +55,8 @@ from app.worker.runner import HANDLERS, MESSAGES, JobError
 
 # Section 3.2: the corrective request needs this much time left in the job.
 CORRECTION_MIN_LEFT = 35.0
+# The search for the topics. The rest of the time is for the model and the PDF.
+TOPIC_SEARCH_SECONDS = 20.0
 TIMEZONE = ZoneInfo("Europe/Istanbul")  # The date in the PDF header.
 
 # Section 1.2. `timeout` and `internal_error` come from the runner.
@@ -51,6 +68,9 @@ ERRORS = {
     ),
     "token_limit_reached": "Yapay zekâ kullanım sınırına ulaştın.",  # Daily or monthly.
     "source_not_ready": "Seçtiğin kaynaklardan biri silindi ya da hazır değil.",
+    "topics_not_found": (
+        "Seçtiğin konular bu kaynaklarda bulunamadı. Başka bir konu veya kaynak seç."
+    ),
 }
 
 log = logging.getLogger(__name__)
@@ -82,21 +102,56 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
         # A source was deleted after the job started (summary-quiz.md 1.2, rule 2).
         if len(sources) != summary.source_count:
             raise _error("source_not_ready")
-        passages = await load_passages(session, [source.id for source in sources])
+        topics = list(
+            await session.scalars(
+                select(Topic.name)
+                .join(SummaryTopic, SummaryTopic.topic_id == Topic.id)
+                .join(Unit, Unit.id == Topic.unit_id)
+                .where(SummaryTopic.summary_id == summary.id)
+                .order_by(Unit.position, Topic.position)
+            )
+        )
+    source_ids = [source.id for source in sources]
+    ranked = await _search(source_ids, topics, deadline) if topics else None
+    async with session_factory()() as session:
+        passages = await load_passages(session, source_ids, ranked=ranked)
+        # The student can delete a source during the search.
+        left = await session.scalars(
+            select(Source.id).where(Source.id.in_(source_ids), Source.status == "ready")
+        )
+        if len(set(left)) != len(source_ids):
+            raise _error("source_not_ready")
+    if topics and not passages:
+        raise _error("topics_not_found")
     by_index = {passage.index: passage for passage in passages}
+    used = {passage.source_id for passage in passages}
 
-    messages = summary_messages(course.name, passages)
-    answer = await _ask(job, messages, deadline)
+    def parse(text: str) -> SummaryContent:
+        try:
+            return parse_summary(text, by_index)
+        except NoTopicMatch as error:
+            if topics:
+                raise _error("topics_not_found") from error
+            raise  # Without topics, it is an invalid answer.
+
+    messages = summary_messages(
+        course.name,
+        passages,
+        style=summary.style,
+        topics=topics,
+        custom_prompt=summary.custom_prompt,
+    )
+    answer = await _ask(job, course.id, messages, deadline)
     try:
-        content = parse_summary(answer.text, by_index)
+        content = parse(answer.text)
     except InvalidSummary as error:
         if _seconds_left(deadline) < CORRECTION_MIN_LEFT:
             raise _error("invalid_ai_output") from error
         log.warning("Summary job %s: invalid answer, one corrective request.", job.id)
         messages += correction_message(answer.text, str(error)[:500])
-        answer = await _ask(job, messages, deadline)
+        answer = await _ask(job, course.id, messages, deadline)
         try:
-            content = parse_summary(answer.text, by_index)
+            content = parse(answer.text)
         except InvalidSummary as second:
             raise _error("invalid_ai_output") from second
 
@@ -104,7 +159,8 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
         content,
         by_index,
         course=course.name,
-        file_names=[source.file_name for source in sources],
+        # With topics, a source can have no passage in the prompt. Then it is not a source.
+        sources=[(s.id, s.file_name) for s in sources if s.id in used],
         day=datetime.now(TIMEZONE).date(),
     )
     try:
@@ -118,10 +174,25 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
     await _save(job, summary.id, pdf)
 
 
-async def _ask(job: Job, messages: list[dict], deadline: datetime) -> Answer:
+async def _search(
+    source_ids: list[uuid.UUID], topics: list[str], deadline: datetime
+) -> list[list[uuid.UUID]]:
+    seconds = min(TOPIC_SEARCH_SECONDS, _seconds_left(deadline))
+    limit = datetime.now(UTC) + timedelta(seconds=seconds)
+    try:
+        # The time-out also covers the wait for a free request, when the worker embeds uploads.
+        async with asyncio.timeout(seconds):
+            return await rank_by_topics(source_ids, topics, limit)
+    except (SourceError, DeadlinePassed, TimeoutError) as error:
+        if _seconds_left(deadline) < JOB_MIN_LEFT:
+            raise _error("timeout") from error
+        raise _error("ai_unavailable") from error
+
+
+async def _ask(job: Job, course_id: uuid.UUID, messages: list[dict], deadline: datetime) -> Answer:
     try:
         return await ai_gateway.get_gateway().complete(
-            job.user_id, "summary", messages, deadline, job.id
+            job.user_id, "summary", messages, deadline, job.id, course_id
         )
     except TokenLimitReached as error:
         raise _error("token_limit_reached") from error
