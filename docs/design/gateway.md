@@ -370,7 +370,7 @@ The tests use mocked providers. They send no real request.
 | Reset time of the EVREN daily quota | 03:00 `Europe/Istanbul` (section 5.5) | Closed: EVREN page, 14.12.2026 |
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
-| Primary and secondary EVREN models | Questions: `deepseek-v4.1-flash`, then `gemma-4-31b` (section 8.1). Jobs: `gemma-4-31b`, then `deepseek-v4.1-flash` (section 8.2). | Burak, 06.12.2026 and 21.12.2026 |
+| Primary and secondary EVREN models | Questions: `deepseek-v4.1-flash`, then `gemma-4-31b` (section 8.1). Jobs: `gemma-4-31b`, then `deepseek-v4.1-flash` (section 8.2). The repeat supports the order for jobs (section 8.3). After the comparison, the order for questions stays (section 8.4). | Burak, 06.12.2026, 21.12.2026 and 22.12.2026 (questions) |
 | Final values of the monthly and the daily limit | 5,000,000 tokens in a month and 700,000 tokens in a day (section 5.3) | Closed: team decision, 19.12.2026 |
 | Price limit of a paid external fallback with the new monthly limit | $1.33 for 1 million tokens in section 3.4 is not safe. About $0.22 is safe (section 5.3). | Team, before a paid fallback |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
@@ -448,7 +448,106 @@ Decisions of the Product Owner (Burak, 21.12.2026):
 | `response_format` of the quiz and summary jobs | `json_object`. The application still checks the JSON (summary-quiz.md, sections 3.2 and 4.1). | `json_purposes` in `gateway.toml` (section 3.3) |
 | Passage budget | Stays 12,000 tokens. The spike showed no clear gain with less. | No change |
 
-Limits: one night and one book only. Repeat the spike on a weekday afternoon (peak hours) before the demo.
+Limits: one night and one book only. Section 8.3 has the repeat on a weekday afternoon.
+
+### 8.3 Repeat of the spike on a weekday afternoon (WBS-8.3, 22.12.2026)
+
+Conditions: Tuesday, 16:49 to 17:07. The same script, book and time-out as in section 8.2. The spike ran only the two job models, one after the other (`--models`), with one request at a time: `gemma-4-31b` from 16:49 to 16:55 and `deepseek-v4.1-flash` from 16:55 to 17:05. So the job requests of one model did not run at the same time as those of the other model. One run only.
+
+**Quiz (6 pages).** All valid answers had 10 questions.
+
+| Model | No `response_format` | `json_object` | `json_schema` (strict) |
+|---|---|---|---|
+| `gemma-4-31b` | Valid, 52.4 s | Valid, 43.8 s | Valid, 40.1 s |
+| `deepseek-v4.1-flash` | No answer in 120 s | No answer in 120 s | Valid, 58.5 s |
+
+**Jobs on 11 pages.**
+
+| Model | Job | 12,000 tokens | 6,000 tokens | 4,000 tokens |
+|---|---|---|---|---|
+| `gemma-4-31b` | Quiz | Valid, 36.7 s | Valid, 31.8 s | Valid, 31.5 s |
+| `gemma-4-31b` | Summary | Valid, 38.7 s | Valid, 31.6 s | Valid, 26.5 s |
+| `deepseek-v4.1-flash` | Quiz | Valid, 61.1 s | No answer in 120 s | `429` busy |
+| `deepseek-v4.1-flash` | Summary | No answer in 120 s | `429` busy | `429` busy |
+
+**First part of a streamed answer.** The same short question, seven times for each model, without passages. The last six of each model ran from 17:06 to 17:07, one model after the other in turns.
+
+| Model | First part |
+|---|---|
+| `gemma-4-31b` | 0.3 s to 1.0 s |
+| `deepseek-v4.1-flash` | 0.7 s, 1.5 s, 2.8 s, 3.2 s, 6.3 s, 6.6 s and 11.7 s |
+
+**Requests at the same time.** The `429` answers said that the account can have at most 2 requests at the same time for this model. `GET /v1/quota?model=<name>` showed the same at 17:07:
+
+| Limit | Value |
+|---|---|
+| Account, all models (`concurrency_limit`) | 8 |
+| `deepseek-v4.1-flash` (`model_concurrency_limit`) | 2, with `fair_share_active: true` |
+| `gemma-4-31b` (`model_concurrency_limit`) | No own limit, with `fair_share_active: false` |
+
+This is the value at one moment. In the evening of the same day, `gemma-4-31b` also had the limit of 2 (section 8.4). The limit of a model can possibly change with `fair_share_active`. The [OCR design](ocr.md), section 3.1, has the account limit.
+
+The script sent one request at a time and still got `429`. A probable cause is that EVREN still counted the requests that had timed out.
+
+Results:
+
+- The repeat gives no reason to change the job settings of section 8.2. `gemma-4-31b` gave 9 valid answers of 9, all in less than 60 seconds. With `json_object`, the slowest answer took 43.8 seconds.
+- `deepseek-v4.1-flash` gave 2 valid answers of 9. With the settings of Chiron (`json_object`, 60 seconds), none of its 7 requests gave a valid answer in time. Three of these 7 got `429`, probably because of the requests of the spike that had timed out. So it is a weak second model for jobs.
+- Questions use `deepseek-v4.1-flash` first. When the limit is 2, a third question at the same time gets `429`. The gateway tries again after 1 second, if `Retry-After` is not longer than 2 seconds, and then uses `gemma-4-31b` (section 4.1). In the spike, each `429` came only after 5.2 to 5.5 seconds. So the request to `gemma-4-31b` can start about 12 seconds after the first request. This is a risk for the 20 seconds of NFR-09.
+- One of the seven first parts came after more than 8 seconds. The gateway then also uses `gemma-4-31b` (section 4.2).
+
+Limits: one afternoon and one book. The short question had no passages, so it does not show the time or the quality of a cited answer. It was the same text each time, so a cache at EVREN can possibly make the later answers faster. On 06.12.2026, `gemma-4-31b` had first parts of up to 23.2 seconds (section 8.1).
+
+The first parts of `gemma-4-31b` were faster in this check, so it was a possible first model for questions. Section 8.4 compares both models with questions on sources.
+
+### 8.4 Comparison of the models for questions (WBS-8.3, 22.12.2026)
+
+The comparison sent the same 14 questions to `deepseek-v4.1-flash` and `gemma-4-31b`: 10 questions about pages 25 to 69 of Kimya 9, 3 questions that these pages do not answer, and 1 follow-up question. It used the embeddings, the reranker, the prompt and the marker rules of the application (k = 8, threshold 0.1). Both models got the same prompts. The script is `tests/performance/compare_question_models.py`. CI does not run it.
+
+Conditions: Tuesday, 19:27 to 19:36, two runs. Each question went to both models at the same time. One attempt with a time-out of 60 seconds, and no fallback. The times start at the request to the model. They do not have the time of the retrieval.
+
+**Time, 28 questions for each model.** The student sees the answer from the first valid marker ([rag.md](rag.md), section 8.2). The two models wrote a text with a valid marker for 19 and 20 questions.
+
+| Value | `deepseek-v4.1-flash` | `gemma-4-31b` |
+|---|---|---|
+| First part, median | 2.6 s | 1.3 s |
+| First part, slowest | 7.1 s | 22.8 s |
+| First part after more than 8 seconds | 0 of 28 | 4 of 28 |
+| First valid marker, median | 7.8 s | 4.3 s |
+| First valid marker, slowest | 16.3 s | 24.1 s |
+
+All passages of the 3 questions with no answer were under the threshold, so the application would send no request for them. The comparison sent the best three passages to test the models. Of the other 22 questions for each model, 4 of `gemma-4-31b` started after more than 8 seconds and none of `deepseek-v4.1-flash`.
+
+**Answers.** Claude Code compared all answers with the passages. Burak also read 12 of them (6 questions, one answer of each model).
+
+- Both models answered `CEVAP_YOK` to the 3 questions with no answer in the pages, in both runs.
+- The citations of both models pointed to passages with the cited information.
+- One question had only half of its answer in the passages. `deepseek-v4.1-flash` answered `CEVAP_YOK`. `gemma-4-31b` gave the half with a citation and wrote that the other half is missing.
+- The passages of one question (the electrons of chromium) did not have the reason that the question asks for. Both models refused it in both runs. In one run, `deepseek-v4.1-flash` explained the refusal with citations and then wrote `CEVAP_YOK`. This is one of its 19 texts with a marker.
+- `gemma-4-31b` also wrote `CEVAP_YOK` after a cited half answer, one time in the test with four questions. The application now removes the word (#234), but the text stays as an answer.
+- `gemma-4-31b` wrote LaTeX in 4 of its 28 answers and Markdown stars in 7. On `main`, the page shows plain text, so the student sees these signs. PR #219 (open) adds Markdown and formulas to the page. In one of the answers, citation markers were inside the formula signs (`$[2][4]$`). `deepseek-v4.1-flash` used no LaTeX and only simple lists with "-".
+- One answer of `gemma-4-31b` had the English word "Electron".
+
+Result of the reading by Burak (22.12.2026). The 6 questions are those where the models differ, so they do not show the average quality.
+
+- He found no wrong fact in the answers.
+- The Turkish text of `gemma-4-31b` was better in two questions (skin contact with an acid, limits of the Bohr theory).
+- The cited half answer of `gemma-4-31b` was more useful than `CEVAP_YOK`.
+- For the chromium question, the approach of `deepseek-v4.1-flash` was better, because it explained why there is no answer.
+- The format of `gemma-4-31b` was worse in two questions (LaTeX signs, and "Electron").
+
+**Four questions at the same time.** In the first run, both models took all four. In the second run, `gemma-4-31b` refused two of the four and `deepseek-v4.1-flash` one, with the `429` of section 8.3 (at most 2 requests at the same time for this model). These `429` answers came after 5.4 to 5.8 seconds. In the same run, one accepted answer of `deepseek-v4.1-flash` started after 34.7 seconds and two of `gemma-4-31b` after 9.7 seconds.
+
+Results:
+
+- With one question at a time, `gemma-4-31b` was usually faster, but it had more slow starts: 4 of 28 after more than 8 seconds, and none of `deepseek-v4.1-flash`. After 8 seconds, the gateway uses the fallback (section 4.2).
+- `deepseek-v4.1-flash` can also start slowly: 34.7 seconds in the test with four questions, and 11.7 seconds one time in section 8.3.
+- The facts and the citations do not show a clear difference. The text of `deepseek-v4.1-flash` fits the page of `main` better.
+- The limit of 2 can apply to both models. If it applies to both at the same time, EVREN takes about 4 chat requests of Chiron together. Summary and quiz jobs also use these requests.
+
+Decision of the Product Owner (Burak, 22.12.2026): questions keep `deepseek-v4.1-flash` first and `gemma-4-31b` second. No change in `gateway.toml`.
+
+Limits: one evening, one book and 14 questions, so the numbers are small. Each question went to both models at the same time, so the times include this load on the account. The script leaves out short passages (`is_short`) and does no OCR of formula pages. The application searches short passages and does this OCR, so it can choose other passages. The evaluation set of WBS-10.2 checks the quality with more questions.
 
 ## 9. Changes for other activities
 
