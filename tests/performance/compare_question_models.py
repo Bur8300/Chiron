@@ -8,6 +8,8 @@ Not a pytest test: it sends real requests and costs EVREN tokens. Run it by hand
 The MEB books have a copyright, so the book and the answers are never in the repository
 (`example_books/` is in .gitignore).
 
+A second run overwrites the results of the first run. Give each run its own file with `--out`.
+
 It uses the embeddings, the reranker, the prompt, the client and the marker rules of the
 application. Three things are different, so the application can choose other passages:
 - The vector search is exact and in memory, with no database.
