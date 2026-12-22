@@ -361,11 +361,6 @@ export class MockApi {
         return json(rows);
       case "GET /dashboard/students/elif":
         return json(rows[0]);
-      case "GET /dashboard/token-usage":
-        return json<Schema["StudentTokenUsage"][]>([
-          { student: elif, total_tokens: 12_400, request_count: 12 },
-          { student: deniz, total_tokens: 8_150, request_count: 8 },
-        ]);
     }
     if (!administrator) return;
     switch (call) {
