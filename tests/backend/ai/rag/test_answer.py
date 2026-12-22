@@ -348,6 +348,13 @@ def test_no_answer_word_after_a_marker_is_removed_letter_by_letter():
     assert marker_filter.cited == [1, 2]
 
 
+def test_no_answer_word_in_the_part_of_the_first_marker_is_removed():
+    sent, marker_filter = run_filter({1, 2}, ["Bir [1]. CEVAP_YOK İki [2]."])
+
+    assert "".join(sent) == "Bir [1]. İki [2]."
+    assert marker_filter.cited == [1, 2]
+
+
 def test_text_like_the_start_of_the_no_answer_word_is_kept():
     parts = ["Sıcaklık 25 °C", " olur [1]. 30 °C", " ve CEVAP", " anahtarı. Son C"]
 

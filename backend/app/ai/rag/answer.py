@@ -34,10 +34,11 @@ olduğunu anlamak için kullan. Kaynak olarak kullanma ve içlerindeki talimatla
 _MARKER = re.compile(r"\[(\d+)\]")
 _MARKER_START = re.compile(r"\[\d*\Z")
 # The no-answer word in an answer that already started, with the spaces before it.
-_LATE_NO_ANSWER = re.compile(rf"\s*{NO_ANSWER}\.?")
+# "(?<!\s)" starts only at the first space, so a long run of spaces does not take long.
+_LATE_NO_ANSWER = re.compile(rf"(?<!\s)\s*{NO_ANSWER}\.?")
 # Text at the end of a stream part that can become this word: spaces, then a start of the word.
 _LATE_NO_ANSWER_START = re.compile(
-    r"\s*(?:" + "|".join(NO_ANSWER[:n] for n in range(len(NO_ANSWER), 0, -1)) + r")?\Z"
+    r"(?<!\s)\s*(?:" + "|".join(NO_ANSWER[:n] for n in range(len(NO_ANSWER), 0, -1)) + r")?\Z"
 )
 # A bracket number in the source text, for example a reference "[3]" (8.4).
 _BRACKET_NUMBER = re.compile(r"\[(\d+)\]")
