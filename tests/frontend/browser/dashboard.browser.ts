@@ -55,7 +55,9 @@ for (const role of ["teacher", "administrator"]) {
       await page.goto(
         teacher ? "/ogretmen/ogrenciler" : "/yonetici/ogrenciler",
       );
-      await expect(page.getByText("12.400")).toBeVisible();
+      await expect(
+        page.getByRole("table", { name: "Konu bazında başarı" }),
+      ).toBeVisible();
       for (const width of [360, 1360]) {
         await page.setViewportSize({ width, height: 960 });
         await page.screenshot({

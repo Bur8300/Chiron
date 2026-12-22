@@ -6,7 +6,7 @@ export type PageRoute = {
   path: string;
   page: PageId;
   role: Role;
-  icon: "book" | "folder" | "chat" | "file" | "quiz" | "calendar" | "users";
+  icon: "book" | "folder" | "chat" | "file" | "quiz" | "calendar" | "users" | "chart";
 };
 
 // Every workspace route requires a verified session and the matching role.
@@ -54,10 +54,22 @@ export const pageRoutes: PageRoute[] = [
     icon: "users",
   },
   {
+    path: "/ogretmen/token-analitigi",
+    page: "analytics",
+    role: "teacher",
+    icon: "chart",
+  },
+  {
     path: "/yonetici/ogrenciler",
     page: "admin",
     role: "admin",
     icon: "users",
+  },
+  {
+    path: "/yonetici/token-analitigi",
+    page: "analytics",
+    role: "admin",
+    icon: "chart",
   },
   {
     path: "/yonetici/hesaplar",
