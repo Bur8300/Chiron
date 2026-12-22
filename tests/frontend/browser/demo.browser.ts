@@ -114,7 +114,7 @@ const analytics: Schema["TokenAnalyticsReport"] = {
     { class_id: "10a", class_name: "10-A", total_tokens: 1200, average_tokens: 1200, student_count: 1 },
   ],
   by_student: [
-    { student: elif, total_tokens: 1200, request_count: 3, monthly_quota_percent: 0.6, top_course_name: "Kimya 10" },
+    { student: elif, total_tokens: 1200, request_count: 3, monthly_quota_percent: 0.02, top_course_name: "Kimya 10" },
   ],
   by_purpose: [{ purpose: "question", total_tokens: 1200, request_count: 3 }],
   daily_series: [
@@ -158,7 +158,7 @@ async function fakeApi(page: Page) {
       return json({ access_token: "t", token_type: "bearer", expires_in: 900 });
     if (path === "/me") return json(people[state.role]);
     if (path === "/me/token-usage")
-      return json({ used_tokens: 1200, limit_tokens: 200000, resets_at: "2027-01-01T00:00:00Z" });
+      return json({ used_tokens: 1200, limit_tokens: 5_000_000, resets_at: "2027-01-01T00:00:00Z" });
     if (path === "/courses") return json([{ id: "c", name: "Kimya 10", class_name: "10-A" }]);
     if (path === "/courses/c/sources") return json([source]);
     // Without this answer the page of #219 hides the "Yeni sohbet" button (the #192 probe).
