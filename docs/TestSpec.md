@@ -89,7 +89,7 @@ The classes come from the rules of the Requirements Specification and the API co
 | Input (rule) | Valid classes | Invalid classes | Boundary values | Cases |
 |---|---|---|---|---|
 | Password at activation (contract: 8 to 128 characters, not a common password, not the portal ID) | V1: 8 to 128 characters, not weak | I1: fewer than 8; I2: more than 128; I3: a common password or the portal ID | 7 / 8 and 128 / 129 Turkish letters | BB-01, BB-08 |
-| Activation or reset code (`FR-02`, 14 days, single use) | V16: unused code of the right purpose, not expired, in any letter case or spacing | I20: unknown portal ID; I21: used code; I22: expired code; I23: wrong or too short code; I24: code of the other purpose; I25: no code | Expiry at 14 days | BB-01, BB-04, BB-05 |
+| Activation or reset code (`FR-02`, 14 days, single use) | V16: unused code of the right purpose, not expired, in any letter case or spacing | I20: unknown portal ID; I21: used code; I22: expired code; I23: wrong or too short code; I24: code of the other purpose; I25: an account without a code; I28: a request without the code field | Expiry at 14 days | BB-01, BB-04, BB-05 |
 | Login credentials (`FR-05`) | V2: known portal ID with its password | I4: unknown portal ID; I5: wrong password; I6: impossible portal ID format | — | BB-02, BB-06 |
 | File size (`FR-13`, 32,000,000 bytes) | V3: 1 to 32,000,000 bytes | I7: 32,000,001 bytes or more; I8: no file part | 32,000,000 / 32,000,001 | BB-17, BB-19 |
 | File format (`FR-13`, `FR-14`, `FR-15`) | V4: PDF; V5: DOCX or PPTX | I9: other extension; I10: content does not match the extension; I11: ZIP that is not DOCX or PPTX | — | BB-16, BB-19 |
@@ -102,11 +102,11 @@ The classes come from the rules of the Requirements Specification and the API co
 | Monthly token usage (`FR-37`) | V14: under the limit | I18: limit reached | limit − 1 / limit | BB-25, BB-41 |
 | Token usage period (contract, ISO dates) | V15: valid ISO dates, start ≤ end | I19: non-ISO date; I27: start after end | the last possible date | BB-40 |
 
-The classes of one rule do not overlap, and together they cover all values of the input. I27 has no test yet (section 4.2). For example, the file size has V3 for 1 to 32,000,000 bytes, I7 for all larger sizes and I8 for a request without a file. A 0-byte file is in I10, because its content is not a PDF. The rate and the class rule of `FR-28` are separate inputs, because a topic is weak when either rule applies.
+The classes of one rule do not overlap, and together they cover all values of the input. For example, the file size has V3 for 1 to 32,000,000 bytes, I7 for all larger sizes and I8 for a request without a file. A 0-byte file is in I10, because its content is not a PDF. The rate and the class rule of `FR-28` are separate inputs, because a topic is weak when either rule applies.
 
 #### 2.3.2 Black Box Test Cases
 
-Each case tests one flow of a use case in section 3.4 of the Requirements Specification, or one class of section 2.3.1. The API cases send HTTP requests to the whole application with `TestClient`. Each case names the pytest tests that implement it. A test without a file name is in the file named before it in the same row. All pytest files are in `tests/backend/db/`, except `test_study_planner_rules.py` in `tests/backend/`. BB-16, BB-20, BB-30, BB-31, BB-42 and BB-44 also use job or function tests. The other cases of each API file test more classes of the same flows. The mobile and browser cases run in Playwright.
+Each case tests one flow of a use case in section 3.4 of the Requirements Specification, or one class of section 2.3.1. The API cases send HTTP requests to the whole application with `TestClient`. Each case names the pytest tests that implement it. A test without a file name is in the file named before it in the same row. All pytest files are in `tests/backend/db/`, except `test_study_planner_rules.py` and `test_dashboard.py` in `tests/backend/`. BB-16, BB-20, BB-30, BB-31, BB-42 and BB-44 also use job or function tests. The other cases of each API file test more classes of the same flows. The mobile and browser cases run in Playwright.
 
 | Test ID | Use case and flow | Input (classes) | Expected result | Implemented by |
 |---|---|---|---|---|
@@ -114,7 +114,7 @@ Each case tests one flow of a use case in section 3.4 of the Requirements Specif
 | BB-02 | UC-01 A1 | Known portal ID and password (V2) | `200`; web gets the refresh token only in a cookie, mobile in the body | `test_auth_api.py::test_web_login_returns_the_refresh_token_only_in_the_cookie`, `test_mobile_login_returns_the_refresh_token_in_the_body` |
 | BB-03 | UC-01 A2 | Logout, then a request with the old token | `401` | `test_auth_api.py::test_a_used_token_does_not_work_after_the_logout` |
 | BB-04 | UC-01 A3 | Reset with a valid reset code (V16) | Password changes; other sessions end | `test_one_time_codes.py::test_a_reset_changes_the_password_and_ends_the_other_sessions` |
-| BB-05 | UC-01 E1 | Unknown ID, used, expired, wrong, other-purpose and missing code (I20 to I25) | `400 activation_failed` with the same body for all | `test_one_time_codes.py::test_all_activation_failures_give_the_same_answer`, `test_all_reset_failures_give_the_same_answer_and_keep_the_password` |
+| BB-05 | UC-01 E1 | Unknown ID, used, expired, wrong and other-purpose code, account without a code (I20 to I25); activation request without the code field (I28) | `400 activation_failed` with the same body for I20 to I25; `422 validation_error` for I28 | `test_one_time_codes.py::test_all_activation_failures_give_the_same_answer`, `test_all_reset_failures_give_the_same_answer_and_keep_the_password`, `test_activation_without_a_code_is_a_validation_error` |
 | BB-06 | UC-01 E2 | Wrong password (I5), unknown ID (I4), impossible ID (I6) | Identical `401` body for I4 and I5; `422` for I6 | `test_auth_api.py::test_all_login_failures_give_the_same_answer`, `test_a_portal_id_that_is_not_possible_is_a_validation_error` |
 | BB-07 | UC-01 E3 | Login while the portal is down | Login works with the last grades | `test_grade_read.py::test_login_works_with_the_last_grades_when_the_portal_is_down` |
 | BB-08 | UC-01 Main, step 3 | 7, 8, 128 and 129 letters (I1, V1, I2); weak passwords (I3) | `422`, `200`, `200`, `422`; weak gives `422 weak_password` | `test_auth_api.py::test_password_length_counts_turkish_letters_once`, `test_activation_refuses_weak_passwords` |
@@ -149,7 +149,7 @@ Each case tests one flow of a use case in section 3.4 of the Requirements Specif
 | BB-37 | UC-09 A1 | Teacher without students | Empty list | `test_dashboard_api.py::test_teacher_with_no_assigned_students_gets_empty_list` |
 | BB-38 | UC-09 E1 | Link to a student who is not assigned | `403` or `404`; no data | `test_dashboard_api.py::test_get_single_student_enforces_assignment_and_subject_scope`, `test_authorization.py` (186 role cases, `NFR-03`) |
 | BB-39 | UC-10 Main | Administrator | Assigned students in all subjects | `test_dashboard_api.py::test_admin_sees_only_assigned_students_across_all_subjects` |
-| BB-40 | UC-10 A1 | Period without usage; non-ISO date (I19) | Zero totals; `422` | `test_dashboard_api.py::test_token_usage_uses_inclusive_istanbul_dates_and_zero_totals`, `test_token_usage_handles_max_date_and_rejects_non_iso_dates` |
+| BB-40 | UC-10 A1 | Period without usage; non-ISO date (I19); start after end (I27) | Zero totals; `422`; `422` | `test_dashboard_api.py::test_token_usage_uses_inclusive_istanbul_dates_and_zero_totals`, `test_token_usage_handles_max_date_and_rejects_non_iso_dates`, `test_dashboard.py::test_token_usage_rejects_inverted_or_missing_dates` |
 | BB-41 | UC-11 E1 | Summary request at the limit (I18) | `429` with the reset time; no AI request | `test_summary_api.py::test_the_token_limit_gives_429_with_the_reset_time` |
 | BB-42 | UC-12 Main | Weekly run | Every student has a plan for the week | `test_study_planner_job.py::test_weekly_job_saves_ordered_plans_and_fallback_steps`, `test_study_planner_api.py::test_worker_weekly_planning_job_schedule_and_post_import_missing_students` |
 | BB-43 | UC-12 A1 | Portal not reachable | The plan uses the last grade snapshot | `test_study_planner_api.py::test_pln07_pln08_pln09_outage_snapshot_term_update_and_new_students` |
@@ -221,7 +221,7 @@ Each unit test ID is one test module or a small group of modules for the same so
 - **Fake AI server** (`tests/backend/fake_llm.py`). It is a local HTTP server with the OpenAI-compatible routes of EVREN. It records each request and returns fixed answers, errors, rate limits, slow answers or broken streams. A real provider would cost tokens and give a different answer each time. The fixtures in `conftest.py` remove the `*_API_KEY` variables and send the default provider address to a closed port, so no test can reach a real provider.
 - **Fake gateway stream and recording fake provider.** They replace the gateway or the provider inside one module. The test can then check the prompt and the handling of each answer without HTTP.
 - **In-memory usage store.** It replaces `SqlUsageStore`, so the limit rules run without a database.
-- **Fake `tectonic`.** It is a small program on `PATH` that exits with a chosen code, waits a chosen time or writes a small PDF. On `main` it is a shell script. The fix of #222 makes it a Python program, so it also runs on Windows. The real compiler needs a large package cache. CI installs it, and the tests that need it run there (`test_deployment.py`, SUM-01 and SUM-02).
+- **Fake `tectonic`.** It is a small program on `PATH` that exits with a chosen code, waits a chosen time or writes a small PDF. In `0d4ffa9` it is a shell script. The fix of #222 makes it a Python program, so it also runs on Windows. The real compiler needs a large package cache. CI installs it, and the tests that need it run there (`test_deployment.py`, SUM-01 and SUM-02).
 - **Mock portal adapter.** It reads the made-up portal data of the repository in place of EBA (`NFR-05`).
 - **Mocked `fetch` and mocked API module.** They give the React tests fixed API answers, so the tests need no backend.
 - **Fixed clock and temporary folders.** They make time limits, token periods and storage paths repeatable.
@@ -297,12 +297,12 @@ Performance tests measure the time of one request or one job with the real AI pr
 
 | Test ID | Requirement | Case and tool | Pass criterion |
 |---|---|---|---|
-| LOAD-01 | NFR-08 | 20 simulated users log in, list sources and open the dashboard on the deployed GCP system for 10 minutes | Average response time of normal API calls is at most 1 s |
+| LOAD-01 | NFR-08 | 20 simulated users log in, list sources and open the dashboard on the deployed GCP system for 10 minutes (proposal) | Average response time of normal API calls is at most 1 s |
 | LOAD-02 | NFR-09 | 20 users ask questions at the same time on the deployed system | At least 90% of the answers start within 20 s |
 | LOAD-03 | NFR-10 | 20 users start summary and quiz jobs | Each job finishes or fails within 2 minutes |
 | LOAD-04 | FR-18 | 20 questions at the same time against the fake AI server (automated, `test_twenty_questions_at_the_same_time_get_an_answer`) | All 20 get an answer; no connection pool error |
 
-The team has not chosen the load tool yet (WBS-10.3). The team plans no stress test beyond 20 users, because the requirements define only the load of one class during a lesson.
+The 10 minutes of LOAD-01 are a proposal of this document. `NFR-08` gives no duration. The team has not chosen the load tool yet (WBS-10.3). The team plans no stress test beyond 20 users, because the requirements define only the load of one class during a lesson.
 
 ### 3.4 User Acceptance Testing
 
@@ -315,7 +315,7 @@ The acceptance tests check the requirements that only people or real AI output c
 | UAT-03 | NFR-15 | Keyboard-only walkthrough of the main flows | All flows can be completed without a mouse |
 | UAT-04 | NFR-20 | Evaluation run of about 50 Turkish and English questions (PR #139) | At least 80% of the answers cite a correct passage |
 | UAT-05 | NFR-21 | Summaries of the evaluation sources | At least 95% compile to PDF |
-| UAT-06 | NFR-16, FR-41 | Smoke test of the native application on an Android emulator and an iOS simulator, with the back button | All main flows work; Back goes to the previous screen |
+| UAT-06 | NFR-16, FR-38 to FR-41 | Smoke test of the native application on an Android emulator and an iOS simulator, with a file upload, a summary PDF, a restart of the application and the back button | All main flows work; the PDF opens; the user stays logged in after the restart; Back goes to the previous screen |
 | UAT-07 | All Must requirements | The customer (TA) does the acceptance scenarios of section 3.4 at the final demo on 26 December 2026 | The customer accepts each scenario |
 
 ---
@@ -326,7 +326,7 @@ The acceptance tests check the requirements that only people or real AI output c
 
 **Build:** `main` at `0d4ffa9` (CI run 50896823022). Windows runs: `0d4ffa9` with the fix of #222 (branch `fix/wbs-10-5-windows-test-hang`, commit `4519a0e`).  
 **Test environment:** CI on Ubuntu (GitHub Actions) with Python 3.12, PostgreSQL 17 with pgvector 0.8.1, Redis 8.12 and the real `tectonic`. Local runs on Windows 11 with Python 3.12.16, the same services from `infra/docker-compose.yml` and Node 22.23. Data: mock portal data only.  
-**Execution period and tester(s):** 14 to 22 December 2026. CI ran RUN-01 to RUN-03. An AI agent ran RUN-04 to RUN-06 and RUN-10 on the laptop of Metin Furkan Amarat. RUN-07 and RUN-08 come from the design notes `sources.md` and `rag.md`. Burak Emre Polat wrote and ran the first security tests. Abdullah Faruk Özbek ran RUN-09.
+**Execution period and tester(s):** 14 to 22 December 2026. CI ran RUN-01 to RUN-03. An AI agent ran RUN-04 to RUN-06 and RUN-10 on the laptop of Metin Furkan Amarat. Berkay Türk repeated `test_quiz_api.py` on a second Windows computer (#222 in section 4.2). RUN-07 and RUN-08 come from the design notes `sources.md` and `rag.md`. Burak Emre Polat wrote and ran the first security tests. Abdullah Faruk Özbek ran RUN-09.
 
 The table counts test IDs, not pytest cases. An ID passes when all of its cases pass. A case that skips by design, because its condition does not apply, does not fail the ID. Section 4.2 lists the skipped cases. An ID is implemented when its automated test or its written manual procedure is ready. Not run counts every planned ID without a result on this build. Passed, Failed, Blocked and Not run add up to Planned.
 
@@ -378,10 +378,11 @@ The 8 skipped cases of RUN-01 skip by design. Seven cases of `test_authorization
 
 | Defect / issue ID | Affected test ID(s) | Observed problem and impact | Corrective action | Retest build / run | Current status |
 |---|---|---|---|---|---|
-| #222 | All API tests on Windows | A full run hung at the exit of a `TestClient` (7 of 20 runs of `test_quiz_api.py`). Idle database connections kept a read pending, and the Windows event loop could not close. Six summary tests also failed, because the fake `tectonic` was a shell script. | The app closes the connections of each event loop at shutdown. `compile_pdf` finds `tectonic` with `shutil.which`. The fakes run Python through a shell script and a `.cmd` file. The fix adds three regression tests. | `4519a0e`, RUN-04 | Open (fix verified in RUN-04; PR #227 in review) |
+| #222 | All API tests on Windows | A full run hung at the exit of a `TestClient` (7 of 20 runs of `test_quiz_api.py`). Idle database connections kept a read pending, and the Windows event loop could not close. Six summary tests also failed, because the fake `tectonic` was a shell script. | The app closes the connections of each event loop at shutdown. `compile_pdf` finds `tectonic` with `shutil.which`. The fakes run Python through a shell script and a `.cmd` file. The fix adds three regression tests. | `4519a0e`: RUN-04 had no hang. On a second Windows computer, `test_quiz_api.py` hung in 1 of 16 runs with the fix, and in 4 of 4 runs without it. | Open: PR #227 is merged, but a rare hang is left. Its cause is not known. |
 | — | UNIT-24 | The real books are not in the repository, because of their copyright. | Run the test on a laptop with the books. | — | Open |
 | #139 | UAT-04, UAT-05 | The evaluation script is not finished. | Finish the script and run it (WBS-10.2). | — | Open |
-| #212 | SEC-08 and v1.1 cases | The v1.1 security tests are in review. | Review and merge. | — | Open |
+| WBS-10.3 | SEC-08 | The test is not implemented. | Write the test with prepared PDFs. | — | Open |
+| #212 | v1.1 cases | The tests of one-time codes, teacher privacy and plan notes are in review. | Review and merge. | — | Open |
 
 All automated tests that ran passed on the build under test. RUN-07 to RUN-09 ran on earlier builds. The frontend changed after RUN-09, so UAT-02 must run again before the release.
 
@@ -389,12 +390,78 @@ The open risks are the tests that did not run: the load tests, the real AI quali
 
 These requirements and classes have no test yet:
 
-- `FR-40`: no planned test. The team decides.
-- `NFR-16` and `FR-41`: UAT-06 plans them.
+- `FR-38`, `FR-39`, `FR-40`, `FR-41` and `NFR-16`: they need the native application on Android and iOS, which is not in this build. UAT-06 plans them. BB-45 checks the web pages on phone screens only.
+- `NFR-07` for summaries and quizzes: SEC-08 plans it.
 - `NFR-02`: SEC-07 plans it.
 - `NFR-11` for generated text: UAT-04 plans it.
 - The token-limit variant of UC-12 E1.
-- The class I27 (start date after the end date).
+
+**Requirements and their tests.** "Passed" means that all listed tests passed on this build. "Partly" means that a part of the requirement has no result yet. "Not tested" means that no test ran on this build.
+
+| Requirement | Tests | Status |
+|---|---|---|
+| `FR-01` | IT-02, IT-14 | Passed |
+| `FR-02` | BB-01, BB-04, BB-05 | Passed |
+| `FR-03` | BB-02, UNIT-26 | Passed |
+| `FR-04` | BB-03, IT-16 | Passed |
+| `FR-05` | BB-05, BB-06 | Passed |
+| `FR-06` | IT-16, UNIT-26, BB-38 | Passed |
+| `FR-07` | BB-36, BB-38, BB-39 | Passed |
+| `FR-08` | BB-09, BB-12, BB-13, IT-17 | Passed |
+| `FR-09` | BB-10, SEC-04 | Passed |
+| `FR-10` | BB-14, BB-15 | Passed |
+| `FR-11` | IT-10, BB-07, BB-43 | Passed |
+| `FR-12` | IT-09, BB-11 | Passed |
+| `FR-13` | BB-16 to BB-18 | Passed |
+| `FR-14` | UNIT-02, IT-03, BB-16 | Passed |
+| `FR-15` | BB-17 to BB-20 | Passed |
+| `FR-16` | IT-03, BB-16, BB-27 | Passed |
+| `FR-17` | BB-21, IT-01, IT-04 | Passed |
+| `FR-18` | BB-22, BB-27, LOAD-04; UAT-04 for quality | Partly |
+| `FR-19` | BB-24, SEC-05 | Passed |
+| `FR-20` | BB-22, IT-15 | Passed |
+| `FR-21` | BB-28, BB-29, IT-06; UAT-05 for quality | Partly |
+| `FR-22` | BB-31, IT-07, UNIT-17 | Passed |
+| `FR-23`, `FR-24` | BB-31, IT-07 | Passed |
+| `FR-25` | BB-30, BB-33 | Passed |
+| `FR-26` | None; out of scope | Not tested |
+| `FR-27` | UNIT-19, IT-08 | Passed |
+| `FR-28` | BB-34 | Passed |
+| `FR-29` | BB-34, BB-42 | Passed |
+| `FR-30` | BB-42, BB-43 | Passed |
+| `FR-31` | BB-34, UNIT-26 | Passed |
+| `FR-32` | BB-36, BB-37 | Passed |
+| `FR-33` | BB-39 | Passed |
+| `FR-34` | BB-40, UNIT-20 for the token totals; the other parts are not in this build | Partly |
+| `FR-35` | UNIT-10, IT-13 | Passed |
+| `FR-36` | UNIT-08 | Passed |
+| `FR-37` | BB-25, BB-41, UNIT-10 | Passed |
+| `FR-38` to `FR-41` | UAT-06 | Not tested |
+| `NFR-01` | SEC-01 | Passed |
+| `NFR-02` | SEC-07 | Not tested |
+| `NFR-03` | BB-38 | Passed |
+| `NFR-04` | SEC-02, SEC-03 | Passed |
+| `NFR-05` | SEC-02 | Passed |
+| `NFR-06` | SEC-04 | Passed |
+| `NFR-07` | SEC-05; SEC-08 for summaries and quizzes | Partly |
+| `NFR-08` | LOAD-01 | Not tested |
+| `NFR-09` | PERF-01 (earlier build), LOAD-02 | Not tested |
+| `NFR-10` | PERF-03, LOAD-03 | Not tested |
+| `NFR-11` | IT-06; UAT-04 for generated text | Partly |
+| `NFR-12`, `NFR-14` | UAT-01 | Not tested |
+| `NFR-13` | BB-45, BB-47 | Passed |
+| `NFR-15` | BB-47; UAT-02 (earlier build), UAT-03 | Partly |
+| `NFR-16` | UAT-06 | Not tested |
+| `NFR-17` | UNIT-08 | Passed |
+| `NFR-18` | PERF-04, BB-30, BB-33 | Passed |
+| `NFR-19` | UNIT-10, BB-41 for the limits; no test of the monthly cost | Partly |
+| `NFR-20` | UAT-04 | Not tested |
+| `NFR-21` | UAT-05 | Not tested |
+| `NFR-22` | RUN-01 (coverage) | Passed |
+| `NFR-23` | CI lint and type checks | Passed |
+| `NFR-24` | None; a process rule (PR review) | Not tested |
+| `NFR-25` | CI job "deploy" of run 50896823022 | Passed |
+| `NFR-26` | UNIT-21 | Passed |
 
 ### 4.3 Additional Test Results
 
@@ -409,7 +476,7 @@ The table compares each additional test of section 3 with its criterion. The run
 | SEC-05 | Injected instruction gives no answer | 2 of 2 cases passed | Passed | RUN-01, `test_injected_instruction_cannot_give_an_answer_from_outside_the_sources`, `test_the_own_request_cannot_leave_its_block` |
 | SEC-06 | Correct refusal for each role | 179 passed; 7 skipped by design | Passed | RUN-01 (counted as BB-38) |
 | SEC-07 | Secret scan in CI | CI has no secret scan yet | Not run | — |
-| SEC-08 | Generated material follows only the task | — | Not run | PR #212 |
+| SEC-08 | Generated material follows only the task | Not implemented | Not run | WBS-10.3 |
 | PERF-01 | ≥ 90% of answers start within 20 s | 18 of 19 answers (94.7%) | Passed on an earlier build; Not run on `0d4ffa9` | RUN-08 |
 | PERF-02 | Processing ≤ 2 min | Slowest file under 32 MB: 24.4 s | Passed on an earlier build; Not run on `0d4ffa9` | RUN-07 |
 | PERF-03 | Jobs ≤ 2 min with real providers | — | Not run | Waits for the evaluation run |
@@ -423,4 +490,4 @@ The table compares each additional test of section 3 with its criterion. The run
 | UAT-06 | Native smoke tests | — | Not run | WBS-12.2 |
 | UAT-07 | Customer acceptance | — | Not run | Final demo, 26 December 2026 |
 
-**Interpretation and next steps:** Each built functional requirement has a passing test. The backend coverage meets `NFR-22`. The measured performance values are within their limits, but they come from single manual runs, not from the load test. The next steps are, in order: the load test on GCP (LOAD-01 to LOAD-03), the AI evaluation (UAT-04, UAT-05, PERF-03), the student sessions (UAT-01, UAT-03) and a secret scan in CI (SEC-07). Version 1.1 of this document will add their results and the tests of the v1.1 features (#196).
+**Interpretation and next steps:** Each functional requirement that is built has a passing test (table in section 4.2). For `FR-18`, `FR-21` and `FR-34`, a part is still open. The backend coverage meets `NFR-22`. The measured performance values are within their limits, but they come from single manual runs, not from the load test. The next steps are, in order: the load test on GCP (LOAD-01 to LOAD-03), the AI evaluation (UAT-04, UAT-05, PERF-03), the student sessions (UAT-01, UAT-03) a secret scan in CI (SEC-07) and the prompt-injection test (SEC-08). Version 1.1 of this document will add their results and the tests of the v1.1 features (#196).
