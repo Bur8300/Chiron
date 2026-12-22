@@ -36,8 +36,9 @@ function Exchange({ answer, course }: { answer: Answer; course: string }) {
             .filter((c) => !answer.answer.includes("[" + c.marker + "]"))
             .map((c) => <Citation key={c.marker} citation={c} />)}
         {answer.has_answer && (
-          <div className="flex gap-4 flex-wrap text-sm mt-4 text-(--primary-dark)">
+          <div className="flex items-center gap-4 flex-wrap text-sm mt-4 text-(--primary-dark)">
             <button
+              className="min-h-11"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(answer.answer);
@@ -417,10 +418,16 @@ function CourseQuestions({
                 {row.title}
               </button>
               <div className="flex justify-between text-xs">
-                <button onClick={() => void manage(row, false)}>
+                <button
+                  className="min-h-11"
+                  onClick={() => void manage(row, false)}
+                >
                   {ui.rename}
                 </button>
-                <button onClick={() => void manage(row, true)}>
+                <button
+                  className="min-h-11"
+                  onClick={() => void manage(row, true)}
+                >
                   {ui.erase}
                 </button>
               </div>
