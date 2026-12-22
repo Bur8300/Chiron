@@ -1,4 +1,4 @@
-"""Compare the two EVREN chat models on questions with sources (WBS-8.3, gateway.md section 8.3).
+"""Compare the two EVREN chat models on questions with sources (WBS-8.3, gateway.md section 8.4).
 
 Not a pytest test: it sends real requests and costs EVREN tokens. Run it by hand from
 `backend/`, with EVREN_API_KEY in the environment (it is not in the repository):
@@ -8,9 +8,12 @@ Not a pytest test: it sends real requests and costs EVREN tokens. Run it by hand
 The MEB books have a copyright, so the book and the answers are never in the repository
 (`example_books/` is in .gitignore).
 
-It uses the passages, the embeddings, the reranker, the prompt, the client and the marker rules
-of the application. Only the vector search is different: it is exact and in memory, with no
-database. Both models get the same prompts. Each question goes to both models at the same time.
+It uses the embeddings, the reranker, the prompt, the client and the marker rules of the
+application. Three things are different, so the application can choose other passages:
+- The vector search is exact and in memory, with no database.
+- Short passages (`is_short`) are left out.
+- Formula pages get no OCR (ocr.md).
+Both models get the same prompts. Each question goes to both models at the same time.
 
 1. One question at a time for each model: the first part, the first valid marker (this is when
    the student sees the answer, rag.md 8.2), the end, the markers and the text.
@@ -75,7 +78,7 @@ def cosine(a: list[float], b: list[float]) -> float:
 
 
 async def prompts(book: Path) -> list[dict]:
-    """The prompt of each question, with the passages that the application would choose."""
+    """The prompt of each question, with the passages that fit it."""
     parsed = parse_pdf(part(PdfReader(str(book)), FIRST_PAGE, PAGES), None)
     chosen = [p for p in make_passages(parsed.pages) if not p.is_short]
     texts = [p.text for p in chosen]
