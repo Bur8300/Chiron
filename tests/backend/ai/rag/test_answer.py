@@ -320,6 +320,42 @@ def test_no_answer_word_before_a_valid_marker_gives_no_answer():
     assert marker_filter.cited == []
 
 
+def test_no_answer_word_after_a_marker_is_removed():
+    """The LLM explains with a citation and then refuses. The student already sees the text, so
+    the answer stays, but never the internal word (8.2). Found with a real answer, 22.12.2026."""
+    sent, marker_filter = run_filter({1, 2}, ["Neden ", "açıklanmaz [1].", "\n\n", "CEVAP_YOK"])
+
+    assert "".join(sent) == "Neden açıklanmaz [1]."
+    assert marker_filter.has_answer is True
+    assert marker_filter.cited == [1]
+
+
+def test_no_answer_word_after_a_marker_is_removed_for_each_split():
+    """The word can come in any two parts of the stream, also in the part of the marker."""
+    text = "Neden açıklanmaz [1].\n\nCEVAP_YOK."
+    for cut in range(len(text) + 1):
+        sent, marker_filter = run_filter({1}, [text[:cut], text[cut:]])
+
+        assert "".join(sent) == "Neden açıklanmaz [1].", cut
+        assert marker_filter.has_answer is True
+
+
+def test_no_answer_word_after_a_marker_is_removed_letter_by_letter():
+    """No part of the word reaches the student, and the text after it stays."""
+    sent, marker_filter = run_filter({1, 2}, list("Bir [1]. CEVAP_YOK. İki [2]."))
+
+    assert "".join(sent) == "Bir [1]. İki [2]."
+    assert marker_filter.cited == [1, 2]
+
+
+def test_text_like_the_start_of_the_no_answer_word_is_kept():
+    parts = ["Sıcaklık 25 °C", " olur [1]. 30 °C", " ve CEVAP", " anahtarı. Son C"]
+
+    sent, _ = run_filter({1}, parts)
+
+    assert "".join(sent) == "".join(parts)
+
+
 def test_bracket_text_that_is_not_a_marker_is_kept():
     sent, _ = run_filter({1}, ["Bir [1].", " Bkz. [şekil 2]."])
 

@@ -201,6 +201,7 @@ The API holds back the stream until the first valid marker or `CEVAP_YOK` arrive
 | Text with a valid marker | `answer.delta` events, then `answer.citations`, then `answer.done` with `has_answer: true` |
 | `CEVAP_YOK` | Only `answer.done` with `has_answer: false`. The same events as "no passage fits". |
 | Text without a valid marker, to the end | Only `answer.done` with `has_answer: false`. An answer without a citation can come from outside the sources (FR-18, FR-19). |
+| Text with a valid marker, then `CEVAP_YOK` | The same as text with a valid marker, without the word `CEVAP_YOK`. The student already sees the text, so the API does not take it back. |
 
 The student never sees text that the API later takes back. The hold-back time counts in the 20 seconds of NFR-09. The first marker usually comes after the first sentence. The team keeps this rule (#158).
 

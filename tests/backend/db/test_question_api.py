@@ -638,6 +638,18 @@ def test_history_has_the_saved_answers_newest_first(client, fake_llm):
     assert page["items"][1]["citations"][0]["location"] == {"page": 31}
 
 
+def test_history_never_has_the_no_answer_word(client, fake_llm):
+    """The LLM cites a passage and then refuses. The saved answer has no internal word."""
+    use_passages("tenasup", "tesbih")
+    fake_llm.reply(PRIMARY_MODEL, "Neden açıklanmaz [1].\n\nCEVAP_YOK")
+
+    saved = done(ask(client))
+
+    assert saved["answer"] == "Neden açıklanmaz [1]."
+    assert saved["has_answer"] is True
+    assert list_questions(client)["items"] == [saved]
+
+
 def test_history_pages_with_the_cursor(client, fake_llm):
     use_passages()
     ids = [done(ask(client, f"Soru {n}?"))["id"] for n in range(5)]
