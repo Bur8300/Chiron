@@ -13,7 +13,7 @@
 | Requirement | Limit | Result | Status |
 |---|---|---|---|
 | NFR-20: answers that cite a correct source passage | At least 80% | 47 of 50 (94.0%) | **Passed** |
-| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%) | **Failed** |
+| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%). Second run: 7 of 30 (23.3%), section 3.1 | **Failed** |
 
 - The first four questions failed on the first try and were correct on the second try (section 2.3). Without the second try, the result of NFR-20 is 43 of 50 (86.0%). This also passes.
 - No summary failed in the PDF compile. 25 of the 27 failed summaries got no complete answer from EVREN in time. A clock error of the test computer stopped the other two (section 3).
@@ -116,7 +116,25 @@ The three PDFs took 88.1, 60.2 and 65.2 seconds. The limit of a job is 120 secon
 
 **Open question for the team.** NFR-21 says that the summaries "shall compile to PDF". No compile failed in this run, but only 3 summaries came to the compile. That is too few to show that the PDF step meets 95%. The team decides if a time-out of EVREN counts for NFR-21. Until then, the result is "failed".
 
-**Next step.** Repeat the summaries when EVREN is less busy. Report the second run next to this one, not in its place.
+### 3.1 Second run of the summaries
+
+The second run started 30 new summaries on 22 December 2026, 22:01 to 22:20. It used the same image, sources, settings and load. It did not repeat the questions.
+
+| Style | PDF | `timeout` | `ai_unavailable` |
+|---|---|---|---|
+| Quick review | 6 | 2 | 2 |
+| Detailed | 0 | 5 | 5 |
+| Exam preparation | 1 | 4 | 5 |
+| **Total** | **7 (23.3%)** | **11** | **12** |
+
+The seven PDFs took 26.0 to 62.9 seconds. EVREN had 30 time-outs and refused 19 requests with `429`. No PDF compile failed.
+
+**NFR-21 failed in both runs.** Together, 10 of 60 summaries became PDFs (16.7%). No detailed summary was completed in 20 tries.
+
+| Model | Answers | Input tokens | Output tokens |
+|---|---|---|---|
+| `gemma-4-31b` | 4 | 48,377 | 3,403 |
+| `deepseek-v4.1-flash` | 3 | 43,111 | 5,125 |
 
 ## 4. Tokens
 
@@ -130,7 +148,7 @@ The table has only the requests with a complete answer. It does not have the tri
 
 ## 5. Limits and open points
 
-- One run on one evening. The results change with the load of EVREN.
+- One run of the questions and two runs of the summaries, on one evening. The results change with the load of EVREN.
 - Three sources and 50 questions. The questions are short and ask for facts.
 - A team member read 10 of the 50 answers, not all of them.
 - One page of the first part of Tarih 9 (page 39 of the file) could not be read and was skipped. No question expects this page.
