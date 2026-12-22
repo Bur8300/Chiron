@@ -1,8 +1,9 @@
 """The `source_processing` job (sources.md section 6, approach A).
 
-Read the file, parse it, find the table of contents, embed the passages, then write all rows
-and `ready` in one transaction. A failure before that transaction leaves no passage. The runner
-(WBS-1.7) then sets the job and the source to `failed` with the code of the `JobError`.
+Read the file, parse it, find the table of contents, send the formula pages of a PDF to OCR
+(ocr.md), embed the passages, then write all rows and `ready` in one transaction. A failure
+before that transaction leaves no passage. The runner (WBS-1.7) then sets the job and the
+source to `failed` with the code of the `JobError`. An OCR failure is not a failure of the job.
 """
 
 import asyncio
@@ -18,6 +19,7 @@ from app.ai.rag.errors import (
     DeadlinePassed,
     SourceError,
 )
+from app.ai.rag.ocr import merge_pages, read_pages, select_pages
 from app.ai.rag.office import parse_docx, parse_pptx
 from app.ai.rag.passages import PassageDraft, make_passages
 from app.ai.rag.pdf import parse_pdf
@@ -30,25 +32,41 @@ from app.worker.runner import HANDLERS, MESSAGES, JobError
 log = logging.getLogger(__name__)
 
 
-def _parse(
-    source: Source, data: bytes, deadline: datetime | None
-) -> tuple[list[PassageDraft], list[TocEntry]]:
+def _parse_office(source: Source, data: bytes, deadline: datetime | None) -> list[PassageDraft]:
     """CPU work. It runs in a thread and checks the deadline itself (runner rules).
 
-    Only a PDF has table of contents rows (rag.md section 4). The headings of a DOCX and the
-    slides of a PPTX are the locations of their passages (sections 3.2 and 3.3, FR-14).
+    The headings of a DOCX and the slides of a PPTX are the locations of their passages
+    (rag.md sections 3.2 and 3.3, FR-14). They have no table of contents rows.
     """
-    toc: list[TocEntry] = []
     if source.format == "docx":
-        passages = make_passages(parse_docx(data, source.file_name, deadline), "heading")
-    elif source.format == "pptx":
-        passages = make_passages(parse_pptx(data, deadline), "slide")
+        return make_passages(parse_docx(data, source.file_name, deadline), "heading")
+    return make_passages(parse_pptx(data, deadline), "slide")
+
+
+def _parse_pdf(
+    data: bytes, deadline: datetime | None
+) -> tuple[list[tuple[int, str]], list[TocEntry], list[int]]:
+    """CPU work in a thread: the pypdf pages, the table of contents and the pages for OCR.
+
+    The table of contents uses the pypdf text (ocr.md section 5.1, rag.md section 4).
+    """
+    parsed = parse_pdf(data, deadline)
+    if parsed.skipped_pages:
+        log.warning("Skipped unreadable pages: %s", parsed.skipped_pages)
+    return parsed.pages, find_toc(parsed), select_pages(parsed.pages, parsed.skipped_pages)
+
+
+async def _passages(
+    source: Source, data: bytes, deadline: datetime | None
+) -> tuple[list[PassageDraft], list[TocEntry]]:
+    """Only a PDF has table of contents rows and OCR (rag.md section 4, ocr.md section 5)."""
+    toc: list[TocEntry] = []
+    if source.format in ("docx", "pptx"):
+        passages = await asyncio.to_thread(_parse_office, source, data, deadline)
     else:
-        parsed = parse_pdf(data, deadline)
-        if parsed.skipped_pages:
-            log.warning("Skipped unreadable pages: %s", parsed.skipped_pages)
-        passages = make_passages(parsed.pages)
-        toc = find_toc(parsed) if passages else []
+        pages, toc, selected = await asyncio.to_thread(_parse_pdf, data, deadline)
+        ocr_text = await read_pages(data, selected, deadline)
+        passages = await asyncio.to_thread(make_passages, merge_pages(pages, ocr_text))
     if not passages:
         raise SourceError(NO_READABLE_TEXT)
     return passages, toc
@@ -102,7 +120,7 @@ async def process_source(job: Job, deadline: datetime | None) -> None:
         log.error("The file of source %s cannot be read: %s", source.id, error)
         raise JobError(STORAGE_UNAVAILABLE, SourceError(STORAGE_UNAVAILABLE).message) from error
     try:
-        passages, toc = await asyncio.to_thread(_parse, source, data, deadline)
+        passages, toc = await _passages(source, data, deadline)
         vectors = await embed_texts([passage.text for passage in passages], deadline)
     except SourceError as error:
         raise JobError(error.code, error.message) from error

@@ -173,13 +173,14 @@ def test_fallback_after_the_question_deadline_uses_the_30_second_limit(harness):
     assert harness.time.timeouts == [8, 8]
 
 
-def test_job_request_does_not_answer_in_45_seconds_the_next_provider_is_called(harness):
+def test_job_request_does_not_answer_in_60_seconds_the_next_provider_is_called(harness):
     harness.client.script["primary"] = [hang()]
 
     result = job(harness)
 
     assert result.model == SECONDARY.model
-    assert harness.time.timeouts[0] == 45
+    # WBS-8.3 spike (#181): 60 seconds leave the next provider about 60 seconds of the job.
+    assert harness.time.timeouts[0] == 60
     assert harness.client.called() == ["primary", "secondary"]
 
 
@@ -194,7 +195,7 @@ def test_job_with_less_than_10_seconds_left_starts_no_new_attempt(harness):
     harness.client.script["primary"] = [hang()]
 
     with pytest.raises(AiUnavailable):
-        job(harness, seconds_left=52)  # 45 s time-out of the primary leaves 7 s
+        job(harness, seconds_left=67)  # 60 s time-out of the primary leaves 7 s
 
     assert harness.client.called() == ["primary"]
 
@@ -240,3 +241,43 @@ def test_the_student_stops_reading_the_tokens_up_to_that_point_are_recorded(harn
     assert run(read_two()) == ["bir", " iki"]
     [row] = harness.store.rows
     assert (row.prompt_tokens, row.completion_tokens) == (2, 2)
+
+
+# ---------------------------------------------------------------- job order (section 8.2, #181)
+
+
+def test_a_job_uses_the_job_order_and_a_question_the_chain_order(make_harness):
+    h = make_harness(make_settings(job_models=[SECONDARY, PRIMARY]))
+
+    job(h)
+    ask(h)
+
+    assert [(call.model, call.kind) for call in h.client.calls] == [
+        ("secondary", "complete"),
+        ("primary", "stream"),
+    ]
+
+
+def test_a_job_falls_back_to_the_primary_when_the_first_job_model_fails(make_harness):
+    h = make_harness(make_settings(job_models=[SECONDARY, PRIMARY]))
+    h.client.script["secondary"] = [hang()]
+
+    result = job(h)
+
+    assert result.model == PRIMARY.model
+    assert h.client.called() == ["secondary", "primary"]
+    assert h.time.timeouts == [60, 60]
+
+
+def test_a_json_purpose_asks_for_a_json_object(make_harness):
+    h = make_harness(make_settings(json_purposes=("summary", "quiz")))
+
+    run(h.gateway.complete(STUDENT, "quiz", MESSAGES, h.later(120), JOB))
+    run(h.gateway.complete(STUDENT, "study_plan", MESSAGES, h.later(120), JOB))
+    ask(h)
+
+    assert [call.response_format for call in h.client.calls] == [
+        {"type": "json_object"},
+        None,
+        None,
+    ]

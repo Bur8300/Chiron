@@ -63,6 +63,11 @@ async function credentials(activation = false) {
     await screen.findByLabelText("Portal kimliği"),
     "OGR-1001",
   );
+  if (activation)
+    await userEvent.type(
+      screen.getByLabelText("Aktivasyon kodu"),
+      " abcd-2345 ",
+    );
   await userEvent.type(
     screen.getByLabelText(activation ? "Yeni şifre" : "Şifre", { exact: true }),
     "test-password",
@@ -138,10 +143,43 @@ test("activation validates confirmation and uses the imported-account endpoint",
   );
   await credentials(true);
   await screen.findByRole("link", { name: "Hesabım" });
-  expect(
-    fetch.mock.calls.filter(([r]) => r.url.endsWith("/activate")),
-  ).toHaveLength(1);
+  const calls = fetch.mock.calls.filter(([r]) => r.url.endsWith("/activate"));
+  expect(calls).toHaveLength(1);
+  expect(await calls[0][0].clone().json()).toEqual({
+    portal_id: "OGR-1001",
+    activation_code: "abcd-2345",
+    password: "test-password",
+    client: "web",
+  });
   expect(screen.queryByText("Kayıt ol")).toBeNull();
+});
+test("activation asks for the one-time code before it sends a request", async () => {
+  const fetch = open("/hesap-etkinlestir");
+  await userEvent.type(
+    await screen.findByLabelText("Portal kimliği"),
+    "OGR-1001",
+  );
+  await userEvent.type(screen.getByLabelText("Yeni şifre"), "test-password");
+  await userEvent.type(
+    screen.getByLabelText("Şifreyi tekrar yaz"),
+    "test-password",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Hesabını etkinleştir" }),
+  );
+  expect(
+    screen
+      .getByRole("link", { name: "Aktivasyon kodunu yaz." })
+      .getAttribute("href"),
+  ).toBe("#activation-code");
+  expect(fetch.mock.calls.some(([r]) => r.url.endsWith("/activate"))).toBe(
+    false,
+  );
+});
+test("login has no activation code field", async () => {
+  open();
+  await screen.findByLabelText("Portal kimliği");
+  expect(screen.queryByLabelText("Aktivasyon kodu")).toBeNull();
 });
 test("activation refuses mismatched passwords locally", async () => {
   const fetch = open("/hesap-etkinlestir");

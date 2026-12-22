@@ -234,7 +234,7 @@ async def run_quiz(job: Job, deadline: datetime | None) -> None:
 
     target_count = target_question_count(len(passages))
     messages = quiz_messages(course.name, passages, prompt_topics, target_count=target_count)
-    answer = await _ask(job, messages, deadline)
+    answer = await _ask(job, course.id, messages, deadline)
     try:
         questions = parse_quiz(answer.text, by_passage, by_topic)
     except InvalidQuiz as error:
@@ -242,7 +242,7 @@ async def run_quiz(job: Job, deadline: datetime | None) -> None:
             raise _error("invalid_ai_output") from error
         log.warning("Quiz job %s: invalid answer, one corrective request.", job.id)
         messages += correction_message(answer.text, str(error)[:500])
-        answer = await _ask(job, messages, deadline)
+        answer = await _ask(job, course.id, messages, deadline)
         try:
             questions = parse_quiz(answer.text, by_passage, by_topic)
         except InvalidQuiz as second:
@@ -251,10 +251,10 @@ async def run_quiz(job: Job, deadline: datetime | None) -> None:
     await _save(job, quiz.id, questions)
 
 
-async def _ask(job: Job, messages: list[dict], deadline: datetime) -> Answer:
+async def _ask(job: Job, course_id: uuid.UUID, messages: list[dict], deadline: datetime) -> Answer:
     try:
         return await ai_gateway.get_gateway().complete(
-            job.user_id, "quiz", messages, deadline, job.id
+            job.user_id, "quiz", messages, deadline, job.id, course_id
         )
     except TokenLimitReached as error:
         raise _error("token_limit_reached") from error

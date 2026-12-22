@@ -1,4 +1,4 @@
-"""Activation, login, token refresh and logout (WBS-2.3, FR-02 to FR-05, FR-40)."""
+"""Activation, password reset, login, token refresh and logout (WBS-2.3, FR-02 to FR-05, FR-40)."""
 
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from app.api.deps import Session
 from app.api.problems import ProblemError, problem_response
 from app.db.models import User
-from app.services.auth import passwords, rate_limit, sessions
+from app.services.auth import codes, passwords, rate_limit, sessions
 from app.services.portal import setup
 
 PREFIX = "/api/v1/auth"
@@ -38,13 +38,25 @@ class LoginRequest(BaseModel):
     client: Literal["web", "mobile"] = "mobile"
 
 
-class ActivateRequest(LoginRequest):
+# Longer than the format, because people can type spaces. A code has 8 characters.
+Code = Annotated[str, AfterValidator(_unicode), Field(max_length=64)]
+
+
+class NewPasswordRequest(LoginRequest):
     password: Annotated[
         str,
         AfterValidator(_unicode),
         AfterValidator(passwords.normalize),
         Field(min_length=8, max_length=MAX_PASSWORD_LENGTH),
     ]
+
+
+class ActivateRequest(NewPasswordRequest):
+    activation_code: Code
+
+
+class ResetPasswordRequest(NewPasswordRequest):
+    reset_code: Code
 
 
 class RefreshRequest(BaseModel):
@@ -86,36 +98,90 @@ async def too_many_attempts(request: Request, error: rate_limit.TooManyAttempts)
     return await problem_response(request, problem)
 
 
-@router.post("/activate", response_model=TokenPair, response_model_exclude_none=True)
-async def activate(
-    body: ActivateRequest, request: Request, response: Response, session: Session
-) -> TokenPair:
+async def _log_in(
+    body: LoginRequest,
+    response: Response,
+    session: Session,
+    user: User,
+    password_hash: str | None,
+) -> TokenPair | None:
+    """Start the session of a checked user. None: the password changed in the meantime."""
+    if user.role == "student":
+        await setup.read_student_grades(session, user)  # FR-11, UC-01 step 4 and E3
+    token = await sessions.start(session, user, password_hash)
+    if token is None:
+        return None
+    await rate_limit.reset(body.portal_id)
+    return _token_pair(response, user, token, web=body.client == "web")
+
+
+async def _set_password(
+    body: NewPasswordRequest,
+    code: str,
+    purpose: codes.Purpose,
+    request: Request,
+    session: Session,
+) -> User | None:
+    """Set the password with a one-time code, without a commit. None: the code does not work."""
     await rate_limit.check_ip(rate_limit.client_ip(request))
     if passwords.is_weak(body.password, body.portal_id):
         raise ProblemError(
             422, "weak_password", "Bu şifre kolay tahmin edilir. Lütfen başka bir şifre seç."
         )
     await rate_limit.count_attempt(body.portal_id)
-    # Make the hash also for an unknown portal ID, so that the time does not tell the difference.
+    found = await codes.find(session, body.portal_id, code, purpose)
+    # Make the hash also for a wrong code, so that the time does not tell the difference.
     password_hash = await passwords.hash_password(body.password)
-    # One statement checks and changes, so only one of two activations works.
+    if found is None:
+        return None
+    values = {"password_hash": password_hash}
+    if purpose == "activation":
+        values["activated_at"] = datetime.now(UTC)
+        account = User.password_hash.is_(None)
+    else:
+        account = User.password_hash.is_not(None)
+    # First the user, then the code: `codes.issue` locks them in the same order.
     user = await session.scalar(
-        update(User)
-        .where(User.portal_id == body.portal_id, User.password_hash.is_(None))
-        .values(password_hash=password_hash, activated_at=datetime.now(UTC))
-        .returning(User)
+        update(User).where(User.id == found.user_id, account).values(**values).returning(User)
     )
-    if user is None:
+    # One statement checks and changes the code, so only one of two requests works.
+    if user is None or not await codes.use(session, found.id):
+        await session.rollback()
+        return None
+    return user
+
+
+@router.post("/activate", response_model=TokenPair, response_model_exclude_none=True)
+async def activate(
+    body: ActivateRequest, request: Request, response: Response, session: Session
+) -> TokenPair:
+    user = await _set_password(body, body.activation_code, "activation", request, session)
+    pair = user and await _log_in(body, response, session, user, user.password_hash)
+    if not pair:
         raise ProblemError(
             400,
             "activation_failed",
-            "Hesap etkinleştirilemedi. Portal numaranı kontrol et veya giriş yapmayı dene.",
+            "Hesap etkinleştirilemedi. Bilgiler yanlış veya kodun süresi dolmuş olabilir.",
         )
-    if user.role == "student":
-        await setup.read_student_grades(session, user)  # FR-11, UC-01 step 4
-    token = await sessions.start(session, user)
-    await rate_limit.reset(body.portal_id)
-    return _token_pair(response, user, token, web=body.client == "web")
+    return pair
+
+
+@router.post("/reset-password", response_model=TokenPair, response_model_exclude_none=True)
+async def reset_password(
+    body: ResetPasswordRequest, request: Request, response: Response, session: Session
+) -> TokenPair:
+    user = await _set_password(body, body.reset_code, "password_reset", request, session)
+    if user is not None:
+        # Someone else can know the old password, so all devices must log in again.
+        await sessions.revoke_all(session, user.id)
+    pair = user and await _log_in(body, response, session, user, user.password_hash)
+    if not pair:
+        raise ProblemError(
+            400,
+            "activation_failed",
+            "Şifre sıfırlanamadı. Bilgiler yanlış veya kodun süresi dolmuş olabilir.",
+        )
+    return pair
 
 
 @router.post("/login", response_model=TokenPair, response_model_exclude_none=True)
@@ -128,16 +194,16 @@ async def login(
     # Give the connection back. The hash is slow when a class logs in together.
     await session.commit()
     # No account has a longer password, so do not hash it.
+    password_hash = user.password_hash if user else None
     correct = len(body.password) <= MAX_PASSWORD_LENGTH and await passwords.verify_password(
-        body.password, user.password_hash if user else None
+        body.password, password_hash
     )
-    if user is None or not correct:
+    pair = None
+    if user is not None and correct:
+        pair = await _log_in(body, response, session, user, password_hash)
+    if pair is None:
         raise ProblemError(401, "login_failed", "Portal numarası veya şifre yanlış.")
-    if user.role == "student":
-        await setup.read_student_grades(session, user)  # FR-11, UC-01 step 4 and E3
-    token = await sessions.start(session, user)
-    await rate_limit.reset(body.portal_id)
-    return _token_pair(response, user, token, web=body.client == "web")
+    return pair
 
 
 @router.post("/refresh", response_model=TokenPair, response_model_exclude_none=True)

@@ -66,8 +66,19 @@ def _add_token(session: AsyncSession, user_id: uuid.UUID, family_id: uuid.UUID) 
     return token
 
 
-async def start(session: AsyncSession, user: User) -> str:
-    """Start a session on one device: a new token family. Returns the refresh token."""
+async def start(session: AsyncSession, user: User, password_hash: str | None) -> str | None:
+    """Start a session on one device: a new token family. Returns the refresh token.
+
+    `password_hash` is the hash that the caller checked or set. None: the password changed after
+    that, or the account was deleted. A password reset ends all sessions, so a login with the
+    old password that runs at the same time must not start a new one.
+    """
+    current = await session.scalar(
+        select(User.password_hash).where(User.id == user.id).with_for_update(key_share=True)
+    )
+    if current is None or current != password_hash:
+        await session.rollback()
+        return None
     await session.execute(
         delete(RefreshToken).where(
             RefreshToken.user_id == user.id, RefreshToken.expires_at <= datetime.now(UTC)
@@ -128,6 +139,11 @@ async def rotate(session: AsyncSession, token: str) -> tuple[User, str] | None:
     new_token = _add_token(session, user.id, row.family_id)
     await session.commit()
     return user, new_token
+
+
+async def revoke_all(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """End the sessions of the user on all devices. The caller commits."""
+    await _revoke(session, RefreshToken.user_id == user_id)
 
 
 async def revoke_family(session: AsyncSession, token: str) -> None:

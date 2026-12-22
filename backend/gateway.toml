@@ -5,6 +5,15 @@
 # Time zone of the student limits and of the EVREN quota (gateway.md, section 5.2).
 timezone = "Europe/Istanbul"
 
+# Order of the roles for jobs (`complete`: summary, quiz, study plan). Questions (`stream`) use
+# primary, secondary, external. Decision of 21.12.2026 after the spike of #181 (gateway.md,
+# section 8.2): the secondary finished all jobs on 11 pages, the primary often did not.
+job_order = ["secondary", "primary", "external"]
+
+# Jobs that ask the provider for a JSON object (`response_format`). The application still
+# checks the JSON. json_schema was not stable in the spike (gateway.md, section 8.2).
+json_purposes = ["summary", "quiz"]
+
 [limits]
 # Team decision, 19.12.2026 (gateway.md, section 5.3). The day of a student starts at
 # evren.quota_reset, like the quota day of EVREN.

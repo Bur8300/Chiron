@@ -579,6 +579,7 @@ for (const width of [360, 1360]) {
           items: [
             {
               id: "q",
+              created_at: "2026-12-20T12:00:00Z",
               question: r.request().url().includes("/a/")
                 ? "Hız iki katına çıkarsa enerji nasıl değişir?"
                 : "Güç nedir?",
@@ -595,6 +596,14 @@ for (const width of [360, 1360]) {
                 },
               ],
             },
+            ...Array.from({ length: 12 }, (_, i) => ({
+              id: "old" + i,
+              question: "Önceki soru " + i,
+              answer: "Önceki yanıt",
+              has_answer: true,
+              citations: [],
+              created_at: "2026-12-19T12:00:00Z",
+            })),
           ],
           next_cursor: null,
         },
@@ -621,6 +630,19 @@ for (const width of [360, 1360]) {
         page.getByText(title === "Kinetik enerji" ? /Hız iki/ : /Güç nedir/),
       ).toBeVisible();
       await expect(page.locator(".katex")).toBeVisible();
+      await expect(page.locator(".katex")).toBeInViewport();
+      await expect
+        .poll(() =>
+          page
+            .locator(".katex")
+            .evaluate(
+              (el) =>
+                el.getBoundingClientRect().bottom <=
+                document.querySelector("form.sticky")!.getBoundingClientRect()
+                  .top,
+            ),
+        )
+        .toBe(true);
       await page.getByRole("button", { name: /Sayfa 4/ }).click();
       await expect(
         page.getByText("Kinetik enerji hareketten kaynaklanır."),

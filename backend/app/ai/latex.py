@@ -3,7 +3,7 @@
 The model never writes LaTeX (NFR-07, NFR-21). It writes the JSON of section 3.1:
 
     summary = parse_summary(answer.text, passages)   # InvalidSummary: invalid_ai_output
-    latex = render_summary(summary, course=..., file_names=..., day=...)
+    latex = render_summary(summary, passages, course=..., sources=..., day=...)
     pdf = await compile_pdf(latex, timeout=20)        # CompileFailed / CompileTimeout
 
 `python -m app.ai.latex` compiles a sample summary with network access. It fills the package
@@ -16,13 +16,15 @@ import contextlib
 import html
 import json
 import re
+import shutil
 import tempfile
+import uuid
 from datetime import date
 from pathlib import Path
 from typing import Annotated
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
-from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, ValidationError, model_validator
 
 from app.ai.generation import PromptPassage
 
@@ -57,6 +59,10 @@ class InvalidSummary(Exception):
     """The answer of the model is not a valid summary (`invalid_ai_output`)."""
 
 
+class NoTopicMatch(InvalidSummary):
+    """The model found no passage about the selected topics (section 3.3)."""
+
+
 class CompileFailed(Exception):
     """Tectonic stopped with an error or wrote no PDF (`pdf_compile_failed`)."""
 
@@ -70,10 +76,29 @@ class KeyTerm(BaseModel):
     definition: Text
 
 
+# A cell can be empty, for example the first header of a comparison.
+Cell = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+
+class Table(BaseModel):
+    """A comparison (section 3.3). The limits keep the columns readable on a page."""
+
+    headers: list[Cell] = Field(min_length=2, max_length=4)
+    rows: list[list[Cell]] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def same_width(self) -> "Table":
+        if any(len(row) != len(self.headers) for row in self.rows):
+            raise ValueError("Each row of a table needs one cell for each header.")
+        return self
+
+
 class Section(BaseModel):
     heading: Text
     points: list[Text] = Field(min_length=1)
     key_terms: list[KeyTerm] = []
+    table: Table | None = None
+    mistakes: list[Text] = []
 
 
 class SummaryContent(BaseModel):
@@ -105,6 +130,7 @@ def _numbers(group: str) -> list[int]:
 def parse_summary(text: str, passages: dict[int, PromptPassage]) -> SummaryContent:
     """Check the answer of the model. `passages` maps the `[P#]` index to its passage."""
     fenced = _FENCE.match(text)
+    data = None
     try:
         data = json.loads(fenced.group(1) if fenced else text)
         # The prompt escapes <, >, & and " of the source text (generation.passages_block). If the
@@ -113,6 +139,8 @@ def parse_summary(text: str, passages: dict[int, PromptPassage]) -> SummaryConte
             _map_strings(data, html.unescape)
         summary = SummaryContent.model_validate(data)
     except (ValueError, ValidationError) as error:
+        if isinstance(data, dict) and data.get("no_match") is True:
+            raise NoTopicMatch("No passage is about the selected topics.") from error
         raise InvalidSummary(f"The answer is not the summary JSON: {error}") from error
     loose = sorted(
         {
@@ -138,16 +166,23 @@ def render_summary(
     passages: dict[int, PromptPassage] | None = None,
     *,
     course: str,
-    file_names: list[str],
+    sources: list[tuple[uuid.UUID, str]],
     day: date,
 ) -> str:
-    """Fill the template. Every string is escaped and `[P#]` becomes the source location."""
+    """Fill the template. Every string is escaped and `[P#]` becomes the source location.
+
+    `sources` are the ID and the file name of each source, in the order of the header.
+    """
     passages = passages or {}
+    # By ID and not by name: a student can have two files with the same name. One source needs
+    # no number.
+    several = len(sources) > 1
+    numbers = {source_id: f"[{n}]" for n, (source_id, _) in enumerate(sources, 1) if several}
 
     def latex(value: str) -> str:
         parts = MARKER.split(value)  # Text, marker group, text, marker group, ...
         out = [
-            escape(part) if i % 2 == 0 else _locations(passages, _numbers(part))
+            escape(part) if i % 2 == 0 else _locations(passages, _numbers(part), numbers)
             for i, part in enumerate(parts)
         ]
         return "".join(out)
@@ -158,7 +193,10 @@ def render_summary(
     return template.render(
         **data,
         course=escape(course),
-        file_names=", ".join(_file_name(name) for name in file_names),
+        file_names=", ".join(
+            f"{numbers.get(source_id, '')} {_file_name(name)}".strip()
+            for source_id, name in sources
+        ),
         day=day.strftime("%d.%m.%Y"),
     )
 
@@ -177,7 +215,8 @@ async def compile_pdf(latex: str, *, timeout: float, offline: bool = True) -> by
             args.insert(0, "--only-cached")
         try:
             process = await asyncio.create_subprocess_exec(
-                "tectonic",
+                # Windows starts only an `.exe` from a bare name. `which` also finds a `.cmd` file.
+                shutil.which("tectonic") or "tectonic",
                 *args,
                 cwd=folder,
                 stdin=asyncio.subprocess.DEVNULL,
@@ -202,22 +241,38 @@ async def compile_pdf(latex: str, *, timeout: float, offline: bool = True) -> by
         return pdf.read_bytes()
 
 
-def _locations(passages: dict[int, PromptPassage], numbers: list[int]) -> str:
-    """`(file, s.~3)`, or `(file, s.~1; file, s.~3)` for a group of markers."""
-    found = [_location(passages[n]) for n in numbers if n in passages]
-    # parse_summary rejects an unknown marker. Keep the PDF readable anyway.
-    return f"({'; '.join(found)})" if found else ""
+def _locations(
+    passages: dict[int, PromptPassage], cited: list[int], numbers: dict[uuid.UUID, str]
+) -> str:
+    """`(s.~3, 5)` for one source, `([1] s.~3; [2] slayt~4)` for two or more (section 3.2).
+
+    The numbers of the sources are in the header of the PDF. A page that is cited two times is
+    shown once. parse_summary rejects an unknown marker. Keep the PDF readable anyway.
+    """
+    found: dict[tuple[str, str], list[str]] = {}
+    for passage in (passages[n] for n in cited if n in passages):
+        label, place = _place(passage)
+        source = numbers.get(passage.source_id, "")
+        if not place and not source:
+            source = _file_name(passage.file_name)  # Nothing else to show.
+        places = found.setdefault((source, label), [])
+        if place and place not in places:
+            places.append(place)
+    parts = [
+        " ".join(part for part in (source, label + ", ".join(places)) if part)
+        for (source, label), places in found.items()
+    ]
+    return f"({'; '.join(parts)})" if parts else ""
 
 
-def _location(passage: PromptPassage) -> str:
-    name = _file_name(passage.file_name)
+def _place(passage: PromptPassage) -> tuple[str, str]:
     if passage.page is not None:
-        return f"{name}, s.~{passage.page}"
+        return "s.~", str(passage.page)
     if passage.slide is not None:
-        return f"{name}, slayt~{passage.slide}"
+        return "slayt~", str(passage.slide)
     if passage.heading:  # A DOCX (rag.md 3.2). The heading comes from the file, so escape it.
-        return f"{name}, “{escape(passage.heading)}”"
-    return name
+        return "", f"“{escape(passage.heading)}”"
+    return "", ""
 
 
 def _strings(summary: SummaryContent) -> list[str]:
@@ -261,6 +316,8 @@ SAMPLE = SummaryContent(
             heading="Bölüm",
             points=["Madde"],
             key_terms=[KeyTerm(term="Kavram", definition="Tanım")],
+            table=Table(headers=["", "Bir", "İki"], rows=[["Özellik", "Var", "Yok"]]),
+            mistakes=["Hata"],
         )
     ],
     review_questions=["Soru?"],
@@ -269,7 +326,9 @@ SAMPLE = SummaryContent(
 
 def main() -> None:
     """Fill the Tectonic cache: compile the sample once with network access."""
-    latex = render_summary(SAMPLE, course="Ders", file_names=["kaynak.pdf"], day=date.today())
+    latex = render_summary(
+        SAMPLE, course="Ders", sources=[(uuid.UUID(int=1), "kaynak.pdf")], day=date.today()
+    )
     asyncio.run(compile_pdf(latex, timeout=600, offline=False))
     asyncio.run(compile_pdf(latex, timeout=60))  # Check that the cache is complete.
     print("Tectonic cache is ready.")

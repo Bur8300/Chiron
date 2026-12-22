@@ -202,6 +202,8 @@ When `GCP_PROJECT_ID` exists, the `deploy` job of `.github/workflows/ci.yml` run
 
 The setup import writes the portal data (users, classes, courses, assignments and grades) to the database (WBS-3.3, FR-12). Without it, no user can log in. Run it after the first migration. A second run adds only new records, so it is safe to run again.
 
+The job also prints one activation code for each administrator who is not active (#183). Give each code to its administrator. The administrator then creates the codes of the teachers and students. A later run gives new codes to the administrators who are still not active, and their old codes stop working.
+
 ```sh
 export PROJECT=$(gcloud config get-value project) REGION=europe-west1
 export SQL=$PROJECT:$REGION:chiron-db RUN_SA=chiron-run@$PROJECT.iam.gserviceaccount.com
@@ -212,6 +214,15 @@ gcloud run jobs deploy chiron-setup --image=$IMAGE --region=$REGION --service-ac
   --command=python --args=-m,app.services.portal.setup --set-cloudsql-instances=$SQL \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest --max-retries=0 --execute-now --wait
 ```
+
+Read the codes in the output of the job:
+
+```sh
+gcloud logging read 'resource.type=cloud_run_job AND resource.labels.job_name=chiron-setup' \
+  --freshness=1h --order=asc --format='value(textPayload)'
+```
+
+The codes stay in Cloud Logging, so activate the administrator accounts soon after the job. A used code has no value.
 
 `jobs deploy` creates the job or updates it to the current image, so use the same commands for a later run. The CI deploy job does not run this job. The image must contain the import (WBS-3.3), so run it after the merge.
 
