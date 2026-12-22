@@ -625,12 +625,24 @@ for (const width of [360, 1360]) {
       await page
         .getByRole("button", { name: "Sohbetler", exact: true })
         .click();
+      for (const name of ["Adını değiştir", "Sohbeti sil"]) {
+        const buttons = page.getByRole("button", { name, exact: true });
+        await expect(buttons).toHaveCount(2);
+        for (const button of await buttons.all())
+          expect(
+            await button.evaluate((el) => el.getBoundingClientRect().height),
+          ).toBeGreaterThanOrEqual(44);
+      }
       await page.getByRole("button", { name: title, exact: true }).click();
       await expect(
         page.getByText(title === "Kinetik enerji" ? /Hız iki/ : /Güç nedir/),
       ).toBeVisible();
       await expect(page.locator(".katex")).toBeVisible();
       await expect(page.locator(".katex")).toBeInViewport();
+      const copy = page.getByRole("button", { name: "Kopyala", exact: true });
+      expect(
+        await copy.last().evaluate((el) => el.getBoundingClientRect().height),
+      ).toBeGreaterThanOrEqual(44);
       await expect
         .poll(() =>
           page
