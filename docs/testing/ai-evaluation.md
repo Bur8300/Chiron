@@ -1,0 +1,136 @@
+# AI evaluation
+
+| Field | Value |
+|---|---|
+| Activity | WBS-10.2; issues #87 and #88 |
+| Owners | Berkay Türk (question set, script), Metin Furkan Amarat (run, results) |
+| Requirements | NFR-20, NFR-21. Also information for FR-19 and NFR-09. |
+| Date | Tuesday, 22 December 2026, 19:55 to 20:21 (`Europe/Istanbul`) |
+| Status | **DRAFT.** Metin read 10 answers (section 2.4). The review of the PR is pending. |
+
+## 1. Result
+
+| Requirement | Limit | Result | Status |
+|---|---|---|---|
+| NFR-20: answers that cite a correct source passage | At least 80% | 47 of 50 (94.0%) | **Passed** |
+| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%) | **Failed** |
+
+- The first four questions failed on the first try and were correct on the second try (section 2.3). Without the second try, the result of NFR-20 is 43 of 50 (86.0%). This also passes.
+- No summary failed in the PDF compile. 25 of the 27 failed summaries got no complete answer from EVREN in time. A clock error of the test computer stopped the other two (section 3).
+- The application refused all 10 off-topic questions (FR-19).
+
+### Conditions
+
+| Item | Value |
+|---|---|
+| Script | `tests/evaluation/run_evaluation.py`, commit `b89e0b2` |
+| Application | Production image (`infra/Dockerfile`) of commit `01588a3`. It does not have #230 and #234. |
+| Computer | A local computer, not the deployed system |
+| Questions | `deepseek-v4.1-flash`, then `gemma-4-31b`. `deepseek-v4.1-flash` wrote all 49 answers. |
+| Summaries | `gemma-4-31b`, then `deepseek-v4.1-flash` |
+| Search | `RAG_TOP_K=8`, `RAG_RERANK_THRESHOLD=0.1`. All five files are selected for each question. |
+| Load | Two questions or two summaries at the same time |
+| Sources | Türk Dili ve Edebiyatı 9, Tarih 9 (three parts) and the XGBoost paper. The links are in `questions.yaml`. |
+
+A question is correct when one citation or more points to an expected page of the expected file. An error and an answer without a citation are not correct. Only `ai_unavailable` gets one more try. A failed summary gets no second try.
+
+## 2. Questions
+
+### 2.1 Correct citations
+
+| Group | Correct |
+|---|---|
+| Türk Dili ve Edebiyatı 9 | 19 of 20 |
+| Tarih 9 | 20 of 20 |
+| XGBoost paper | 8 of 10 |
+| Questions in Turkish | 39 of 40 |
+| Questions in English | 8 of 10 |
+
+### 2.2 Answers that are not correct
+
+| ID | What happened | Cause |
+|---|---|---|
+| T19 | No answer. The best passage has a reranker score of 0.080, under the threshold of 0.1. | Search: an English question about a Turkish book |
+| X03 | The answer agrees with the expected answer. It cites pages 2 and 11, but the set expects page 4 or 7. | Citation: pages 2 and 11 are about the same topic, but they are not in the set. The set stays as it is, because a change after the run would change the score. |
+| X08 | The answer cites page 6 and says that the value is not in the passages. The value is on page 7. The PDF reader loses the exponent there: 2^16 becomes "216". So a correct value was not possible from this text. The answer ends with the internal word `CEVAP_YOK`. | Search or model. We did not check which passages the model got. #234 removes the word. In this version, the answer still counts as an answer. |
+
+### 2.3 Tries
+
+Four questions (T01 to T04) got `ai_unavailable` on the first try. They were the first questions of the run. The log shows time-outs of both models, a failed connection to the reranker and an embedding request that was too late. All four were correct on the second try. No other question needed a second try.
+
+### 2.4 Quality of the answers
+
+A correct page does not show that the answer is correct. An AI agent compared the 47 answers with the expected answers. It found no wrong fact. Metin read 10 answers and compared them with the text of the sources: T13, T17, H04, H10, H19, H20, X02, X03, X06 and X08. Metin agrees with the result of each one.
+
+These answers are correct but weak:
+
+- H10 does not name the Hittites. It says only "two large states".
+- T17 describes travel writing ("gezi yazısı") correctly, but it does not say that "seyahatname" is another word for it.
+- H04 is a part of a sentence from the book, not a full answer.
+
+X02 gives quotes in English to a question in Turkish, and X06, X07, X09 and X10 are in English. Metin accepts this: the source is in English, and a quote must stay as it is in the source (rule 4 of the question prompt).
+
+### 2.5 Off-topic questions and the threshold
+
+The highest reranker score of the 10 off-topic questions is 0.050 (O03). The lowest score of the 50 questions with an answer is 0.080 (T19), and the second lowest is 0.120 (T04). So the threshold of 0.1 refuses all off-topic questions and one question with an answer. A lower value, for example between 0.050 and 0.080, would let T19 pass. The difference is small and the set has only 10 off-topic questions. We did not change the value. Berkay decides ([RAG design](../design/rag.md), section 12).
+
+### 2.6 Time of the first text (NFR-09)
+
+The load test (WBS-10.3) checks NFR-09. These values are only information, because the API ran on a local computer.
+
+| Value | Result |
+|---|---|
+| Median | 9.3 s |
+| Slowest | 30.3 s (T12) |
+| Within 20 seconds | 47 of 49 answers (95.9%) |
+
+The time of the second try is used for T01 to T04. If their failed first try counts as late, 43 of 49 answers (87.8%) are in time. This is under the 90% of NFR-09.
+
+An off-topic question makes no request to a chat model, but it takes 4.2 seconds (median). So the search takes about 4 seconds. The [gateway design](../design/gateway.md), section 4.2, plans at most 2 seconds for this step.
+
+## 3. Summaries
+
+The run started 30 summaries: five files, three styles, two times.
+
+| Style | PDF | `timeout` | `ai_unavailable` |
+|---|---|---|---|
+| Quick review | 3 | 3 | 4 |
+| Detailed | 0 | 4 | 6 |
+| Exam preparation | 0 | 4 | 6 |
+| **Total** | **3** | **11** | **16** |
+
+The three PDFs took 88.1, 60.2 and 65.2 seconds. The limit of a job is 120 seconds (NFR-18).
+
+**Failed requests to EVREN in the summary jobs**
+
+| Model | Time-out (60 s) | `429` | `5xx` |
+|---|---|---|---|
+| `gemma-4-31b` | 15 | 13 | 2 |
+| `deepseek-v4.1-flash` | 15 | 10 | 0 |
+
+**Cause.** The models answered too slowly, so the first jobs ended with `timeout`. Later, EVREN refused most requests with `429`, and the jobs ended with `ai_unavailable`. After the end of the run, `GET /v1/quota` still counted 5 running requests of `deepseek-v4.1-flash`, with a limit of 2. The daily quota was not the reason (1.6 of 25 million tokens). So EVREN probably continues to count a request after Chiron stops waiting for it. A slow request then blocks the next requests. The [gateway design](../design/gateway.md) does not have this case.
+
+**Clock error.** The clock of Docker on the test computer jumped 58 seconds forward one time, at about 20:05. Two running jobs then reached their limit too early: `tde9-exam_prep` after 113.0 seconds and `tarih9-1-quick_review` after 73.3 seconds. The second one had a complete answer from `gemma-4-31b`. If both had compiled, the result would be 5 of 30 (16.7%), so NFR-21 fails in both cases.
+
+**Compared with other measurements.** Both summaries of the trial at 19:47 on the same day compiled (43.8 and 59.5 seconds). So the result depends on the load of EVREN.
+
+**Open question for the team.** NFR-21 says that the summaries "shall compile to PDF". No compile failed in this run, but only 3 summaries came to the compile. That is too few to show that the PDF step meets 95%. The team decides if a time-out of EVREN counts for NFR-21. Until then, the result is "failed".
+
+**Next step.** Repeat the summaries when EVREN is less busy. Report the second run next to this one, not in its place.
+
+## 4. Tokens
+
+| Purpose | Model | Answers | Input tokens | Output tokens |
+|---|---|---|---|---|
+| Question | `deepseek-v4.1-flash` | 49 | 56,864 | 2,880 |
+| Summary | `gemma-4-31b` | 2 | 21,662 | 2,090 |
+| Summary | `deepseek-v4.1-flash` | 2 | 28,782 | 2,602 |
+
+The table has only the requests with a complete answer. It does not have the trial, the embeddings, the reranker or the requests that timed out.
+
+## 5. Limits and open points
+
+- One run on one evening. The results change with the load of EVREN.
+- Three sources and 50 questions. The questions are short and ask for facts.
+- A team member read 10 of the 50 answers, not all of them.
+- One page of the first part of Tarih 9 (page 39 of the file) could not be read and was skipped. No question expects this page.
