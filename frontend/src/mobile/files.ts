@@ -48,6 +48,17 @@ function isNoViewerError(error: unknown): boolean {
   );
 }
 
+function isMissingDirectoryError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = "code" in error ? String((error as { code?: unknown }).code ?? "").trim() : "";
+  if (code) {
+    return /^(?:ENOENT|NOT_FOUND|OS-PLUG-FILE-0008)$/i.test(code);
+  }
+  const message =
+    "message" in error ? String((error as { message?: unknown }).message ?? "") : "";
+  return /does not exist|no such file|directory.*not found|file.*not found/i.test(message);
+}
+
 export interface FilePluginDeps {
   writeFile: typeof Filesystem.writeFile;
   rmdir: typeof Filesystem.rmdir;
@@ -61,14 +72,24 @@ export function createCapacitorFileBridge(
     open: (options) => FileOpener.open(options),
   },
 ): NativeFileBridge {
+  let cacheEpoch = 0;
+
   async function writeAndOpen(path: string, contentType: string, blob: Blob) {
+    const started = cacheEpoch;
     const data = await blobToBase64(blob);
+    if (started !== cacheEpoch) return;
     const written = await deps.writeFile({
       path,
       data,
       directory: Directory.Cache,
       recursive: true,
     });
+    if (started !== cacheEpoch) {
+      await deps
+        .rmdir({ path: SUMMARY_CACHE_DIR, directory: Directory.Cache, recursive: true })
+        .catch(() => undefined);
+      return;
+    }
     try {
       await deps.open({ filePath: written.uri, contentType });
     } catch (error) {
@@ -95,14 +116,17 @@ export function createCapacitorFileBridge(
       );
     },
     async clearSummaryCache() {
+      cacheEpoch += 1;
       try {
         await deps.rmdir({
           path: SUMMARY_CACHE_DIR,
           directory: Directory.Cache,
           recursive: true,
         });
-      } catch {
+      } catch (error) {
         // Missing cache folder on logout is expected when no file was cached.
+        if (isMissingDirectoryError(error)) return;
+        throw error;
       }
     },
   };

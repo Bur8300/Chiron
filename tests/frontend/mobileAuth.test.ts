@@ -262,3 +262,190 @@ test("resolveApiBaseUrl reads import.meta.env.VITE_API_BASE_URL by default", () 
   vi.stubEnv("VITE_API_BASE_URL", "https://api.chiron.example");
   expect(resolveApiBaseUrl(true)).toBe("https://api.chiron.example");
 });
+
+test("MOB-04: logout rejects and keeps local access blocked when secure storage rejects reads and clears, then succeeds on retry", async () => {
+  let storedToken: string | undefined = "refresh-locked";
+  let storageBroken = false;
+  const logoutPayloads: unknown[] = [];
+  let seenAuthAfterFailedLogout: string | null = null;
+
+  const store: RefreshTokenStore = {
+    async read() {
+      if (storageBroken) throw new Error("Keystore read failed");
+      return storedToken;
+    },
+    async write(next: string) {
+      storedToken = next;
+    },
+    async clear() {
+      if (storageBroken) throw new Error("Keystore clear failed");
+      storedToken = undefined;
+    },
+  };
+
+  const api = createWebApi({
+    baseUrl: "https://api.chiron.example",
+    client: "mobile",
+    refreshTokenStore: store,
+    fetch: async (req) => {
+      if (req.url.endsWith("/api/v1/auth/login")) {
+        return Response.json({
+          access_token: "access-live",
+          refresh_token: "refresh-locked",
+          token_type: "bearer",
+          expires_in: 900,
+        });
+      }
+      if (req.url.endsWith("/api/v1/me")) {
+        seenAuthAfterFailedLogout = req.headers.get("Authorization");
+        return Response.json(
+          { type: "about:blank", title: "Unauthorized", status: 401 },
+          { status: 401 },
+        );
+      }
+      if (req.url.endsWith("/api/v1/auth/logout")) {
+        logoutPayloads.push(await req.json());
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  await api.login({ portal_id: "OGR-1001", password: "Password123!" });
+  storageBroken = true;
+
+  await expect(api.logout()).rejects.toThrow(/Keystore/);
+  expect(logoutPayloads).toEqual([]);
+  // Local access stays blocked even though storage failed.
+  expect(await api.refresh()).toBe(false);
+  await api.client.GET("/api/v1/me");
+  expect(seenAuthAfterFailedLogout).toBeNull();
+
+  // Once secure storage recovers, retrying logout revokes and clears the token.
+  storageBroken = false;
+  const retry = await api.logout();
+  expect(retry.response.status).toBe(204);
+  expect(logoutPayloads).toEqual([{ refresh_token: "refresh-locked" }]);
+  expect(storedToken).toBeUndefined();
+});
+
+test("MOB-04: logout does not wipe an unread token when only secure storage reads fail", async () => {
+  let storedToken: string | undefined = "refresh-unread";
+  let failRead = true;
+  const logoutPayloads: unknown[] = [];
+
+  const store: RefreshTokenStore = {
+    async read() {
+      if (failRead) throw new Error("Keystore read failed");
+      return storedToken;
+    },
+    async write(next: string) {
+      storedToken = next;
+    },
+    async clear() {
+      storedToken = undefined;
+    },
+  };
+
+  const api = createWebApi({
+    baseUrl: "https://api.chiron.example",
+    client: "mobile",
+    refreshTokenStore: store,
+    fetch: async (req) => {
+      if (req.url.endsWith("/api/v1/auth/logout")) {
+        logoutPayloads.push(await req.json());
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  await expect(api.logout()).rejects.toThrow("Keystore read failed");
+  expect(storedToken).toBe("refresh-unread");
+  expect(logoutPayloads).toEqual([]);
+
+  // Once reads recover, retrying logout sends the preserved token to the server and clears it.
+  failRead = false;
+  const retry = await api.logout();
+  expect(retry.response.status).toBe(204);
+  expect(logoutPayloads).toEqual([{ refresh_token: "refresh-unread" }]);
+  expect(storedToken).toBeUndefined();
+});
+
+test("MOB-04: cache cleanup failure surfaces for retry without blocking server token revocation", async () => {
+  const mem = memoryStore("refresh-cleanup");
+  const logoutPayloads: unknown[] = [];
+  let failCleanup = true;
+  const cleanup = vi.fn(async () => {
+    if (failCleanup) throw new Error("Cache removal denied");
+  });
+
+  const api = createWebApi({
+    baseUrl: "https://api.chiron.example",
+    client: "mobile",
+    refreshTokenStore: mem.store,
+    onLogoutCleanup: cleanup,
+    fetch: async (req) => {
+      if (req.url.endsWith("/api/v1/auth/logout")) {
+        logoutPayloads.push(await req.json());
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  await expect(api.logout()).rejects.toThrow("Cache removal denied");
+  // Server revocation still ran and storage was cleared despite cleanup failing.
+  expect(logoutPayloads).toEqual([{ refresh_token: "refresh-cleanup" }]);
+  expect(mem.current()).toBeUndefined();
+  expect(cleanup).toHaveBeenCalledTimes(1);
+
+  // Retrying logout completes cleanup without re-revoking an already cleared token.
+  failCleanup = false;
+  const retry = await api.logout();
+  expect(retry.response.status).toBe(204);
+  expect(cleanup).toHaveBeenCalledTimes(2);
+  expect(logoutPayloads).toEqual([{ refresh_token: "refresh-cleanup" }]);
+});
+
+test("MOB-04: clear-only secure storage failure still revokes server token, blocks local access, and succeeds on retry", async () => {
+  let storedToken: string | undefined = "refresh-clear-fail";
+  let failClear = true;
+  const logoutPayloads: unknown[] = [];
+
+  const store: RefreshTokenStore = {
+    async read() {
+      return storedToken;
+    },
+    async write(next: string) {
+      storedToken = next;
+    },
+    async clear() {
+      if (failClear) throw new Error("Keystore clear failed");
+      storedToken = undefined;
+    },
+  };
+
+  const api = createWebApi({
+    baseUrl: "https://api.chiron.example",
+    client: "mobile",
+    refreshTokenStore: store,
+    fetch: async (req) => {
+      if (req.url.endsWith("/api/v1/auth/logout")) {
+        logoutPayloads.push(await req.json());
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  await expect(api.logout()).rejects.toThrow("Keystore clear failed");
+  expect(logoutPayloads).toEqual([{ refresh_token: "refresh-clear-fail" }]);
+  expect(await api.refresh()).toBe(false);
+  expect(storedToken).toBe("refresh-clear-fail");
+
+  failClear = false;
+  const retry = await api.logout();
+  expect(retry.response.status).toBe(204);
+  expect(storedToken).toBeUndefined();
+});

@@ -83,6 +83,33 @@ test("MOB-07 unit: Capacitor file bridge writes Base64 PDF to Directory.Cache wi
   });
 });
 
+test("MOB-07 unit: clearSummaryCache ignores missing directory errors and surfaces real deletion failures", async () => {
+  const writeFile = vi.fn(async () => ({ uri: "file:///cache/summaries/sum-1.pdf" }));
+  const rmdir = vi.fn<() => Promise<void>>();
+  const open = vi.fn(async () => {});
+  const bridge = createCapacitorFileBridge({ writeFile, rmdir, open });
+
+  // Missing cache directory (Android/iOS/ENOENT shapes) is ignored cleanly.
+  rmdir.mockRejectedValueOnce({
+    code: "OS-PLUG-FILE-0008",
+    message: "The directory does not exist",
+  });
+  await expect(bridge.clearSummaryCache()).resolves.toBeUndefined();
+
+  rmdir.mockRejectedValueOnce(Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }));
+  await expect(bridge.clearSummaryCache()).resolves.toBeUndefined();
+
+  // Real I/O or permission failures (including unrelated Capacitor error codes) are surfaced.
+  rmdir.mockRejectedValueOnce(Object.assign(new Error("Permission denied"), { code: "EACCES" }));
+  await expect(bridge.clearSummaryCache()).rejects.toThrow("Permission denied");
+
+  rmdir.mockRejectedValueOnce({
+    code: "OS-PLUG-FILE-0013",
+    message: "Storage provider not found",
+  });
+  await expect(bridge.clearSummaryCache()).rejects.toMatchObject({ code: "OS-PLUG-FILE-0013" });
+});
+
 test("MOB-07 UI: opening a ready summary on mobile uses native file opener and shows Turkish message if no viewer exists", async () => {
   vi.stubGlobal("scrollTo", vi.fn());
   const openSummaryPdf = vi

@@ -189,24 +189,48 @@ export function createWebApi(options: Options = {}) {
     accessToken = undefined
     // Revoke the active or rotated token after any in-flight auth finishes. Never restore local access.
     try {
-      const storedBeforeWait = isMobile ? await refreshTokenStore!.read().catch(() => undefined) : undefined
-      if (isMobile) await refreshTokenStore!.clear().catch(() => undefined)
-      await Promise.resolve(options.onLogoutCleanup?.()).catch(() => undefined)
+      let storedBeforeWait: string | undefined
+      let beforeReadFailure: { error: unknown } | undefined
+      let afterReadFailure: { error: unknown } | undefined
+      let storageClearFailure: { error: unknown } | undefined
+      let cleanupFailure: { error: unknown } | undefined
+      if (isMobile) {
+        try { storedBeforeWait = await refreshTokenStore!.read() } catch (error) { beforeReadFailure = { error } }
+        if (!beforeReadFailure) {
+          try { await refreshTokenStore!.clear() } catch (error) { storageClearFailure = { error } }
+        }
+      }
+      try { await Promise.resolve(options.onLogoutCleanup?.()) } catch (error) { cleanupFailure = { error } }
       if (authenticationFlight) await authenticationFlight.catch(() => undefined)
       if (refreshFlight) await refreshFlight.catch(() => false)
       if (isMobile) {
-        const storedAfterWait = await refreshTokenStore!.read().catch(() => undefined)
-        await refreshTokenStore!.clear().catch(() => undefined)
+        let storedAfterWait: string | undefined
+        try { storedAfterWait = await refreshTokenStore!.read() } catch (error) { afterReadFailure = { error } }
         const tokenToRevoke = pendingLogoutToken ?? storedAfterWait ?? storedBeforeWait
-        if (!tokenToRevoke) {
-          return { data: undefined, error: undefined, response: new Response(null, { status: 204 }) }
+        if (tokenToRevoke || !afterReadFailure) {
+          try {
+            await refreshTokenStore!.clear()
+            storageClearFailure = undefined
+          } catch (error) { storageClearFailure = { error } }
         }
-        pendingLogoutToken = tokenToRevoke
-        const result = await auth.POST('/api/v1/auth/logout', { body: { refresh_token: tokenToRevoke } })
-        if (result.response.ok) pendingLogoutToken = undefined
-        return result
+        if (tokenToRevoke) {
+          pendingLogoutToken = tokenToRevoke
+          const result = await auth.POST('/api/v1/auth/logout', { body: { refresh_token: tokenToRevoke } })
+          if (result.response.ok) pendingLogoutToken = undefined
+          if (!result.response.ok) return result
+          if (storageClearFailure) throw storageClearFailure.error ?? new Error('Secure storage clear failed')
+          if (cleanupFailure) throw cleanupFailure.error ?? new Error('Logout cleanup failed')
+          return result
+        }
+        if (storageClearFailure) throw storageClearFailure.error ?? new Error('Secure storage clear failed')
+        if (afterReadFailure) throw afterReadFailure.error ?? new Error('Secure storage read failed')
+        if (cleanupFailure) throw cleanupFailure.error ?? new Error('Logout cleanup failed')
+        return { data: undefined, error: undefined, response: new Response(null, { status: 204 }) }
       }
-      return await auth.POST('/api/v1/auth/logout')
+      const result = await auth.POST('/api/v1/auth/logout')
+      if (!result.response.ok) return result
+      if (cleanupFailure) throw cleanupFailure.error ?? new Error('Logout cleanup failed')
+      return result
     } finally { signingOut = false }
   }
 
