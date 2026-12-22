@@ -27,6 +27,8 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | CORS allows only a fixed list of origins. | 5 | Burak, 21.11.2026 |
 | An account deletion deletes the database rows at once. A background job deletes the files. | 7.4 | Burak, 21.11.2026 |
 | The deletion of a teacher also deletes the shared sources and the quiz assignments of the teacher. The deletion dialog tells the administrator this before the deletion. | 7.4 | Burak, 21.12.2026 (#215, decision 4) |
+| "A class" in a share or an assignment of a teacher means the assigned students of the teacher in this class. The access follows the current assignment. | 6.2 | Burak, 22.12.2026 (#229) |
+| A teacher has the source limits of a student: 32 MB per file and 20 sources per course. A shared source does not count for the student. | 6.2 | Burak, 22.12.2026 (#229) |
 | Teachers cannot ask Chiron questions in v1.0.0. The team can add this later. | 6.2 | Burak, 21.12.2026 (#215, decision 2) |
 | A later import adds a deleted user again as a new account. Chiron keeps no list of deleted users. | 7.4 | Burak, 16.11.2026 (database design) |
 
@@ -166,6 +168,8 @@ Two tabs of one browser can refresh with the same token at the same time. So the
   - A teacher sees the results of a quiz that the teacher assigned (FR-44). The quizzes that a student makes for self-study stay private.
 - For all other data, teachers and administrators see only success rates, average scores of assigned quizzes (FR-50) and token totals.
 - "Assigned students" of a teacher come from `student_teachers`. "Assigned students" of an administrator come from `student_administrators` (architecture note, section 4.1).
+- **Shares with a class (FR-42, FR-43):** the students are the assigned students of the teacher in this class, not the full class. The API checks the assignment at each read, not only when the teacher shares. When a student moves to another teacher, the student can no longer select the shared sources or download the shared summaries of the old teacher. The old teacher no longer sees the quiz results of the student (FR-07).
+  **Proposal** for #185: the student keeps the quizzes that the old teacher assigned, because each copy belongs to the student.
 
 WBS-2.2 writes one authorization test for each row and each role, including access to another user's data.
 

@@ -151,7 +151,7 @@ The application must check these rules. The tests of the services must cover the
 
 | Rule | Requirement | Checked in |
 |---|---|---|
-| A course has at most 20 sources of a student | FR-13 | Upload service (WBS-4.3) |
+| A course has at most 20 sources of a student, and at most 20 sources of a teacher | FR-13, FR-42 | Upload service (WBS-4.3) |
 | The user in `student_teachers.teacher_id` is a teacher, and teaches the subject of the course. The same for the other assignment tables and their roles. | FR-07, FR-08 | Assignment service (WBS-2.3) |
 | `grades.points` is not more than `max_points` | FR-27 | Portal import (WBS-3.3) |
 | A quiz has 5 to 10 questions | FR-22 | Quiz service (WBS-5.4) |
