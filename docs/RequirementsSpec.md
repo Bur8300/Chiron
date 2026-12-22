@@ -18,10 +18,12 @@
 > Working copy update, 16 December 2026. The team changed the upload limit on 6 December. See [section 11 of the retrieval design](design/rag.md#11-changes-needed-in-other-documents). The published release keeps its original text.
 >
 > Working copy update, 20 December 2026. Aligned `FR-02` (single-use activation and password-reset codes, `#183`), `FR-34` (course-level token analytics `UI-10`, `#189`), and `NFR-09` (20-second first-token target, team decision, `#158`) with the v1.1 Product Owner decisions and Design Specification. UC-01, UC-09, UC-10, SC-01 and US-05 follow these changes. Teachers also see the anonymous school average of their own subject (Product Owner decision, 20.12.2026). The published Deliverable 3 release keeps its original text.
+>
+> Working copy update, 22 December 2026. Added `FR-42` to `FR-50` for the v1.1 features (Product Owner decisions of 21.12.2026, `#215`). Teachers can now share sources, assign quizzes and summaries, and add notes to weekly plans. `FR-35` and `FR-37` now also cover teachers, and `NFR-07` also applies to `FR-43` and `FR-46`. UC-02, UC-04 to UC-12, SC-03 to SC-05 and the user stories follow these changes. Added US-20 to US-22. The published release keeps its original text.
 
 ## 1. Introduction
 
-Chiron is an AI-powered study assistant for EBA-like Turkish online education portals. Students upload their course sources, ask questions that are answered with citations to those sources, generate summaries (as PDF) and quizzes, and get a weekly study plan with study hours and steps for their weakest topics. Teachers and administrators follow the results and AI usage of the students assigned to them. Chiron is used through a web application and Android and iOS applications built from the same frontend; the school portal is simulated with a mock EBA adapter.
+Chiron is an AI-powered study assistant for EBA-like Turkish online education portals. Students upload their course sources, ask questions that are answered with citations to those sources, generate summaries (as PDF) and quizzes, and get a weekly study plan with study hours and steps for their weakest topics. Teachers and administrators follow the results and AI usage of the students assigned to them. Teachers also share sources, assign quizzes and summaries, and add notes to weekly plans. Chiron is used through a web application and Android and iOS applications built from the same frontend; the school portal is simulated with a mock EBA adapter.
 
 This document describes what Chiron must do, so that the customer can check that we understood the needs and so that every requirement can be tested later. It builds on the Project Charter and Project Plan v1.1 and keeps their task (T-##), deliverable (D-##) and work-breakdown (WBS-#.#) IDs. The requirements come from the charter, Customer Meeting 1 (14.10.2026, issues #1 to #3), the TA review of Project Plan v1.0 (31.10.2026) and the follow-up customer meeting (issue #4, mobile application), and team decisions where the details were still open. Following the course guidelines, every requirement has a unique ID and a source; mandatory requirements use "shall", desirable ones "should", and optional scope "could".
 
@@ -69,24 +71,37 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in the subject they teach. | Must | A teacher sees all and only their assigned students, with the correct rates (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | An administrator sees all and only their assigned students in every subject (WBS-7.1) |
 | FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators the AI token usage of their assigned students for a chosen period, including course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses; both roles see an anonymous school average when at least 15 students have data in it; for a teacher, the average and the 15 students cover only the teacher's own subject). | Must | Shown token totals, course breakdowns and CSV exports match the recorded usage for the chosen dates and respect FR-07 |
-| FR-35 | T-08 | D-02 | The system shall record the AI token usage of every request together with the student who made it. | Must | Every AI request in the tests creates a usage record with the right student and token count (WBS-8.2) |
+| FR-35 | T-08 | D-02 | The system shall record the AI token usage of every request together with the student or teacher who made it. | Must | Every AI request in the tests creates a usage record with the right user and token count (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when the current one returns an error, rate-limits or does not answer in time, without the user having to do anything. | Must | With the first provider mocked as failing, the request is answered by the next one (WBS-8.2) |
-| FR-37 | T-08 | D-02 | The system shall refuse new AI requests from a student who has reached their monthly token limit, and shall tell the student when the limit resets. | Must | A student over the limit gets the limit message and no AI request is sent (WBS-8.2) |
+| FR-37 | T-08 | D-02 | The system shall refuse new AI requests from a student or teacher who has reached their monthly token limit, and shall tell the user when the limit resets. | Must | A student or teacher over the limit gets the limit message and no AI request is sent (WBS-8.2) |
 | FR-38 | T-12 | D-08 | The system shall provide Android and iOS applications that offer the same functions and roles as the web application and use the same accounts. | Must | All main flows pass the mobile smoke tests on the Android emulator and the iOS simulator (WBS-12.2) and on real phones before the demo (WBS-10.5) |
 | FR-39 | T-12 | D-08 | The mobile applications shall let the user choose a source file on the phone to upload and open downloaded summary PDFs on the phone. | Must | Upload a PDF from the phone's files and open a downloaded summary on Android and iOS |
 | FR-40 | T-12 | D-08 | The mobile applications shall keep the user logged in between uses by storing the login token in the phone's secure storage, until the user logs out. | Must | Close and reopen the application and stay logged in; after logging out the token is removed |
 | FR-41 | T-12 | D-08 | The Android application should return to the previous screen when the phone's back button is pressed. | Should | Pressing back on any screen goes to the previous screen instead of closing the application |
+| FR-42 | T-04 | D-01, D-03 | The system shall let a teacher upload a source for a course of their subject and share it with a class or with assigned students, who can select it and open its cited passages but cannot change, delete or download it. | Must | After sharing with a class and with one student, each chosen student uses the source in a question; a student who was not chosen cannot see it; a student cannot delete it; the sources of students stay private |
+| FR-43 | T-05 | D-02, D-03 | The system shall let a teacher generate a quiz or a summary from their own sources and assign it to a class or to assigned students; before the assignment of a quiz, the teacher shall be able to read it, remove questions and generate it again. | Must | The chosen students get the quiz without the removed question, and no student sees the draft; a new generation replaces the draft; the chosen students can download the summary; the tokens are recorded for the teacher |
+| FR-44 | T-05 | D-01, D-03 | The system shall show a teacher the results of the quizzes that they assigned: who submitted, the score of each student and the results for each topic and question. | Must | The results match the submitted answers; the teacher cannot open the results of a quiz that they did not assign, and does not see the other quizzes of the student |
+| FR-45 | T-06 | D-01, D-03 | The system shall let a teacher add a note of up to 500 characters to the weekly study plan of an assigned student, only for the subject they teach. | Must | The student sees the note in the plan of that week; a note of 500 characters is accepted and one of 501 is refused; a note for a student who is not assigned or for another subject is refused |
+| FR-46 | T-05 | D-02, D-03 | The system should let a student choose the topics and the style (quick review, detailed or exam preparation) of a summary and add an own instruction of up to 800 characters. | Should | A summary for one topic follows the chosen topic, style and instruction and uses only the selected sources; an instruction of 800 characters is accepted and one of 801 is refused |
+| FR-47 | T-06 | D-01, D-03 | The system should let a student mark the steps of a study plan as completed, open the plans of past weeks and see the percentage of completed steps of each week. | Should | With 3 of 4 steps completed, the past week shows 75%; a student sees only their own plans |
+| FR-48 | T-04 | D-02, D-03 | The system should let a student ask follow-up questions in a conversation, using the earlier questions and answers of that conversation. | Should | After a question about ionic bonds, "Give an example of it" gets a cited answer about ionic bonds |
+| FR-49 | T-06 | D-01, D-03 | The system should keep the weekly study plan within an hour cap that the student can set, and should give a student with no weak topic a short maintenance plan. | Should | With a cap of 10 hours, the planned topics have at most 10 hours and the other weak topics are shown as postponed; a cap of 2 or 25 hours is accepted and one of 1 or 26 is refused; a student with no weak topic gets a plan of 2 to 3 hours |
+| FR-50 | T-07 | D-01, D-03 | The dashboard should show the trend of the success rate of each topic (up, down or no change) and the average score of the assigned quizzes of each student, separately from the portal grades. | Should | The trend matches the last two assessments of the topic; the average uses only submitted quizzes that a teacher assigned |
 
 **Functional requirement notes:**
 - **Accounts:** in the Project Plan, "register" (T-02, WBS-2.3, WBS-2.4) means activating an account that already exists in the portal data; there is no public sign-up.
 - **Portal data:** accounts and assignments are imported from the portal when Chiron is set up (FR-12); after that, administrators keep the assignments up to date (FR-08) and their changes take precedence over the portal data. Later imports, started by an administrator, only add new accounts (for example students who join during the term) and do not change existing assignments. Grades are read at every login and before every weekly planning run (FR-11), so the dashboards (FR-32, FR-33) show grades that are at most one week old even for students who do not log in.
 - **Plan mapping:** FR-08 and FR-09 are built in WBS-2.3 (role checks and student assignments) and WBS-2.4 (account pages for all roles). FR-14 is a Should because the Project Plan's tests (WBS-4.2) assume PDF; if the team adds DOCX and PPTX to the plan, it becomes a Must.
-- **Team decisions:** where the charter and the customer did not give details, we decided them as a team: PDF uploads (DOCX and PPTX as a Should) up to 32 MB and 20 sources per course, a topic is weak below a 60% success rate or 15 points under the class average, quizzes have 5 to 10 multiple-choice questions, students delete their own sources and administrators delete accounts, teachers only monitor and do not upload material. We will confirm these with the customer and change them through `customer-requests` issues if needed.
+- **Team decisions:** where the charter and the customer did not give details, we decided them as a team: PDF uploads (DOCX and PPTX as a Should) up to 32 MB and 20 sources per course, a topic is weak below a 60% success rate or 15 points under the class average, quizzes have 5 to 10 multiple-choice questions, students delete their own sources and administrators delete accounts, and teachers only monitored and did not upload material until the v1.1 update (FR-42 to FR-45). We will confirm these with the customer and change them through `customer-requests` issues if needed.
 - **Formats (FR-13, FR-14, FR-15, FR-18):** old `.doc` and `.ppt` files and files without readable text (scanned images) are not supported. Citations point to the page of a PDF, the slide of a PPTX and the nearest heading of a DOCX, because Word files have no fixed pages.
 - **Study hours (FR-29):** a weak topic gets 1 to 4 study hours for the week, more for a lower success rate: 50-59% gives 1 hour, 40-49% 2 hours, 30-39% 3 hours and below 30% 4 hours. A topic that is weak only because it is far below the class average gets 1 hour.
 - **Weekly run (FR-30):** "the start of each week" means Monday morning; the plan stays the same for the rest of the week.
-- **Token limit (FR-37):** the monthly limit per student is set in the system configuration so that all students together stay under the team budget (NFR-19). The exact value is chosen in the Design Specification.
-- **Dependencies:** FR-18, FR-21 and FR-22 only use sources that are ready (FR-16); every AI request goes through the gateway requirements (FR-35, FR-36, FR-37).
+- **Token limit (FR-37):** the monthly limit per student or teacher is set in the system configuration so that all users together stay under the team budget (NFR-19). The exact value is chosen in the Design Specification.
+- **Teachers and AI (FR-43):** a teacher has the same token limits as a student. The usage of a teacher counts only for the teacher, never for a student. Teachers cannot ask Chiron questions in v1.0.0 (FR-18 is only for students); the team can add this later (`#215`).
+- **Deleting a teacher (FR-09):** the deletion also deletes the shared sources and the quiz assignments of the teacher. The system tells the administrator this before the deletion (`#215`).
+- **Hour cap (FR-49):** the cap is 10 hours in a week by default, and the student can set it from 2 to 25 hours. Weak topics over the cap stay visible as postponed topics, so FR-29 still lists every weak topic. A maintenance plan has 2 to 3 hours. It covers the two topics with the lowest success rates and repeats the topic with the oldest assessment.
+- **Order of the Should requirements (FR-46 to FR-50):** FR-46 and FR-47 come first (Product Owner decision, `#215`). If there is not enough time, the team drops FR-48, FR-49 and FR-50 before them.
+- **Dependencies:** FR-18, FR-21, FR-22 and FR-43 only use sources that are ready (FR-16); every AI request goes through the gateway requirements (FR-35, FR-36, FR-37).
 
 **Requirement sources and rationale:**
 
@@ -133,6 +148,15 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-39 | TA review of Project Plan v1.0 and the follow-up customer meeting (issue #4) | Upload and PDF download are the parts most likely to behave differently inside a phone application. |
 | FR-40 | Project Plan 1.4 (portability) | Logging in every time on a phone is annoying, and the token must not be stored in plain text. |
 | FR-41 | Project Plan WBS-12.1 | Android users expect the back button to work like this. |
+| FR-42 | Customer request (December 2026, issue #185), Product Owner decision (#215) | Teachers want their students to study with the material of the lesson. |
+| FR-43 | Customer request (December 2026, issue #185), Product Owner decision (#215) | The customer said that teachers could not assign quizzes. The teacher checks a quiz first, because the AI can write a wrong question. |
+| FR-44 | Customer request (December 2026, issue #185), Product Owner decision (#215) | The teacher sees what the class did not understand; the quizzes that students make for themselves stay private. |
+| FR-45 | Customer request (December 2026, issue #186), Product Owner decision (#215) | A teacher knows the student and can guide the week better than a general rule. |
+| FR-46 | Customer Meeting of 19.12.2026 (issue #213) | A student who revises one topic does not need a summary of the full source. |
+| FR-47 | Customer Meeting of 19.12.2026 (issue #214) | Students can look back at what was planned and how much of it they did. |
+| FR-48 | Product Owner decision (#215); issue #187 | A follow-up question is often not clear without the question before it. |
+| FR-49 | Customer request (December 2026, issue #186), Product Owner decision (#215) | Too many hours in a week are not realistic, and a student with good grades also needs a plan. |
+| FR-50 | Product Owner decision (#215); issue #189 | A trend shows a change earlier than a total rate. |
 
 ### 2.2 Non-functional Requirements
 
@@ -144,7 +168,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | NFR-04 | Privacy (KVKK) | The system shall store only the personal data its functions need. | Whole system | Review of the stored data against the access and privacy design (WBS-2.1, WBS-10.3) |
 | NFR-05 | Privacy (KVKK) | No real student data shall be used during development and testing. | Whole system | Check of the development and test data sets (WBS-10.3) |
 | NFR-06 | Privacy (KVKK) | The system shall remove all of a user's personal data when the account is deleted. | FR-09, FR-17 | Deletion test that checks the database and the file storage (WBS-10.3) |
-| NFR-07 | Security | The system shall treat the text of uploaded files only as content, so that instructions written inside a file cannot change how the AI behaves or what data it shows. | FR-18, FR-21, FR-22 | Prompt-injection tests with prepared PDFs (WBS-10.3) |
+| NFR-07 | Security | The system shall treat the text of uploaded files only as content, so that instructions written inside a file cannot change how the AI behaves or what data it shows. | FR-18, FR-21, FR-22, FR-43, FR-46 | Prompt-injection tests with prepared PDFs (WBS-10.3) |
 | NFR-08 | Performance | Normal API calls shall answer within 1 second on average in the load test with 20 users at the same time. | Whole system | Simple load test on the deployed system (WBS-10.3) |
 | NFR-09 | Performance | At least 90% of cited answers shall start to appear within 20 seconds after the question is sent. | FR-18 | Timed questions in the load test (WBS-10.3, #158) |
 | NFR-10 | Performance | Summary and quiz jobs shall show their status and finish within 2 minutes. | FR-01, FR-21, FR-22 | Timed jobs in the load test (WBS-10.3) |
@@ -181,15 +205,15 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | Student | Primary human actor. A K-12 student whose account comes from the school portal. | Uploads sources, asks questions, makes summaries and quizzes, follows the weekly study plan, on the web or the phone | FR-02, FR-03, FR-10, FR-13, FR-18, FR-21, FR-22, FR-23, FR-29, FR-38 |
-| UT-02 | Teacher | Primary human actor. Teaches one subject to the students assigned to them. | Follows the per-topic results and the AI usage of their students in their subject | FR-03, FR-07, FR-32, FR-34 |
-| UT-03 | Administrator | Primary human actor. School staff member responsible for Chiron and for a group of teachers and students. | Follows results in all subjects, manages assignments and deletes accounts | FR-03, FR-07, FR-08, FR-09, FR-33, FR-34 |
+| UT-01 | Student | Primary human actor. A K-12 student whose account comes from the school portal. | Uploads sources, asks questions, makes summaries and quizzes, follows the weekly study plan, on the web or the phone | FR-02, FR-03, FR-10, FR-13, FR-18, FR-21, FR-22, FR-23, FR-29, FR-38, FR-46, FR-47, FR-48, FR-49 |
+| UT-02 | Teacher | Primary human actor. Teaches one subject to the students assigned to them. | Follows the per-topic results and the AI usage of their students in their subject, shares sources, assigns quizzes and summaries, adds notes to weekly plans | FR-03, FR-07, FR-32, FR-34, FR-42, FR-43, FR-44, FR-45, FR-50 |
+| UT-03 | Administrator | Primary human actor. School staff member responsible for Chiron and for a group of teachers and students. | Follows results in all subjects, manages assignments and deletes accounts | FR-03, FR-07, FR-08, FR-09, FR-33, FR-34, FR-50 |
 | UT-04 | School portal (mock EBA) | Secondary actor, external system. Provides accounts, assignments, courses, topics and grades through the adapter. | Gives Chiron the school data it needs | FR-10, FR-11, FR-12 |
-| UT-05 | AI providers | Secondary actors, external systems. Language model services called through the gateway. | Generate answers, summaries, quiz questions and study steps | FR-18, FR-21, FR-22, FR-29, FR-36 |
+| UT-05 | AI providers | Secondary actors, external systems. Language model services called through the gateway. | Generate answers, summaries, quiz questions and study steps | FR-18, FR-21, FR-22, FR-29, FR-36, FR-43 |
 | UT-06 | Background worker | Secondary actor, automated. Runs long tasks and the weekly planning run. | Processes uploads, generates summaries and quizzes, creates the weekly plans | FR-01, FR-16, FR-30 |
 
 **Access or role distinctions:**
-Students only see and change their own sources, answers, quizzes and plans. Teachers see the results and AI usage of their assigned students, and only in the subject they teach. Administrators see their assigned students in every subject and are the only role that can change assignments and delete accounts. None of the roles can see another user's uploaded files. The secondary actors have no user interface: the school portal only provides data, the AI providers only receive requests through the gateway, and the background worker runs inside the system.
+Students only change their own sources, answers, quizzes and plans. They can also select the sources that a teacher shared with them and open the cited passages. Teachers see the results and AI usage of their assigned students, and only in the subject they teach. They see quiz results only for the quizzes that they assigned; the other quizzes of a student stay private. Administrators see their assigned students in every subject and are the only role that can change assignments and delete accounts. None of the roles can see another user's uploaded files, except a source that a teacher shared (FR-42). The secondary actors have no user interface: the school portal only provides data, the AI providers only receive requests through the gateway, and the background worker runs inside the system.
 
 ### 3.2 User Scenarios
 
@@ -213,21 +237,21 @@ Elif has a chemistry test on Friday and three PDFs from her teacher. She uploads
 
 **SC-03 — Revising before the test**  
 **Persona:** P-01 — Elif  
-**Related requirements:** FR-01, FR-21, FR-22, FR-23, FR-24, FR-25
+**Related requirements:** FR-01, FR-21, FR-22, FR-23, FR-24, FR-25, FR-46
 
-The night before the test Elif asks for a summary of the two PDFs and a quiz. Chiron shows that both are being prepared. The summary arrives as a PDF she can download, and the quiz has eight multiple-choice questions. After she submits her answers, she sees her score, the right answers and, for each question, the passage it came from. She got the questions on chemical bonds wrong, so she rereads those passages.
+The night before the test Elif asks for a summary of the two PDFs and a quiz. For the summary she chooses the topic chemical bonds and the style exam preparation. Chiron shows that both are being prepared. The summary arrives as a PDF she can download, and the quiz has eight multiple-choice questions. After she submits her answers, she sees her score, the right answers and, for each question, the passage it came from. She got the questions on chemical bonds wrong, so she rereads those passages.
 
 **SC-04 — Following the weekly plan**  
 **Persona:** P-01 — Elif  
-**Related requirements:** FR-27, FR-28, FR-29, FR-30, FR-31
+**Related requirements:** FR-27, FR-28, FR-29, FR-30, FR-31, FR-45, FR-47
 
-On Monday Elif opens her study plan. Chiron has used her latest grades from the portal and lists three weak topics: two where she is below 60%, and one where she has 70% while her class average is 88%. For each one it shows her success rate (and the class average where it applies), how many hours to spend this week and what to do: review the topic, then solve practice questions. The topic where she is weakest gets the most hours. She plans her week around it.
+On Monday Elif opens her study plan. Chiron has used her latest grades from the portal and lists three weak topics: two where she is below 60%, and one where she has 70% while her class average is 88%. For each one it shows her success rate (and the class average where it applies), how many hours to spend this week and what to do: review the topic, then solve practice questions. The topic where she is weakest gets the most hours. A note from her chemistry teacher tells her to start with chemical bonds. She also opens the plan of last week and sees that she completed 75% of its steps. She plans her week around the new plan.
 
 **SC-05 — A teacher checks his classes**  
 **Persona:** P-02 — Murat Bey  
-**Related requirements:** FR-07, FR-32, FR-34
+**Related requirements:** FR-07, FR-32, FR-34, FR-42, FR-43, FR-44, FR-45
 
-Before the next unit Murat Bey opens his dashboard. He sees only the students assigned to him and only in chemistry. The per-topic success rates show that many students are weak in chemical bonds, so he plans a revision lesson. He also checks the AI usage of his students for the last month.
+Before the next unit Murat Bey opens his dashboard. He sees only the students assigned to him and only in chemistry. The per-topic success rates show that many students are weak in chemical bonds, so he plans a revision lesson. He uploads his own notes and shares them with 10-A. He creates a quiz from the notes, removes one question that does not fit and assigns the quiz to the class. Two days later he reads the scores of the class, and he adds a note to the weekly plan of a student who had problems. He also checks the AI usage of his students for the last month.
 
 **SC-06 — The administrator fixes an assignment**  
 **Persona:** P-03 — Ayşe Hanım  
@@ -270,19 +294,22 @@ While Elif is asking a question, the first AI provider stops answering. Chiron s
 | None | None | WBS-4.2 | Internal activity, no user story (processing and question answering tests). | None |
 | US-07 | SC-02 | WBS-4.3 | As a student, I want to upload my course notes and slides (PDF, and Word or PowerPoint if supported) so that I can ask questions about them. | FR-13, FR-14, FR-15, FR-16, FR-17 |
 | US-08 | SC-02 | WBS-4.4 | As a student, I want answers that show which part of my sources they come from so that I can check them. | FR-18, FR-19 |
-| US-09 | SC-02 | WBS-4.5 | As a student, I want to click a citation and read the passage and my earlier questions so that I can study around the answer. | FR-18, FR-20 |
+| US-20 | SC-05 | WBS-4.4 | As a teacher, I want to share my own sources with a class or with chosen students so that they study with the material of the lesson. | FR-42 |
+| US-09 | SC-02 | WBS-4.5 | As a student, I want to click a citation and read the passage and my earlier questions so that I can study around the answer. | FR-18, FR-20, FR-48 |
 | None | None | WBS-5.1 | Internal activity, no user story (summary and quiz design). | None |
 | None | None | WBS-5.2 | Internal activity, no user story (summary and quiz tests). | None |
-| US-10 | SC-03 | WBS-5.3 | As a student, I want a PDF summary of my sources so that I can review them quickly before a test. | FR-21, FR-25 |
+| US-10 | SC-03 | WBS-5.3 | As a student, I want a PDF summary of my sources so that I can review them quickly before a test. | FR-21, FR-25, FR-46 |
 | US-11 | SC-03 | WBS-5.4 | As a student, I want a quiz made from my sources so that I can test myself. | FR-22, FR-24 |
+| US-21 | SC-05 | WBS-5.4 | As a teacher, I want to check and assign a quiz or a summary and see the quiz results so that I know what my students did not understand. | FR-43, FR-44 |
 | US-12 | SC-03 | WBS-5.5 | As a student, I want to solve the quiz and see the right answers with their sources so that I learn from my mistakes. | FR-23 |
 | None | None | WBS-6.1 | Internal activity, no user story (study plan design). | None |
 | None | None | WBS-6.2 | Internal activity, no user story (study planner tests). | None |
 | US-13 | SC-04 | WBS-6.3 | As a student, I want Chiron to find my weak topics every week, also compared with my class, so that I know where to focus. | FR-27, FR-28, FR-30 |
-| US-14 | SC-04 | WBS-6.4 | As a student, I want to see how many hours to spend on each weak topic and what to do so that I can plan my week. | FR-29, FR-31 |
+| US-22 | SC-05 | WBS-6.3 | As a teacher, I want to add a note to the weekly plan of a student so that the student knows where to start. | FR-45 |
+| US-14 | SC-04 | WBS-6.4 | As a student, I want to see how many hours to spend on each weak topic and what to do so that I can plan my week. | FR-29, FR-31, FR-47, FR-49 |
 | None | None | WBS-7.1 | Internal activity, no user story (dashboard tests). | None |
-| US-15 | SC-05 | WBS-7.2 | As a teacher, I want the per-topic success rates of my students so that I can see who needs help. | FR-32 |
-| US-16 | SC-06 | WBS-7.3 | As an administrator, I want to see my students' results in all subjects and their AI usage so that I can follow how the school uses Chiron. | FR-33, FR-34 |
+| US-15 | SC-05 | WBS-7.2 | As a teacher, I want the per-topic success rates of my students so that I can see who needs help. | FR-32, FR-50 |
+| US-16 | SC-06 | WBS-7.3 | As an administrator, I want to see my students' results in all subjects and their AI usage so that I can follow how the school uses Chiron. | FR-33, FR-34, FR-50 |
 | None | None | WBS-8.1 | Internal activity, no user story (gateway design). | None |
 | None | None | WBS-8.2 | Internal activity, no user story (gateway tests). | None |
 | US-17 | SC-08 | WBS-8.3 | As a student, I want to get answers even when one AI provider is down so that I am not stuck before a test. | FR-35, FR-36, FR-37 |
@@ -307,7 +334,7 @@ While Elif is asking a question, the first AI provider stops answering. Chiron s
 | US-18 | SC-07 | WBS-12.3 | As a student, I want a Chiron app on my phone that keeps me logged in so that I can study without a laptop. | FR-38, FR-40 |
 | US-19 | SC-07 | WBS-12.4 | As a student, I want to upload files from my phone, open my summaries there and use the back button so that the app works like the website. | FR-39, FR-41 |
 
-We added a user story ID column so that the `US-##` IDs exist. Internal activities have no user story, scenario or requirement of their own, so those cells say "None". WBS-2.3 has two user stories because it covers both logging in and the administrator's assignments.
+We added a user story ID column so that the `US-##` IDs exist. Internal activities have no user story, scenario or requirement of their own, so those cells say "None". WBS-2.3 has two user stories because it covers both logging in and the administrator's assignments. US-20 to US-22 cover the teacher features of v1.1, so WBS-4.4, WBS-5.4 and WBS-6.3 also have two user stories.
 
 ### 3.3 Use Case Diagrams
 
@@ -348,6 +375,9 @@ flowchart LR
     Stu --> UC06
     Stu --> UC07
     Stu --> UC08
+    Tea --> UC04
+    Tea --> UC06
+    Tea --> UC07
     Tea --> UC09
     Adm --> UC10
     Stu --> UC13
@@ -403,6 +433,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     Stu["Student"]
+    Tea["Teacher"]
     subgraph S["Sources and cited answers"]
         UC04(["UC-04: Upload a source"])
         UC05(["UC-05: Ask a question about my sources"])
@@ -412,6 +443,7 @@ flowchart LR
     Worker["Background worker"]
     Stu --> UC04
     Stu --> UC05
+    Tea --> UC04
     UC04 --> Worker
     UC11 --> AI
     UC05 -.->|«include»| UC11
@@ -419,14 +451,15 @@ flowchart LR
     class UC04,UC05 critical;
 ```
 
-**Functionality covered:** T-04, T-08 / FR-13 to FR-20, FR-35 to FR-37 / UC-04, UC-05, UC-11  
-**Diagram notes:** Uploaded sources are processed by the background worker. Every question goes through UC-11, which applies the token limit and the provider fallback.
+**Functionality covered:** T-04, T-08 / FR-13 to FR-20, FR-35 to FR-37, FR-42, FR-48 / UC-04, UC-05, UC-11  
+**Diagram notes:** Uploaded sources are processed by the background worker. Every question goes through UC-11, which applies the token limit and the provider fallback. A teacher uploads sources to share them; teachers do not ask questions in v1.0.0.
 
 #### 3.3.4 Functionality-Specific Use Case Diagram — Summaries and quizzes
 
 ```mermaid
 flowchart LR
     Stu["Student"]
+    Tea["Teacher"]
     subgraph S["Summaries and quizzes"]
         UC06(["UC-06: Get a summary PDF"])
         UC07(["UC-07: Take a quiz"])
@@ -436,6 +469,8 @@ flowchart LR
     Worker["Background worker"]
     Stu --> UC06
     Stu --> UC07
+    Tea --> UC06
+    Tea --> UC07
     UC06 --> Worker
     UC07 --> Worker
     UC11 --> AI
@@ -443,8 +478,8 @@ flowchart LR
     UC07 -.->|«include»| UC11
 ```
 
-**Functionality covered:** T-05 / FR-21 to FR-26 / UC-06, UC-07  
-**Diagram notes:** Summaries and quizzes are generated as background jobs. Flashcards (FR-26, optional scope) are an alternative flow of UC-07 and are only built if the must-have features are finished.
+**Functionality covered:** T-05 / FR-21 to FR-26, FR-43, FR-46 / UC-06, UC-07  
+**Diagram notes:** Summaries and quizzes are generated as background jobs. A teacher creates them to assign them to students. Flashcards (FR-26, optional scope) are an alternative flow of UC-07 and are only built if the must-have features are finished.
 
 #### 3.3.5 Functionality-Specific Use Case Diagram — Weekly study planner
 
@@ -469,7 +504,7 @@ flowchart LR
     class UC08 critical;
 ```
 
-**Functionality covered:** T-06, T-03, T-08 / FR-27 to FR-31 / UC-08, UC-12, UC-11  
+**Functionality covered:** T-06, T-03, T-08 / FR-27 to FR-31, FR-47, FR-49 / UC-08, UC-12, UC-11  
 **Diagram notes:** The background worker creates the plans every week from the latest grades (UC-12), and the study steps are written by the AI through UC-11; the student reads and follows the plan (UC-08). The dashed arrow only shows that UC-08 depends on the result of UC-12; it is not an include or extend relationship.
 
 #### 3.3.6 Functionality-Specific Use Case Diagram — Dashboards
@@ -486,8 +521,8 @@ flowchart LR
     Adm --> UC10
 ```
 
-**Functionality covered:** T-07 / FR-32 to FR-34 / UC-09, UC-10  
-**Diagram notes:** Teachers see their assigned students in their own subject; administrators see their assigned students in every subject. Both see token usage for a chosen period.
+**Functionality covered:** T-07, T-05, T-06 / FR-32 to FR-34, FR-44, FR-45, FR-50 / UC-09, UC-10  
+**Diagram notes:** Teachers see their assigned students in their own subject; administrators see their assigned students in every subject. Both see token usage for a chosen period. In UC-09 a teacher also reads the results of assigned quizzes and adds notes to weekly plans.
 
 #### 3.3.7 Functionality-Specific Use Case Diagram — Mobile application
 
@@ -522,10 +557,10 @@ flowchart LR
 | T-01 | FR-01 | UC-04, UC-06, UC-07 | SC-02, SC-03 |
 | T-02 | FR-02, FR-03, FR-04, FR-05, FR-06, FR-07, FR-08, FR-09 | UC-01, UC-02, UC-09, UC-10 | SC-01, SC-05, SC-06 |
 | T-03 | FR-10, FR-11, FR-12 | UC-01, UC-02, UC-03, UC-12 | SC-01, SC-04 |
-| T-04 | FR-13, FR-14, FR-15, FR-16, FR-17, FR-18, FR-19, FR-20 | UC-04, UC-05 | SC-02 |
-| T-05 | FR-21, FR-22, FR-23, FR-24, FR-25, FR-26 | UC-06, UC-07 | SC-03 |
-| T-06 | FR-27, FR-28, FR-29, FR-30, FR-31 | UC-08, UC-12 | SC-04 |
-| T-07 | FR-32, FR-33, FR-34 | UC-09, UC-10 | SC-05, SC-06 |
+| T-04 | FR-13, FR-14, FR-15, FR-16, FR-17, FR-18, FR-19, FR-20, FR-42, FR-48 | UC-04, UC-05 | SC-02, SC-05 |
+| T-05 | FR-21, FR-22, FR-23, FR-24, FR-25, FR-26, FR-43, FR-44, FR-46 | UC-06, UC-07, UC-09 | SC-03, SC-05 |
+| T-06 | FR-27, FR-28, FR-29, FR-30, FR-31, FR-45, FR-47, FR-49 | UC-08, UC-09, UC-12 | SC-04, SC-05 |
+| T-07 | FR-32, FR-33, FR-34, FR-50 | UC-09, UC-10 | SC-05, SC-06 |
 | T-08 | FR-35, FR-36, FR-37 | UC-05, UC-11, UC-12 | SC-08 |
 | T-09 | None (deployment is NFR-25) | None (all use cases run on the deployed system) | None |
 | T-10 | None (quality work, covered by the non-functional requirements) | None (internal) | None |
@@ -610,9 +645,10 @@ The administrator is logged in; assignments have been read from the portal data.
 **Alternative flows:**
 
 - **A1 — Delete an account (branches from step 3):**
-  1. The administrator chooses to delete a user and confirms.
-  2. The system deletes the account with its sources and generated material.
-  3. The flow ends; the user can no longer log in.
+  1. The administrator chooses to delete a user.
+  2. The system asks for a confirmation. For a teacher, it says that the shared sources and the quiz assignments of the teacher are also deleted.
+  3. The administrator confirms, and the system deletes the account with its sources and generated material.
+  4. The flow ends; the user can no longer log in.
 - **A2 — Import new accounts (branches from step 1):**
   1. The administrator starts a new import from the portal.
   2. The system adds the accounts that are new, with their assignments, and does not change existing assignments.
@@ -677,12 +713,12 @@ The student sees the courses and topics of the portal data.
 | **Use case ID** | UC-04 |
 | **Use case name** | Upload a source |
 | **Goal / Purpose** | Add course material that Chiron can use for answers, summaries and quizzes. |
-| **Actor(s)** | UT-01; UT-06 (secondary) |
+| **Actor(s)** | UT-01, UT-02; UT-06 (secondary) |
 | **Related Project Plan task(s)** | T-04, T-01 |
-| **Related functional requirement(s)** | FR-01, FR-13, FR-14, FR-15, FR-16, FR-17 |
+| **Related functional requirement(s)** | FR-01, FR-13, FR-14, FR-15, FR-16, FR-17, FR-42 |
 
 **Pre-condition(s):**  
-The student is logged in and has opened one of their courses.
+The user is logged in and has opened a course: a student one of their courses, a teacher a course of their subject.
 
 **Main success flow:**
 
@@ -698,6 +734,10 @@ The student is logged in and has opened one of their courses.
   1. The student chooses to delete one of their sources and confirms.
   2. The system deletes it and stops using it in answers, summaries and quizzes.
   3. The flow ends.
+- **A2 — A teacher shares a source (branches from step 1):**
+  1. The teacher opens a course of their subject, selects a file and chooses a class or assigned students.
+  2. The flow continues at step 2.
+  3. When the source is ready, the chosen students can select it, but they cannot delete or download it.
 
 **Exception / error flows (if applicable):**
 
@@ -721,7 +761,7 @@ The source is stored, processed and can be selected in the course.
 | **Goal / Purpose** | Get an answer that is based on one's own sources and can be checked. |
 | **Actor(s)** | UT-01; UT-05 (secondary) |
 | **Related Project Plan task(s)** | T-04, T-08 |
-| **Related functional requirement(s)** | FR-18, FR-19, FR-20 |
+| **Related functional requirement(s)** | FR-18, FR-19, FR-20, FR-48 |
 
 **Pre-condition(s):**  
 The student is logged in and has at least one ready source in the course.
@@ -741,6 +781,10 @@ The student is logged in and has at least one ready source in the course.
   1. No passage fits the question.
   2. The system tells the student that the selected sources do not contain an answer.
   3. The flow ends without an AI answer.
+- **A2 — Follow-up question (branches from step 6):**
+  1. The student asks a follow-up question in the same conversation.
+  2. The system also uses the earlier questions and answers of the conversation to understand the question.
+  3. The flow continues at step 2.
 
 **Exception / error flows (if applicable):**
 
@@ -762,12 +806,12 @@ The student has an answer with working citations, saved in the course history.
 | **Use case ID** | UC-06 |
 | **Use case name** | Get a summary PDF |
 | **Goal / Purpose** | Review the selected sources quickly with a summary to download. |
-| **Actor(s)** | UT-01; UT-05, UT-06 (secondary) |
+| **Actor(s)** | UT-01, UT-02; UT-05, UT-06 (secondary) |
 | **Related Project Plan task(s)** | T-05, T-01 |
-| **Related functional requirement(s)** | FR-01, FR-21, FR-25 |
+| **Related functional requirement(s)** | FR-01, FR-21, FR-25, FR-43, FR-46 |
 
 **Pre-condition(s):**  
-The student is logged in and has at least one ready source in the course.
+The user is logged in and has at least one ready source in the course.
 
 **Main success flow:**
 
@@ -783,6 +827,13 @@ The student is logged in and has at least one ready source in the course.
   1. The student closes the page while the job runs.
   2. The job continues; the summary is waiting in the course when the student comes back.
   3. The flow continues at step 4.
+- **A2 — Options for the summary (branches from step 1):**
+  1. The student chooses topics of the course, a style (quick review, detailed or exam preparation) or writes an own instruction.
+  2. The flow continues at step 2; the summary follows the options and still uses only the selected sources.
+- **A3 — A teacher shares a summary (branches from step 1):**
+  1. The teacher selects own sources and chooses a class or assigned students.
+  2. The flow continues at step 2; the tokens count for the teacher.
+  3. The chosen students can download the summary when it is ready.
 
 **Exception / error flows (if applicable):**
 
@@ -803,12 +854,12 @@ A summary PDF of the selected sources is available in the course.
 | **Use case ID** | UC-07 |
 | **Use case name** | Take a quiz |
 | **Goal / Purpose** | Test oneself on the selected sources and learn from the mistakes. |
-| **Actor(s)** | UT-01; UT-05, UT-06 (secondary) |
+| **Actor(s)** | UT-01, UT-02; UT-05, UT-06 (secondary) |
 | **Related Project Plan task(s)** | T-05, T-01 |
-| **Related functional requirement(s)** | FR-22, FR-23, FR-24, FR-25, FR-26 |
+| **Related functional requirement(s)** | FR-22, FR-23, FR-24, FR-25, FR-26, FR-43 |
 
 **Pre-condition(s):**  
-The student is logged in and has at least one ready source in the course.
+The user is logged in and has at least one ready source in the course.
 
 **Main success flow:**
 
@@ -824,6 +875,12 @@ The student is logged in and has at least one ready source in the course.
   1. If the optional flashcards are built, the student can ask for flashcards instead.
   2. The system generates flashcards with their source passages.
   3. The flow ends.
+- **A2 — A teacher assigns a quiz (branches from step 1):**
+  1. The teacher selects own sources and asks for a quiz.
+  2. The system generates a draft that only the teacher sees; the tokens count for the teacher.
+  3. The teacher reads the questions with the correct answers and removes questions or generates the whole quiz again.
+  4. The teacher assigns the quiz to a class or to assigned students, with a due date if necessary.
+  5. Each chosen student gets the quiz; the flow continues at step 3 for the student.
 
 **Exception / error flows (if applicable):**
 
@@ -846,7 +903,7 @@ The quiz result is saved and the student has seen the correct answers with their
 | **Goal / Purpose** | Know which topics to study this week, for how long and how. |
 | **Actor(s)** | UT-01 |
 | **Related Project Plan task(s)** | T-06 |
-| **Related functional requirement(s)** | FR-27, FR-28, FR-29, FR-31 |
+| **Related functional requirement(s)** | FR-27, FR-28, FR-29, FR-31, FR-45, FR-47, FR-49 |
 
 **Pre-condition(s):**  
 The student is logged in; the weekly planning run (UC-12) has created the plan for this week.
@@ -863,7 +920,27 @@ The student is logged in; the weekly planning run (UC-12) has created the plan f
 
 - **A1 — No weak topics (branches from step 2):**
   1. The student has no topic below 60% and none far below the class average.
-  2. The system says there are no weak topics this week and suggests a quiz from the student's sources.
+  2. The system says there are no weak topics this week and suggests a quiz from the student's sources. With FR-49, it also shows a maintenance plan.
+  3. The flow ends.
+- **A2 — Past weeks (branches from step 1):**
+  1. The student opens the plan of a past week.
+  2. The system shows this plan and the percentage of its completed steps.
+  3. The flow ends.
+- **A3 — More hours than the cap (branches from step 3):**
+  1. The weak topics need more hours than the weekly cap of the student.
+  2. The system plans the most important topics within the cap and shows the other topics as postponed.
+  3. The flow continues at step 4.
+- **A4 — Teacher note (branches from step 3):**
+  1. A teacher added a note to the plan of this week (UC-09 A3).
+  2. The system shows the note with the name of the teacher.
+  3. The flow continues at step 4.
+- **A5 — Mark a step as completed (branches from step 4):**
+  1. The student marks a step as completed.
+  2. The system saves this and updates the percentage of completed steps.
+  3. The flow ends.
+- **A6 — Set the hour cap (branches from step 1):**
+  1. The student sets the weekly hour cap.
+  2. The system saves the cap and uses it for the planning runs (UC-12).
   3. The flow ends.
 
 **Exception / error flows (if applicable):**
@@ -886,8 +963,8 @@ The student sees this week's plan with hours and steps for each weak topic.
 | **Use case name** | Monitor my students |
 | **Goal / Purpose** | See which students need help in which topic of one's subject. |
 | **Actor(s)** | UT-02 |
-| **Related Project Plan task(s)** | T-07, T-02 |
-| **Related functional requirement(s)** | FR-07, FR-32, FR-34 |
+| **Related Project Plan task(s)** | T-07, T-02, T-05, T-06 |
+| **Related functional requirement(s)** | FR-07, FR-32, FR-34, FR-44, FR-45, FR-50 |
 
 **Pre-condition(s):**  
 The teacher is logged in and has assigned students.
@@ -895,7 +972,7 @@ The teacher is logged in and has assigned students.
 **Main success flow:**
 
 1. **Actor:** Opens the dashboard.
-2. **System:** Shows the assigned students with their success rates per topic in the teacher's subject.
+2. **System:** Shows the assigned students with their success rates per topic in the teacher's subject. With FR-50, it also shows the trend and the average score of assigned quizzes.
 3. **Actor:** Chooses a period for the AI usage.
 4. **System:** Shows the AI usage of the assigned students for that period: the breakdown for the teacher's own subject and the overall monthly quota percentage of each student. It shows the anonymous school average of the own subject only when at least 15 students have data. The teacher can export the report as CSV.
 
@@ -904,6 +981,14 @@ The teacher is logged in and has assigned students.
 - **A1 — No assigned students (branches from step 2):**
   1. The teacher has no assigned students.
   2. The system says so and suggests contacting the administrator.
+  3. The flow ends.
+- **A2 — Results of an assigned quiz (branches from step 2):**
+  1. The teacher opens a quiz that they assigned.
+  2. The system shows who submitted the quiz, the score of each student and the results for each topic and each question.
+  3. The flow ends.
+- **A3 — Add a note to a weekly plan (branches from step 2):**
+  1. The teacher opens an assigned student and writes a note for the weekly plan.
+  2. The system saves the note for the subject of the teacher and shows it in the plan of the student (UC-08 A4).
   3. The flow ends.
 
 **Exception / error flows (if applicable):**
@@ -927,7 +1012,7 @@ The teacher has seen the results and AI usage of only their own students.
 | **Goal / Purpose** | Follow the results and AI usage of one's students in every subject. |
 | **Actor(s)** | UT-03 |
 | **Related Project Plan task(s)** | T-07, T-02 |
-| **Related functional requirement(s)** | FR-07, FR-33, FR-34 |
+| **Related functional requirement(s)** | FR-07, FR-33, FR-34, FR-50 |
 
 **Pre-condition(s):**  
 The administrator is logged in and has assigned students.
@@ -935,7 +1020,7 @@ The administrator is logged in and has assigned students.
 **Main success flow:**
 
 1. **Actor:** Opens the dashboard.
-2. **System:** Shows the assigned students with their success rates per topic in all subjects.
+2. **System:** Shows the assigned students with their success rates per topic in all subjects. With FR-50, it also shows the trend and the average score of assigned quizzes.
 3. **Actor:** Filters by subject or class and chooses a period.
 4. **System:** Shows the filtered results and the token usage for that period in all assigned courses. It shows the anonymous school average only when at least 15 students have data. The administrator can export the report as CSV.
 
@@ -961,18 +1046,18 @@ The administrator has seen the results and AI usage of their students.
 | **Use case ID** | UC-11 |
 | **Use case name** | Answer an AI request within the limits |
 | **Goal / Purpose** | Get an AI answer even if a provider fails, without going over the cost limits. |
-| **Actor(s)** | UT-01 (through UC-05, UC-06, UC-07), UT-06 (through UC-12); UT-05 (secondary) |
+| **Actor(s)** | UT-01 (through UC-05, UC-06, UC-07), UT-02 (through UC-06, UC-07), UT-06 (through UC-12); UT-05 (secondary) |
 | **Related Project Plan task(s)** | T-08 |
-| **Related functional requirement(s)** | FR-35, FR-36, FR-37 |
+| **Related functional requirement(s)** | FR-35, FR-36, FR-37, FR-43 |
 
 **Pre-condition(s):**  
-A use case has sent an AI request for a student (a logged-in student, or the weekly planning run for a student).
+A use case has sent an AI request for a user (a logged-in student or teacher, or the weekly planning run for a student).
 
 **Main success flow:**
 
-1. **System:** Checks the student's monthly token limit.
+1. **System:** Checks the monthly token limit of the user.
 2. **System:** Sends the request to the first AI provider.
-3. **System:** Receives the answer and records the tokens used for the student.
+3. **System:** Receives the answer and records the tokens used for the user.
 4. **System:** Returns the answer to the use case that sent the request.
 
 **Alternative flows:**
@@ -984,7 +1069,7 @@ A use case has sent an AI request for a student (a logged-in student, or the wee
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Limit reached (occurs at step 1):** The student has used their monthly limit; the system does not send the request and returns the limit message with the reset date.
+- **E1 — Limit reached (occurs at step 1):** The user has used their monthly limit; the system does not send the request and returns the limit message with the reset date.
 - **E2 — All providers fail (occurs at step 2):** No provider answers; the system returns an error message to the use case.
 
 **Post-condition(s):**  
@@ -1004,7 +1089,7 @@ The request is answered or refused with a clear reason, and its token usage is r
 | **Goal / Purpose** | Give every student a new plan at the start of each week based on their latest grades. |
 | **Actor(s)** | UT-06; UT-04, UT-05 (secondary) |
 | **Related Project Plan task(s)** | T-06, T-03, T-08 |
-| **Related functional requirement(s)** | FR-11, FR-27, FR-28, FR-29, FR-30 |
+| **Related functional requirement(s)** | FR-11, FR-27, FR-28, FR-29, FR-30, FR-49 |
 
 **Pre-condition(s):**  
 It is the start of a new week.
@@ -1023,6 +1108,10 @@ It is the start of a new week.
   1. The worker cannot read new grades.
   2. It uses the latest grades it has and notes the date in the plan.
   3. The flow continues at step 3.
+- **A2 — Hour cap or no weak topic (branches from step 4):**
+  1. The weak topics need more hours than the cap of the student, or the student has no weak topic.
+  2. The system postpones the topics over the cap, or creates a maintenance plan (FR-49).
+  3. The flow continues at step 5.
 
 **Exception / error flows (if applicable):**
 

@@ -11,7 +11,7 @@
 This note describes how Chiron controls access and how it handles personal data (KVKK).
 It builds on the [architecture note](architecture.md), the [API contract](../../contracts/openapi.yaml), the [portal data design](portal-data.md) and the database design (`database.md`, PR #48).
 
-Requirements: FR-02 to FR-09, FR-17, FR-40, NFR-01 to NFR-07.
+Requirements: FR-02 to FR-09, FR-17, FR-40, FR-42 to FR-45, NFR-01 to NFR-07.
 Items marked **Proposal** are not decided yet. The review of this PR decides them.
 
 ## 1. Decisions
@@ -26,6 +26,8 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | Login and activate have a rate limit for each portal ID and for each IP address. | 4 | Burak, 21.11.2026 (proposal by Metin) |
 | CORS allows only a fixed list of origins. | 5 | Burak, 21.11.2026 |
 | An account deletion deletes the database rows at once. A background job deletes the files. | 7.4 | Burak, 21.11.2026 |
+| The deletion of a teacher also deletes the shared sources and the quiz assignments of the teacher. The deletion dialog tells the administrator this before the deletion. | 7.4 | Burak, 21.12.2026 (#215, decision 4) |
+| Teachers cannot ask Chiron questions in v1.0.0. The team can add this later. | 6.2 | Burak, 21.12.2026 (#215, decision 2) |
 | A later import adds a deleted user again as a new account. Chiron keeps no list of deleted users. | 7.4 | Burak, 16.11.2026 (database design) |
 
 ## 2. Passwords (FR-02, FR-03, NFR-01)
@@ -147,9 +149,11 @@ Two tabs of one browser can refresh with the same token at the same time. So the
 |---|---|---|---|
 | Own account (`/me`, token usage, logout) | Yes | Yes (no token usage) | Yes (no token usage) |
 | Courses, units, topics, own grades | Own courses | No | No |
-| Sources, files, passages | Own sources | No | No |
-| Questions, summaries, quizzes, jobs | Own | No | Own import jobs |
-| Study plan | Own | No | No |
+| Sources, files, passages | Own sources. Sources that a teacher shared with the student: select them and open cited passages, but no change, deletion or download (FR-42). | Own sources only. Share them with a class or with assigned students, own subject only (FR-42). | No |
+| Questions | Own | No (#215, decision 2) | No |
+| Summaries, quizzes, jobs | Own, and the ones that a teacher assigned to the student | Own. Assign them to a class or to assigned students, own subject only (FR-43). | Own import jobs |
+| Results of assigned quizzes | Own | Only quizzes that the teacher assigned (FR-44) | Only the average score of each assigned student (FR-50) |
+| Study plan | Own | No. Add a note for assigned students, own subject only (FR-45). | No |
 | Per-topic success rates of students | No | Assigned students, own subject only | Assigned students, all subjects |
 | Token usage of students | No | Assigned students: own subject, and the overall monthly quota percentage. The anonymous school average of the own subject only when at least 15 students have data. | Assigned students, all courses. The anonymous school average only when at least 15 students have data. |
 | Activation and reset codes | No | Create for assigned students | Create for students and teachers of own group |
@@ -157,7 +161,10 @@ Two tabs of one browser can refresh with the same token at the same time. So the
 | Portal import | No | No | Yes |
 | Delete an account | No | No | Students and teachers of own group. Not administrators. |
 
-- **Nobody** sees the uploaded files, the questions or the answers of another user. Teachers and administrators see only success rates and token totals.
+- **Nobody** sees the uploaded files, the questions or the answers of another user, with two exceptions:
+  - A student can select a source that a teacher shared with the student and open its cited passages (FR-42).
+  - A teacher sees the results of a quiz that the teacher assigned (FR-44). The quizzes that a student makes for self-study stay private.
+- For all other data, teachers and administrators see only success rates, average scores of assigned quizzes (FR-50) and token totals.
 - "Assigned students" of a teacher come from `student_teachers`. "Assigned students" of an administrator come from `student_administrators` (architecture note, section 4.1).
 
 WBS-2.2 writes one authorization test for each row and each role, including access to another user's data.
@@ -178,6 +185,8 @@ WBS-2.2 writes one authorization test for each row and each role, including acce
 | Questions and answers | Question history | FR-20 | Account deletion. A source deletion deletes the citations of the source. |
 | Summaries, quizzes, quiz answers and scores | Study material | FR-21 to FR-24 | Account deletion |
 | Study plans | Weekly plan | FR-29, FR-30 | Account deletion |
+| Shared sources and quiz assignments of a teacher | Material and quizzes for the students | FR-42 to FR-44 | Source deletion (shared source); deletion of the teacher account |
+| Notes of a teacher in a study plan | Guidance for the student | FR-45 | Deletion of the student account or of the teacher account |
 | Token usage records | Dashboards and the monthly limit | FR-34, FR-35, FR-37 | Account deletion |
 
 Chiron does not keep e-mail addresses, national ID numbers, birth dates or phone numbers. The portal data does not have them (portal data design, section 3.2).
@@ -206,6 +215,14 @@ The AI providers receive the question, the passages of the selected sources and 
   2. In the same transaction, the API writes the storage keys of the user's files to the table `storage_deletions`. The table has no link to the user.
   3. A job deletes the files from Cloud Storage (WBS-4.3). If it fails, the keys stay, and the next run tries again.
   4. The API returns `204` after step 2. The contract does not change.
+- **Deletion of a teacher (#215, decision 4):** the same steps. They also delete data that students use:
+  - the sources that the teacher shared, with their files and passages,
+  - the quiz assignments of the teacher and their results for the teacher,
+  - the summaries that the teacher shared and the notes of the teacher in study plans. The schema of #200 deletes them with the teacher (`ON DELETE CASCADE`).
+
+  The deletion dialog (`UI-09`, #195) must name the shared sources and the quiz assignments before the administrator confirms.
+  The accounts of the students stay. Their answers, summaries and quiz copies also stay, but they lose the citations of the deleted sources. The quiz copies no longer count as assigned quizzes.
+  **Proposal** for #185: a quiz copy does not use the job of the teacher. The deletion of the teacher deletes the jobs of the teacher, and the deletion of a job deletes its quizzes (`quizzes.job_id`). For example, each copy gets a job of the student.
 - **Source deletion (FR-17):** the same steps for one source.
 - **Database change (WBS-2.3):** migration `0005` adds the table `storage_deletions`. It replaces the plan of a job with the keys (decision by Burak, 14.12.2026; [assignments note](assignments.md), section 3).
 - **Later imports:** a later import adds a deleted user again as a new account that is not active (database design, section 1).
