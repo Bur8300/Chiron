@@ -10,6 +10,7 @@ from app.ai.generation import PromptPassage
 from app.ai.prompts.quiz import (
     PromptTopic,
     quiz_messages,
+    target_difficulty_slots,
     target_question_count,
     topics_block,
 )
@@ -275,3 +276,115 @@ def test_parse_quiz_accepts_fenced_json_bracketed_refs_truncates_to_10_and_shuff
 def test_parse_quiz_rejects_malformed_or_ungrounded_payloads(raw_text: str) -> None:
     with pytest.raises(InvalidQuiz):
         parse_quiz(raw_text, _passages(4), _topics())
+
+
+@pytest.mark.parametrize("count", [5, 6, 7, 8, 9, 10])
+@pytest.mark.parametrize("profile", ["balanced", "easy", "medium", "hard"])
+def test_target_difficulty_slots_sum_to_count_and_match_profile(profile: str, count: int) -> None:
+    slots = target_difficulty_slots(profile, count)  # type: ignore[arg-type]
+    assert sum(slots.values()) == count
+    assert set(slots) == {"easy", "medium", "hard"}
+    if profile == "balanced":
+        assert all(v >= 1 for v in slots.values())
+    elif profile == "easy":
+        assert slots["hard"] == 0 and slots["easy"] > slots["medium"]
+    elif profile == "medium":
+        assert slots["medium"] >= count // 2
+    elif profile == "hard":
+        assert slots["easy"] == 0 and slots["hard"] > slots["medium"]
+
+
+def test_quiz_messages_include_bloom_rubric_example_and_difficulty_profile() -> None:
+    messages = quiz_messages(
+        "Kimya 10",
+        list(_passages(4).values()),
+        list(_topics().values()),
+        target_count=6,
+        difficulty_profile="hard",
+    )
+    assert "Bloom's Taxonomy" in messages[0]["content"]
+    assert "<example>" in messages[0]["content"]
+    assert "Difficulty profile: hard (easy=0, medium=2, hard=4)" in messages[1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("profile", "difficulties"),
+    [
+        ("balanced", ["easy", "easy", "medium", "medium", "hard", "hard"]),
+        ("easy", ["easy", "easy", "easy", "easy", "medium", "medium"]),
+        ("medium", ["easy", "medium", "medium", "medium", "medium", "hard"]),
+        ("hard", ["medium", "medium", "hard", "hard", "hard", "hard"]),
+    ],
+)
+def test_parse_quiz_accepts_valid_bloom_distributions(
+    profile: str, difficulties: list[str]
+) -> None:
+    payload = {
+        "questions": [
+            {**_raw_question(idx), "difficulty": diff}
+            for idx, diff in enumerate(difficulties, start=1)
+        ]
+    }
+    parsed = parse_quiz(
+        json.dumps(payload, ensure_ascii=False),
+        _passages(4),
+        _topics(),
+        rng=random.Random(7),
+        difficulty_profile=profile,  # type: ignore[arg-type]
+    )
+    assert [q.difficulty for q in parsed] == difficulties
+
+
+@pytest.mark.parametrize(
+    ("profile", "difficulties"),
+    [
+        ("balanced", ["easy", "easy", "easy", "easy", "easy", "medium"]),
+        ("balanced", ["easy", "medium", "medium", "medium", "medium", "medium"]),
+        ("easy", ["easy", "easy", "easy", "easy", "medium", "hard"]),
+        ("easy", ["easy", "medium", "medium", "medium", "medium", "medium"]),
+        ("medium", ["easy", "easy", "medium", "medium", "hard", "hard"]),
+        ("hard", ["easy", "medium", "hard", "hard", "hard", "hard"]),
+        ("hard", ["medium", "medium", "medium", "medium", "hard", "hard"]),
+    ],
+)
+def test_parse_quiz_rejects_mismatched_bloom_distributions(
+    profile: str, difficulties: list[str]
+) -> None:
+    payload = {
+        "questions": [
+            {**_raw_question(idx), "difficulty": diff}
+            for idx, diff in enumerate(difficulties, start=1)
+        ]
+    }
+    with pytest.raises(InvalidQuiz):
+        parse_quiz(
+            json.dumps(payload, ensure_ascii=False),
+            _passages(4),
+            _topics(),
+            difficulty_profile=profile,  # type: ignore[arg-type]
+        )
+
+
+def test_parse_quiz_rejects_missing_or_invalid_difficulty_when_profile_required() -> None:
+    missing = {"questions": [_raw_question(idx) for idx in range(1, 6)]}
+    with pytest.raises(InvalidQuiz, match="difficulty"):
+        parse_quiz(
+            json.dumps(missing, ensure_ascii=False),
+            _passages(4),
+            _topics(),
+            difficulty_profile="balanced",
+        )
+
+    invalid_tier = {
+        "questions": [
+            {**_raw_question(idx), "difficulty": "extreme" if idx == 1 else "easy"}
+            for idx in range(1, 6)
+        ]
+    }
+    with pytest.raises(InvalidQuiz):
+        parse_quiz(
+            json.dumps(invalid_tier, ensure_ascii=False),
+            _passages(4),
+            _topics(),
+            difficulty_profile="easy",
+        )

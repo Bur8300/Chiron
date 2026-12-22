@@ -47,6 +47,7 @@ def sample_questions(count: int = 6, passage_count: int = PASSAGE_COUNT) -> dict
                 "text": f"Soru {n}: Kimya temel kavramı nedir?",
                 "topic_ref": f"T{(n % 2) + 1}",
                 "passage_ref": f"P{(n % passage_count) + 1}",
+                "difficulty": ("easy", "medium", "hard")[n % 3],
                 "options": [
                     {"text": f"Doğru {n}", "is_correct": True},
                     {"text": f"Yanlış {n}a", "is_correct": False},
@@ -208,7 +209,7 @@ def test_worker_maps_ai_unavailable_token_limit_and_source_deleted_errors(client
 
 
 def test_worker_retry_of_failed_quiz_succeeds_when_sources_are_ready(client, db, fake_llm):
-    fake_llm.reply(PRIMARY_MODEL, "bad", "still bad", as_json(sample_questions(5, 4)))
+    fake_llm.reply(PRIMARY_MODEL, "bad", "still bad", "third bad", as_json(sample_questions(5, 4)))
     quiz = start(client, source_ids=[SOURCE_A]).json()
 
     run_job(quiz["job"]["id"])
@@ -222,6 +223,28 @@ def test_worker_retry_of_failed_quiz_succeeds_when_sources_are_ready(client, db,
     assert job_of(client, quiz)["status"] == "done"
     body = client.get(f"/api/v1/quizzes/{quiz['id']}", headers=headers()).json()
     assert len(body["questions"]) == 5
+
+
+def test_worker_recovers_on_second_corrective_retry_and_records_course_usage(client, db, fake_llm):
+    fake_llm.reply(PRIMARY_MODEL, "not json", '{"questions": []}', as_json(sample_questions(6)))
+    quiz = start(client).json()
+
+    run_job(quiz["job"]["id"])
+
+    assert job_of(client, quiz)["status"] == "done"
+    assert len(fake_llm.requests) == 3
+    assert all(
+        req.body.get("response_format") == {"type": "json_object"} for req in fake_llm.requests
+    )
+    usage_rows = db(
+        f"SELECT purpose, course_id::text FROM token_usage WHERE job_id = '{quiz['job']['id']}'"
+    )
+    assert len(usage_rows) == 3
+    assert all((row["purpose"], row["course_id"]) == ("quiz", COURSE) for row in usage_rows)
+    body = client.get(f"/api/v1/quizzes/{quiz['id']}", headers=headers()).json()
+    assert body["difficulty_profile"] == "balanced"
+    assert body["assignment_id"] is None
+    assert {q["difficulty"] for q in body["questions"]} == {"easy", "medium", "hard"}
 
 
 def test_worker_marks_timeout_when_deadline_too_short_for_gateway(client, db, fake_llm):
