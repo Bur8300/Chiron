@@ -209,6 +209,34 @@ def test_search_uses_only_the_selected_ready_sources_of_the_student(db):
     assert [p.source_id for p in found] == [PDF]
 
 
+def test_search_finds_a_shared_source_only_for_its_students(db):
+    """FR-42. The class share reaches only the assigned students of the teacher (FR-07)."""
+    teacher, shared = uuid.uuid4(), uuid.uuid4()
+    db(
+        "INSERT INTO users (id, portal_id, role, first_name, last_name, subject_id) "
+        f"VALUES ('{teacher}', 'OGT-2001', 'teacher', 'Murat', 'Ercan', '{SUBJECT}')",
+        "INSERT INTO student_teachers (student_id, course_id, teacher_id) "
+        f"VALUES ('{STUDENT}', '{COURSE}', '{teacher}')",
+        "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
+        f"storage_key, status) VALUES ('{shared}', '{teacher}', '{COURSE}', 'ders.pdf', 'pdf', "
+        "1000, 'key-shared', 'ready')",
+        "INSERT INTO source_shares (source_id, course_id, shared_by, class_id) "
+        f"VALUES ('{shared}', '{COURSE}', '{teacher}', '{CLASS}')",
+    )
+    add_passage(db, shared, 1, "öğretmen notu", unit(0), page=1)
+    search = retriever(FakeEmbedder(unit(0)), FakeReranker({"öğretmen notu": 1.0}))
+
+    async def both() -> tuple[list, list]:  # In one event loop: the engine belongs to it.
+        return (
+            await search.find(STUDENT, [shared], QUESTION),
+            await search.find(OTHER_STUDENT, [shared], QUESTION),
+        )
+
+    found, not_assigned = asyncio.run(both())
+    assert [p.source_id for p in found] == [shared]
+    assert not_assigned == []
+
+
 def test_passages_without_an_embedding_are_not_searched(db):
     add_passage(db, PDF, 1, "vektörsüz", None, page=1)
     reranker = FakeReranker({"vektörsüz": 1.0})

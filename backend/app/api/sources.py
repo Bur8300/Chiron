@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, or_, select
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
@@ -18,8 +18,9 @@ from app.ai.rag.errors import MESSAGES, STORAGE_UNAVAILABLE
 from app.ai.rag.office import detect_format
 from app.api.deps import OwnCourse, Session, Student
 from app.api.problems import ProblemError
-from app.db.models import MAX_SOURCE_BYTES, Job, Source, StorageDeletion
+from app.db.models import MAX_SOURCE_BYTES, Job, Source, StorageDeletion, User
 from app.services.deletion import record_files
+from app.services.sources.access import usable_by
 from app.services.storage import StorageError, get_storage, new_source_key
 from app.worker import queue
 
@@ -31,6 +32,13 @@ MAX_BODY_BYTES = MAX_SOURCE_BYTES + 64 * 1024
 MAX_FILE_NAME = 255  # sources.file_name
 
 log = logging.getLogger(__name__)
+
+
+class TeacherRef(BaseModel):
+    """Contract schema `TeacherRef`."""
+
+    id: uuid.UUID
+    full_name: str
 
 
 class SourceOut(BaseModel):
@@ -47,6 +55,7 @@ class SourceOut(BaseModel):
     failure_code: str | None
     failure_message: str | None
     job_id: uuid.UUID | None
+    shared_by: TeacherRef | None = None
     created_at: datetime
 
 
@@ -86,6 +95,25 @@ async def get_own_source(source_id: uuid.UUID, user: Student, session: Session) 
 
 
 OwnSource = Annotated[Source, Depends(get_own_source)]
+
+
+def _visible(student_id: uuid.UUID) -> Select[tuple[Source, User]]:
+    """The own sources in each state, and the shared sources that are `ready`. With the owner."""
+    return (
+        select(Source, User)
+        .join(User, User.id == Source.student_id)
+        .where(
+            usable_by(student_id),
+            or_(Source.student_id == student_id, Source.status == "ready"),
+        )
+    )
+
+
+def _out(source: Source, owner: User, student_id: uuid.UUID) -> SourceOut:
+    out = SourceOut.model_validate(source)
+    if owner.id != student_id:
+        out.shared_by = TeacherRef(id=owner.id, full_name=f"{owner.first_name} {owner.last_name}")
+    return out
 
 
 async def _read_upload(request: Request) -> tuple[str, bytes]:
@@ -195,18 +223,22 @@ async def upload_source(
 
 
 @router.get("/courses/{course_id}/sources", response_model=list[SourceOut])
-async def list_sources(course: OwnCourse, user: Student, session: Session) -> list[Source]:
-    sources = await session.scalars(
-        select(Source)
-        .where(Source.student_id == user.id, Source.course_id == course.id)
+async def list_sources(course: OwnCourse, user: Student, session: Session) -> list[SourceOut]:
+    rows = await session.execute(
+        _visible(user.id)
+        .where(Source.course_id == course.id)
         .order_by(Source.created_at.desc(), Source.id)
     )
-    return list(sources)
+    return [_out(source, owner, user.id) for source, owner in rows]
 
 
 @router.get("/sources/{source_id}", response_model=SourceOut)
-async def get_source(source: OwnSource) -> Source:
-    return source
+async def get_source(source_id: uuid.UUID, user: Student, session: Session) -> SourceOut:
+    row = (await session.execute(_visible(user.id).where(Source.id == source_id))).one_or_none()
+    if row is None:
+        raise _not_found()
+    source, owner = row
+    return _out(source, owner, user.id)
 
 
 @router.delete("/sources/{source_id}", status_code=204)
