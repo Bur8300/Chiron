@@ -27,12 +27,13 @@
 | Working copy | 2026-12-16 | Abdullah Faruk Özbek | FR-13, FR-15, UI-03, source upload | Proposed update | Apply the [6 December team decision](design/rag.md#11-changes-needed-in-other-documents) of 32,000,000 bytes per file. Keep the limit of 20 sources per course. |
 | Working copy | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | FR-02, FR-34, NFR-09, UC-01, UC-09, UC-10, US-05, UI-01, UI-10 | Updated | Single-use activation and password-reset codes (#183); course-level token analytics with the anonymous school average and CSV export (#189); 20-second answer start (team decision, #158). |
 | Working copy | 2026-12-20 | Burak Emre Polat | FR-34, UC-09 | Updated | Teachers also see the anonymous school average of their own subject on UI-10 (Product Owner decision). |
+| Working copy | 2026-12-22 | Burak Emre Polat | FR-35, FR-37, FR-42 to FR-50, NFR-07, UC-02, UC-04 to UC-12, SC-03 to SC-05, US-09, US-10, US-14 to US-16, US-20 to US-22, UI-03 to UI-09, 5.1 | Added | Requirements for the teacher features and the other v1.1 features (Product Owner decisions of 21.12.2026, #215). FR-35 and FR-37 also cover teachers. |
 
 ---
 
 ## 1. Introduction
 
-Chiron is an AI study assistant for EBA-like Turkish school portals. Students get cited answers, summary PDFs, quizzes and weekly plans from their sources; teachers and administrators follow results and AI usage. It runs on the web, Android and iOS.
+Chiron is an AI study assistant for EBA-like Turkish school portals. Students get cited answers, summary PDFs, quizzes and weekly plans from their sources; teachers and administrators follow results and AI usage. Teachers also share sources, assign quizzes and summaries, and add plan notes. It runs on the web, Android and iOS.
 
 This document extends our Requirements Specification with screens (Section 4) and data models and flows (Section 5), keeping all IDs of the specification and Project Plan v1.1. "Shall" marks mandatory, "should" desirable and "could" optional requirements.
 
@@ -78,18 +79,28 @@ This document extends our Requirements Specification with screens (Section 4) an
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in their subject. | Must | All and only assigned students (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | All and only assigned students (WBS-7.1) |
 | FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators their assigned students' token usage for a chosen period with course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses; both roles see an anonymous school average when at least 15 students have data in it; for a teacher, the average and the 15 students cover only the teacher's own subject) and CSV export. | Must | Totals, course breakdowns and CSV exports match recorded usage and respect FR-07 |
-| FR-35 | T-08 | D-02 | The system shall record the token usage of every AI request with the student who made it. | Must | Each test request is recorded (WBS-8.2) |
+| FR-35 | T-08 | D-02 | The system shall record the token usage of every AI request with the student or teacher who made it. | Must | Each test request is recorded (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when one fails, rate-limits or times out, without user action. | Must | A mocked failure is still answered (WBS-8.2) |
-| FR-37 | T-08 | D-02 | The system shall refuse AI requests of a student over the monthly token limit and say when the limit resets. | Must | No request is sent (WBS-8.2) |
+| FR-37 | T-08 | D-02 | The system shall refuse AI requests of a student or teacher over the monthly token limit and say when the limit resets. | Must | No request is sent (WBS-8.2) |
 | FR-38 | T-12 | D-08 | The system shall provide Android and iOS apps with the same functions, roles and accounts as the web application. | Must | Smoke tests (WBS-12.2, WBS-10.5) |
 | FR-39 | T-12 | D-08 | The mobile apps shall let the user upload a file from the phone and open downloaded summary PDFs. | Must | Works on Android and iOS |
 | FR-40 | T-12 | D-08 | The mobile apps shall keep the user logged in with the login token in the phone's secure storage until logout. | Must | Survives reopening; logout clears it |
 | FR-41 | T-12 | D-08 | The Android app should return to the previous screen when the back button is pressed. | Should | Back does not close the app |
+| FR-42 | T-04 | D-01, D-03 | The system shall let a teacher upload a source for a course of their subject, with the limits of FR-13, and share it with a class or assigned students, who can select it but not change, delete or download it. | Must | Sharing works for a class and for one student; only chosen students can use it and none can delete it; the 21st source of the teacher is refused; student sources stay private |
+| FR-43 | T-05 | D-02, D-03 | The system shall let a teacher generate a quiz or summary from their own sources and assign it to a class or assigned students, after reading the quiz, removing questions or generating it again. | Must | Students get the checked quiz, never the draft; a new generation replaces the draft; tokens count for the teacher |
+| FR-44 | T-05 | D-01, D-03 | The system shall show a teacher the results of the quizzes they assigned: submissions, scores, and results per topic and question. | Must | Results match the answers; other quizzes stay private |
+| FR-45 | T-06 | D-01, D-03 | The system shall let a teacher add a note of up to 500 characters to an assigned student's weekly plan, only for their subject. | Must | The student sees it; 501 characters, other students and other subjects are refused |
+| FR-46 | T-05 | D-02, D-03 | The system should let a student choose the topics and style (quick review, detailed, exam preparation) of a summary and add an own instruction of up to 800 characters. | Should | The PDF follows the options and uses only the selected sources; 801 characters are refused |
+| FR-47 | T-06 | D-01, D-03 | The system should let a student mark plan steps as completed, open past weekly plans and see the percentage of completed steps per week. | Should | 3 of 4 steps show 75%; only own plans |
+| FR-48 | T-04 | D-02, D-03 | The system should let a student ask follow-up questions that use the earlier turns of the conversation. | Should | A follow-up gets a cited answer in context |
+| FR-49 | T-06 | D-01, D-03 | The system should keep the weekly plan within an hour cap that the student can set, and give a student with no weak topic a maintenance plan. | Should | Topics over the cap are postponed; caps of 1 and 26 hours are refused; the maintenance plan has 2 to 3 hours |
+| FR-50 | T-07 | D-01, D-03 | The dashboard should show the trend of each topic's success rate and each student's average score in assigned quizzes, separately from the portal grades. | Should | Trend matches the last two assessments; only submitted assigned quizzes count |
 
 **Functional requirement notes:**
-- **Sources:** Charter: FR-01 to FR-04, FR-06, FR-07, FR-10 to FR-13, FR-16, FR-18, FR-19, FR-21, FR-26, FR-27, FR-32 to FR-37; Customer Meeting 1: FR-28 to FR-30 (issue #2), FR-22, FR-23 (issue #3); TA review and issue #4: FR-38, FR-39; Project Plan v1.1: FR-01, FR-16, FR-24, FR-25, FR-31, FR-37, FR-40, FR-41; KVKK: FR-07, FR-09, FR-17; team decisions: FR-02, FR-05, FR-08, FR-09, FR-12 to FR-15, FR-17, FR-20, FR-22, FR-28.
+- **Sources:** Charter: FR-01 to FR-04, FR-06, FR-07, FR-10 to FR-13, FR-16, FR-18, FR-19, FR-21, FR-26, FR-27, FR-32 to FR-37; Customer Meeting 1: FR-28 to FR-30 (issue #2), FR-22, FR-23 (issue #3); TA review and issue #4: FR-38, FR-39; Project Plan v1.1: FR-01, FR-16, FR-24, FR-25, FR-31, FR-37, FR-40, FR-41; KVKK: FR-07, FR-09, FR-17; team decisions: FR-02, FR-05, FR-08, FR-09, FR-12 to FR-15, FR-17, FR-20, FR-22, FR-28; Product Owner decisions: FR-42 to FR-50 (#215); customer requests of December 2026: FR-42 to FR-45 and FR-49 (#185, #186), FR-46 (#213), FR-47 (#214).
 - **Notes:** "register" in the plan (WBS-2.3, WBS-2.4) means activating an imported account. Upload limits (processing time, storage cost), the weak-topic rule, quiz size and deletion rights are team decisions to confirm with the customer. FR-14 is a Should because the plan's tests assume PDF. FR-05 stops portal ID guessing; the 5-student minimum of FR-28 keeps single grades hidden.
-- **Rules:** DOCX citations use the nearest heading. Hours per weak topic: 50-59%: 1, 40-49%: 2, 30-39%: 3, below 30%: 4, class rule only: 1. The weekly run is on Monday morning. The token limit (FR-37) is a configuration value under the budget (NFR-19).
+- **Rules:** DOCX citations use the nearest heading. Hours per weak topic: 50-59%: 1, 40-49%: 2, 30-39%: 3, below 30%: 4, class rule only: 1. The weekly run is on Monday morning. The token limit (FR-37) is a configuration value under the budget (NFR-19). A teacher has the same token limits as a student, and the usage counts only for the teacher. Teachers cannot ask questions in v1.0.0. For a teacher, "a class" means the students of the class who are assigned to the teacher; the access to shared sources, summaries and quiz results follows the current assignment (FR-07, FR-42 to FR-44). A shared source counts only in the 20 sources of the teacher. The hour cap (FR-49) is 10 hours by default and 2 to 25 by choice. A maintenance plan covers the two topics with the lowest rates and repeats the topic with the oldest assessment.
+- **Order:** FR-46 and FR-47 come before the other new Should requirements. If time is short, FR-48 to FR-50 are dropped first.
 
 ### 2.2 Non-functional Requirements
 
@@ -101,7 +112,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | NFR-04 | Privacy (KVKK) | Only personal data that functions need shall be stored. | Whole system | Privacy review (WBS-2.1, WBS-10.3) |
 | NFR-05 | Privacy (KVKK) | No real student data shall be used in development and tests. | Whole system | Data set check (WBS-10.3) |
 | NFR-06 | Privacy (KVKK) | Deleting an account shall remove all of the user's personal data. | FR-09, FR-17 | Deletion test (WBS-10.3) |
-| NFR-07 | Security | Instructions inside uploaded files shall not change the AI's behavior or the data it shows. | FR-18, FR-21, FR-22 | Prompt-injection tests (WBS-10.3) |
+| NFR-07 | Security | Instructions inside uploaded files shall not change the AI's behavior or the data it shows. | FR-18, FR-21, FR-22, FR-43, FR-46 | Prompt-injection tests (WBS-10.3) |
 | NFR-08 | Performance | Normal API calls shall answer within 1 second on average with 20 simultaneous users. | Whole system | Load test (WBS-10.3) |
 | NFR-09 | Performance | At least 90% of cited answers shall start to appear within 20 seconds. | FR-18 | Timed questions (WBS-10.3, #158) |
 | NFR-10 | Performance | Summary and quiz jobs shall show their status and finish within 2 minutes. | FR-01, FR-21, FR-22 | Timed jobs (WBS-10.3) |
@@ -133,15 +144,15 @@ Thresholds come from Project Plan v1.1 (1.4, D-02). The team changed NFR-09 from
 
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | Student | Primary human actor; K-12 student with a portal account | Studies with sources, answers, summaries, quizzes and plans | FR-02, FR-03, FR-10, FR-13, FR-18, FR-21 to FR-23, FR-29, FR-38 |
-| UT-02 | Teacher | Primary human actor; teaches one subject to assigned students | Follows students' topic results and AI usage | FR-03, FR-07, FR-32, FR-34 |
-| UT-03 | Administrator | Primary human actor; manages a group of teachers and students | Follows results, manages assignments, deletes accounts | FR-03, FR-07 to FR-09, FR-33, FR-34 |
+| UT-01 | Student | Primary human actor; K-12 student with a portal account | Studies with sources, answers, summaries, quizzes and plans | FR-02, FR-03, FR-10, FR-13, FR-18, FR-21 to FR-23, FR-29, FR-38, FR-46 to FR-49 |
+| UT-02 | Teacher | Primary human actor; teaches one subject to assigned students | Follows students' topic results and AI usage; shares sources, assigns quizzes and summaries, adds plan notes | FR-03, FR-07, FR-32, FR-34, FR-42 to FR-45, FR-50 |
+| UT-03 | Administrator | Primary human actor; manages a group of teachers and students | Follows results, manages assignments, deletes accounts | FR-03, FR-07 to FR-09, FR-33, FR-34, FR-50 |
 | UT-04 | School portal (mock EBA) | Secondary actor; external system behind the adapter | Provides accounts, assignments, courses, topics, grades | FR-10 to FR-12 |
-| UT-05 | AI providers | Secondary actors; external systems behind the gateway | Generate answers, summaries, quizzes, study steps | FR-18, FR-21, FR-22, FR-29, FR-36 |
+| UT-05 | AI providers | Secondary actors; external systems behind the gateway | Generate answers, summaries, quizzes, study steps | FR-18, FR-21, FR-22, FR-29, FR-36, FR-43 |
 | UT-06 | Background worker | Secondary actor; automated, inside the system | Processes uploads, generates material, runs weekly planning | FR-01, FR-16, FR-30 |
 
 **Access or role distinctions:**
-Students see only their own data. Teachers see their assigned students in their subject, administrators in all subjects; only administrators change assignments and delete accounts. Secondary actors have no interface.
+Students see only their own data and what a teacher shared with them. Teachers see their assigned students in their subject, administrators in all subjects; a teacher sees detailed quiz results only for quizzes that the teacher assigned; only administrators change assignments and delete accounts. Secondary actors have no interface.
 
 ### 3.2 User Scenarios
 
@@ -169,21 +180,21 @@ Elif has a chemistry test on Friday and uploads three PDFs. One is a scan withou
 
 **SC-03 — Revising before the test**  
 **Persona:** P-01 — Elif  
-**Related requirements:** FR-01, FR-21 to FR-25
+**Related requirements:** FR-01, FR-21 to FR-25, FR-46
 
-The night before the test Elif asks for a summary and a quiz, and Chiron shows both as being prepared. The summary arrives as a PDF, and the quiz has eight questions. After submitting, she sees her score, the right answers and the passage behind each question, and rereads the passages on chemical bonds.
+The night before the test Elif asks for a summary of chemical bonds in the exam preparation style and a quiz, and Chiron shows both as being prepared. The summary arrives as a PDF, and the quiz has eight questions. After submitting, she sees her score, the right answers and the passage behind each question, and rereads the passages on chemical bonds.
 
 **SC-04 — Following the weekly plan**  
 **Persona:** P-01 — Elif  
-**Related requirements:** FR-27 to FR-31
+**Related requirements:** FR-27 to FR-31, FR-45, FR-47
 
-On Monday Elif opens her study plan, made from her latest grades. It lists three weak topics: two below 60% and one at 70% while her class average is 88%. Each shows her rate, the class average where it applies, the hours and the steps: review the topic, then solve practice questions.
+On Monday Elif opens her study plan, made from her latest grades. It lists three weak topics: two below 60% and one at 70% while her class average is 88%. Each shows her rate, the class average where it applies, the hours and the steps: review the topic, then solve practice questions. A note from her chemistry teacher tells her where to start. Last week's plan shows that she completed 75% of its steps.
 
 **SC-05 — A teacher checks his classes**  
 **Persona:** P-02 — Murat Bey  
-**Related requirements:** FR-07, FR-32, FR-34
+**Related requirements:** FR-07, FR-32, FR-34, FR-42 to FR-45
 
-Before the next unit Murat Bey opens his dashboard. He sees only his assigned students, and only chemistry. Many of them are weak in chemical bonds, so he plans a revision lesson. He also checks his students' AI usage for the last month.
+Before the next unit Murat Bey opens his dashboard. He sees only his assigned students, and only chemistry. Many of them are weak in chemical bonds, so he plans a revision lesson. He shares his notes with 10-A, creates a quiz from them, removes one question and assigns it. Two days later he reads the scores and adds a note to one student's weekly plan. He also checks his students' AI usage for the last month.
 
 **SC-06 — The administrator fixes an assignment**  
 **Persona:** P-03 — Ayşe Hanım  
@@ -215,14 +226,17 @@ While Elif asks a question, the first AI provider stops answering. Chiron switch
 | US-06 | SC-01 | WBS-3.3 | As a student, I want my courses and grades from the portal so that I need not type them. | FR-10 to FR-12 |
 | US-07 | SC-02 | WBS-4.3 | As a student, I want to upload my notes and slides so that I can ask about them. | FR-13 to FR-17 |
 | US-08 | SC-02 | WBS-4.4 | As a student, I want answers that cite my sources so that I can check them. | FR-18, FR-19 |
-| US-09 | SC-02 | WBS-4.5 | As a student, I want cited passages and earlier questions so that I can study further. | FR-18, FR-20 |
-| US-10 | SC-03 | WBS-5.3 | As a student, I want a PDF summary so that I can revise quickly. | FR-21, FR-25 |
+| US-20 | SC-05 | WBS-4.4 | As a teacher, I want to share my sources with a class or students so that they study the lesson's material. | FR-42 |
+| US-09 | SC-02 | WBS-4.5 | As a student, I want cited passages and earlier questions so that I can study further. | FR-18, FR-20, FR-48 |
+| US-10 | SC-03 | WBS-5.3 | As a student, I want a PDF summary so that I can revise quickly. | FR-21, FR-25, FR-46 |
 | US-11 | SC-03 | WBS-5.4 | As a student, I want a quiz from my sources so that I can test myself. | FR-22, FR-24 |
+| US-21 | SC-05 | WBS-5.4 | As a teacher, I want to check and assign quizzes and summaries and see quiz results so that I know what was not understood. | FR-43, FR-44 |
 | US-12 | SC-03 | WBS-5.5 | As a student, I want corrections with sources after a quiz so that I learn from mistakes. | FR-23 |
 | US-13 | SC-04 | WBS-6.3 | As a student, I want my weak topics found weekly so that I know where to focus. | FR-27, FR-28, FR-30 |
-| US-14 | SC-04 | WBS-6.4 | As a student, I want hours and steps for each weak topic so that I can plan my week. | FR-29, FR-31 |
-| US-15 | SC-05 | WBS-7.2 | As a teacher, I want my students' topic results and AI usage so that I see who needs help. | FR-32, FR-34 |
-| US-16 | SC-06 | WBS-7.3 | As an administrator, I want results in all subjects and AI usage so that I follow Chiron's use. | FR-33, FR-34 |
+| US-22 | SC-05 | WBS-6.3 | As a teacher, I want to add a note to a student's weekly plan so that the student knows where to start. | FR-45 |
+| US-14 | SC-04 | WBS-6.4 | As a student, I want hours and steps for each weak topic so that I can plan my week. | FR-29, FR-31, FR-47, FR-49 |
+| US-15 | SC-05 | WBS-7.2 | As a teacher, I want my students' topic results and AI usage so that I see who needs help. | FR-32, FR-34, FR-50 |
+| US-16 | SC-06 | WBS-7.3 | As an administrator, I want results in all subjects and AI usage so that I follow Chiron's use. | FR-33, FR-34, FR-50 |
 | US-17 | SC-08 | WBS-8.3 | As a student, I want answers even if a provider is down so that I am not stuck. | FR-35 to FR-37 |
 | US-18 | SC-07 | WBS-12.3 | As a student, I want a phone app that keeps me logged in so that I need no laptop. | FR-38, FR-40 |
 | US-19 | SC-07 | WBS-12.4 | As a student, I want uploads, PDFs and the back button to work on my phone as on the web. | FR-39, FR-41 |
@@ -268,6 +282,9 @@ flowchart LR
     Stu --> UC06
     Stu --> UC07
     Stu --> UC08
+    Tea --> UC04
+    Tea --> UC06
+    Tea --> UC07
     Tea --> UC09
     Adm --> UC10
     Stu --> UC13
@@ -323,6 +340,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     Stu["Student"]
+    Tea["Teacher"]
     subgraph S["Sources and cited answers"]
         UC04(["UC-04: Upload a source"])
         UC05(["UC-05: Ask a question about my sources"])
@@ -332,6 +350,7 @@ flowchart LR
     Worker["Background worker"]
     Stu --> UC04
     Stu --> UC05
+    Tea --> UC04
     UC04 --> Worker
     UC11 --> AI
     UC05 -.->|«include»| UC11
@@ -339,7 +358,7 @@ flowchart LR
     class UC04,UC05 critical;
 ```
 
-**Functionality covered:** T-04, T-08 / FR-13 to FR-20, FR-35 to FR-37 / UC-04, UC-05, UC-11  
+**Functionality covered:** T-04, T-08 / FR-13 to FR-20, FR-35 to FR-37, FR-42, FR-48 / UC-04, UC-05, UC-11  
 **Diagram notes:** The worker processes uploads.
 
 #### 3.3.4 Functionality-Specific Use Case Diagram — Summaries and quizzes
@@ -347,6 +366,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     Stu["Student"]
+    Tea["Teacher"]
     subgraph S["Summaries and quizzes"]
         UC06(["UC-06: Get a summary PDF"])
         UC07(["UC-07: Take a quiz"])
@@ -356,6 +376,8 @@ flowchart LR
     Worker["Background worker"]
     Stu --> UC06
     Stu --> UC07
+    Tea --> UC06
+    Tea --> UC07
     UC06 --> Worker
     UC07 --> Worker
     UC11 --> AI
@@ -363,7 +385,7 @@ flowchart LR
     UC07 -.->|«include»| UC11
 ```
 
-**Functionality covered:** T-05 / FR-21 to FR-26 / UC-06, UC-07  
+**Functionality covered:** T-05 / FR-21 to FR-26, FR-43, FR-46 / UC-06, UC-07  
 **Diagram notes:** Flashcards (FR-26) are an optional flow of UC-07.
 
 #### 3.3.5 Functionality-Specific Use Case Diagram — Weekly study planner
@@ -389,7 +411,7 @@ flowchart LR
     class UC08 critical;
 ```
 
-**Functionality covered:** T-06, T-03, T-08 / FR-27 to FR-31 / UC-08, UC-12, UC-11  
+**Functionality covered:** T-06, T-03, T-08 / FR-27 to FR-31, FR-47, FR-49 / UC-08, UC-12, UC-11  
 **Diagram notes:** "Uses the plan of" is a data dependency, not an include.
 
 #### 3.3.6 Functionality-Specific Use Case Diagram — Dashboards
@@ -406,7 +428,7 @@ flowchart LR
     Adm --> UC10
 ```
 
-**Functionality covered:** T-07 / FR-32 to FR-34 / UC-09, UC-10  
+**Functionality covered:** T-07, T-05, T-06 / FR-32 to FR-34, FR-44, FR-45, FR-50 / UC-09, UC-10  
 **Diagram notes:** Teachers see one subject, administrators all.
 
 #### 3.3.7 Functionality-Specific Use Case Diagram — Mobile application
@@ -442,10 +464,10 @@ flowchart LR
 | T-01 | FR-01 | UC-04, UC-06, UC-07 | SC-02, SC-03 |
 | T-02 | FR-02 to FR-09 | UC-01, UC-02, UC-09, UC-10 | SC-01, SC-05, SC-06 |
 | T-03 | FR-10 to FR-12 | UC-01 to UC-03, UC-12 | SC-01, SC-04 |
-| T-04 | FR-13 to FR-20 | UC-04, UC-05 | SC-02 |
-| T-05 | FR-21 to FR-26 | UC-06, UC-07 | SC-03 |
-| T-06 | FR-27 to FR-31 | UC-08, UC-12 | SC-04 |
-| T-07 | FR-32 to FR-34 | UC-09, UC-10 | SC-05, SC-06 |
+| T-04 | FR-13 to FR-20, FR-42, FR-48 | UC-04, UC-05 | SC-02, SC-05 |
+| T-05 | FR-21 to FR-26, FR-43, FR-44, FR-46 | UC-06, UC-07, UC-09 | SC-03, SC-05 |
+| T-06 | FR-27 to FR-31, FR-45, FR-47, FR-49 | UC-08, UC-09, UC-12 | SC-04, SC-05 |
+| T-07 | FR-32 to FR-34, FR-50 | UC-09, UC-10 | SC-05, SC-06 |
 | T-08 | FR-35 to FR-37 | UC-05, UC-11, UC-12 | SC-08 |
 | T-09 | None (NFR-25) | None | None |
 | T-10 | None (NFRs) | None | None |
@@ -515,7 +537,7 @@ Assignments were imported.
 
 **Alternative flows:**
 
-- **A1 — Delete an account (branches from step 3):** After confirmation the account, sources and material are deleted.
+- **A1 — Delete an account (branches from step 3):** After confirmation the account, sources and material are deleted. For a teacher, the confirmation says that the shared sources and quiz assignments are also deleted.
 - **A2 — Import new accounts (branches from step 1):** Only new accounts are added; assignments stay.
 - **A3 — Move a teacher to another administrator (branches from step 3):**
   1. The administrator moves a teacher; the students stay.
@@ -564,9 +586,9 @@ The portal's courses are shown.
 | **Use case ID** | UC-04 |
 | **Use case name** | Upload a source |
 | **Goal / Purpose** | Add material to study with. |
-| **Actor(s)** | UT-01; UT-06 (secondary) |
+| **Actor(s)** | UT-01, UT-02; UT-06 (secondary) |
 | **Related Project Plan task(s)** | T-04, T-01 |
-| **Related functional requirement(s)** | FR-01, FR-13 to FR-17 |
+| **Related functional requirement(s)** | FR-01, FR-13 to FR-17, FR-42 |
 
 **Pre-condition(s):**  
 A course is open.
@@ -582,6 +604,7 @@ A course is open.
 **Alternative flows:**
 
 - **A1 — Delete a source (branches from step 1):** After confirmation it is no longer used.
+- **A2 — A teacher shares a source (branches from step 1):** The teacher also chooses a class or assigned students, who can then select it.
 
 **Exception / error flows (if applicable):**
 
@@ -600,7 +623,7 @@ The source can be selected.
 | **Goal / Purpose** | Get a checkable answer from one's sources. |
 | **Actor(s)** | UT-01; UT-05 (secondary) |
 | **Related Project Plan task(s)** | T-04, T-08 |
-| **Related functional requirement(s)** | FR-18 to FR-20 |
+| **Related functional requirement(s)** | FR-18 to FR-20, FR-48 |
 
 **Pre-condition(s):**  
 A ready source exists.
@@ -618,6 +641,7 @@ A ready source exists.
 **Alternative flows:**
 
 - **A1 — No answer in the sources (branches from step 2):** Says so; no AI request.
+- **A2 — Follow-up question (branches from step 5):** The earlier turns of the conversation are also used; back to step 2.
 
 **Exception / error flows (if applicable):**
 
@@ -634,9 +658,9 @@ A cited answer is in the history.
 | **Use case ID** | UC-06 |
 | **Use case name** | Get a summary PDF |
 | **Goal / Purpose** | Revise quickly with a summary. |
-| **Actor(s)** | UT-01; UT-05, UT-06 (secondary) |
+| **Actor(s)** | UT-01, UT-02; UT-05, UT-06 (secondary) |
 | **Related Project Plan task(s)** | T-05, T-01 |
-| **Related functional requirement(s)** | FR-01, FR-21, FR-25 |
+| **Related functional requirement(s)** | FR-01, FR-21, FR-25, FR-43, FR-46 |
 
 **Pre-condition(s):**  
 A ready source exists.
@@ -652,6 +676,8 @@ A ready source exists.
 **Alternative flows:**
 
 - **A1 — Student leaves the page (branches from step 2):** The job continues; resumes at step 4.
+- **A2 — Options (branches from step 1):** The student chooses topics, a style or an own instruction; the summary follows them.
+- **A3 — A teacher shares a summary (branches from step 1):** The teacher chooses own sources and a class or assigned students, who can download the PDF when it is ready.
 
 **Exception / error flows (if applicable):**
 
@@ -667,9 +693,9 @@ The PDF is in the course.
 | **Use case ID** | UC-07 |
 | **Use case name** | Take a quiz |
 | **Goal / Purpose** | Test oneself on the sources. |
-| **Actor(s)** | UT-01; UT-05, UT-06 (secondary) |
+| **Actor(s)** | UT-01, UT-02; UT-05, UT-06 (secondary) |
 | **Related Project Plan task(s)** | T-05, T-01 |
-| **Related functional requirement(s)** | FR-22 to FR-26 |
+| **Related functional requirement(s)** | FR-22 to FR-26, FR-43 |
 
 **Pre-condition(s):**  
 A ready source exists.
@@ -685,6 +711,10 @@ A ready source exists.
 **Alternative flows:**
 
 - **A1 — Flashcards (optional scope) (branches from step 1):** If FR-26 is built, cards with passages instead.
+- **A2 — A teacher assigns a quiz (branches from step 1):**
+  1. The system generates a draft from the teacher's sources that only the teacher sees.
+  2. The teacher removes questions or generates the quiz again.
+  3. The teacher assigns it to a class or assigned students, with a due date if necessary; students continue at step 3.
 
 **Exception / error flows (if applicable):**
 
@@ -702,7 +732,7 @@ The result is saved.
 | **Goal / Purpose** | Know what to study this week. |
 | **Actor(s)** | UT-01 |
 | **Related Project Plan task(s)** | T-06 |
-| **Related functional requirement(s)** | FR-27 to FR-29, FR-31 |
+| **Related functional requirement(s)** | FR-27 to FR-29, FR-31, FR-45, FR-47, FR-49 |
 
 **Pre-condition(s):**  
 This week's plan exists (UC-12).
@@ -717,7 +747,12 @@ This week's plan exists (UC-12).
 
 **Alternative flows:**
 
-- **A1 — No weak topics (branches from step 2):** Suggests a quiz.
+- **A1 — No weak topics (branches from step 2):** Suggests a quiz; with FR-49, also shows a maintenance plan.
+- **A2 — Past weeks (branches from step 1):** Shows a past plan and the percentage of its completed steps.
+- **A3 — More hours than the cap (branches from step 3):** The topics over the cap are shown as postponed.
+- **A4 — Teacher note (branches from step 3):** Shows the note with the teacher's name.
+- **A5 — Mark a step as completed (branches from step 4):** Saved; the percentage is updated.
+- **A6 — Set the hour cap (branches from step 1):** Saved for the planning runs (UC-12).
 
 **Exception / error flows (if applicable):**
 
@@ -734,8 +769,8 @@ Hours and steps per weak topic are shown.
 | **Use case name** | Monitor my students |
 | **Goal / Purpose** | See who needs help in one's subject. |
 | **Actor(s)** | UT-02 |
-| **Related Project Plan task(s)** | T-07, T-02 |
-| **Related functional requirement(s)** | FR-07, FR-32, FR-34 |
+| **Related Project Plan task(s)** | T-07, T-02, T-05, T-06 |
+| **Related functional requirement(s)** | FR-07, FR-32, FR-34, FR-44, FR-45, FR-50 |
 
 **Pre-condition(s):**  
 The teacher has assigned students.
@@ -743,13 +778,15 @@ The teacher has assigned students.
 **Main success flow:**
 
 1. **Actor:** Opens the dashboard.
-2. **System:** Shows topic rates in the subject.
+2. **System:** Shows topic rates in the subject; with FR-50, also the trend and the average score of assigned quizzes.
 3. **Actor:** Chooses a period.
 4. **System:** Shows own-subject token usage, each student's monthly quota percentage and the anonymous school average of the own subject (at least 15 students with data), with CSV export.
 
 **Alternative flows:**
 
 - **A1 — No assigned students (branches from step 2):** Suggests contacting the administrator.
+- **A2 — Results of an assigned quiz (branches from step 2):** Shows submissions, scores and results per topic and question.
+- **A3 — Add a note to a weekly plan (branches from step 2):** Saved for the teacher's subject and shown to the student (UC-08 A4).
 
 **Exception / error flows (if applicable):**
 
@@ -767,7 +804,7 @@ Only own students were shown.
 | **Goal / Purpose** | Follow one's students in all subjects. |
 | **Actor(s)** | UT-03 |
 | **Related Project Plan task(s)** | T-07, T-02 |
-| **Related functional requirement(s)** | FR-07, FR-33, FR-34 |
+| **Related functional requirement(s)** | FR-07, FR-33, FR-34, FR-50 |
 
 **Pre-condition(s):**  
 The administrator has assigned students.
@@ -775,7 +812,7 @@ The administrator has assigned students.
 **Main success flow:**
 
 1. **Actor:** Opens the dashboard.
-2. **System:** Shows topic rates in all subjects.
+2. **System:** Shows topic rates in all subjects; with FR-50, also the trend and the average score of assigned quizzes.
 3. **Actor:** Filters by subject, class and period.
 4. **System:** Shows results and token usage in all assigned courses, the anonymous school average (at least 15 students with data) and CSV export.
 
@@ -793,9 +830,9 @@ Own students' data was shown.
 | **Use case ID** | UC-11 |
 | **Use case name** | Answer an AI request within the limits |
 | **Goal / Purpose** | Get AI answers within limits, despite failures. |
-| **Actor(s)** | UT-01, UT-06 (through other use cases); UT-05 (secondary) |
+| **Actor(s)** | UT-01, UT-02, UT-06 (through other use cases); UT-05 (secondary) |
 | **Related Project Plan task(s)** | T-08 |
-| **Related functional requirement(s)** | FR-35 to FR-37 |
+| **Related functional requirement(s)** | FR-35 to FR-37, FR-43 |
 
 **Pre-condition(s):**  
 A use case sent an AI request.
@@ -828,7 +865,7 @@ Answered or refused; tokens recorded.
 | **Goal / Purpose** | Give every student a new weekly plan. |
 | **Actor(s)** | UT-06; UT-04, UT-05 (secondary) |
 | **Related Project Plan task(s)** | T-06, T-03, T-08 |
-| **Related functional requirement(s)** | FR-11, FR-27 to FR-30 |
+| **Related functional requirement(s)** | FR-11, FR-27 to FR-30, FR-49 |
 
 **Pre-condition(s):**  
 A new week starts.
@@ -844,6 +881,7 @@ A new week starts.
 **Alternative flows:**
 
 - **A1 — Portal not reachable (branches from step 2):** Stored grades are used and dated.
+- **A2 — Hour cap or no weak topic (branches from step 4):** Topics over the cap are postponed, or a maintenance plan is created (FR-49).
 
 **Exception / error flows (if applicable):**
 
@@ -896,12 +934,12 @@ UI-01 to UI-07 come from the WBS-11.3 wireframes; UI-08 and UI-09 follow the sam
 |---|---|---|---|---|
 | UI-01 | Login and activation | US-03, US-05 | Login pages, WBS-2.4; Auth & roles, WBS-2.3; T-02 | FR-02 to FR-06, UC-01 |
 | UI-02 | Courses | US-06 | Frontend foundation, WBS-1.6; Adapter, WBS-3.3; T-03 | FR-10, UC-03 |
-| UI-03 | Sources | US-07, US-02 | Upload & embedding, WBS-4.3; Job queue, WBS-1.7; T-04 | FR-01, FR-13 to FR-17, UC-04 |
-| UI-04 | Questions and citations | US-08, US-09, US-17 | Q&A page, WBS-4.5; Cited Q&A service, WBS-4.4; LLM gateway, WBS-8.3; T-04, T-08 | FR-18 to FR-20, FR-37, UC-05, UC-11 |
-| UI-05 | Summary | US-10, US-02 | Summary & quiz pages, WBS-5.5; Summary generation, WBS-5.3; Job queue, WBS-1.7; T-05 | FR-01, FR-21, FR-25, UC-06 |
-| UI-06 | Quiz and results | US-11, US-12 | Summary & quiz pages, WBS-5.5; Quiz generation, WBS-5.4; T-05 | FR-22 to FR-25, UC-07 |
-| UI-07 | Weekly study plan | US-13, US-14, US-01 | Study plan page, WBS-6.4; Planner service, WBS-6.3; Frontend foundation, WBS-1.6; T-06 | FR-27 to FR-29, FR-31, FR-38, UC-08, UC-13 |
-| UI-08 | Teacher and administrator dashboard | US-15, US-16 | Dashboard pages, WBS-7.3; Dashboard API, WBS-7.2; T-07 | FR-07, FR-32 to FR-34, UC-09, UC-10 |
+| UI-03 | Sources | US-07, US-02 | Upload & embedding, WBS-4.3; Job queue, WBS-1.7; T-04 | FR-01, FR-13 to FR-17, FR-42, UC-04 |
+| UI-04 | Questions and citations | US-08, US-09, US-17 | Q&A page, WBS-4.5; Cited Q&A service, WBS-4.4; LLM gateway, WBS-8.3; T-04, T-08 | FR-18 to FR-20, FR-37, FR-48, UC-05, UC-11 |
+| UI-05 | Summary | US-10, US-02 | Summary & quiz pages, WBS-5.5; Summary generation, WBS-5.3; Job queue, WBS-1.7; T-05 | FR-01, FR-21, FR-25, FR-46, UC-06 |
+| UI-06 | Quiz and results | US-11, US-12 | Summary & quiz pages, WBS-5.5; Quiz generation, WBS-5.4; T-05 | FR-22 to FR-25, FR-43, UC-07 |
+| UI-07 | Weekly study plan | US-13, US-14, US-01, US-22 | Study plan page, WBS-6.4; Planner service, WBS-6.3; Frontend foundation, WBS-1.6; T-06 | FR-27 to FR-29, FR-31, FR-38, FR-45, FR-47, FR-49, UC-08, UC-13 |
+| UI-08 | Teacher and administrator dashboard | US-15, US-16, US-20 to US-22 | Dashboard pages, WBS-7.3; Dashboard API, WBS-7.2; T-07 | FR-07, FR-32 to FR-34, FR-42 to FR-45, FR-50, UC-04, UC-06, UC-07, UC-09, UC-10 |
 | UI-09 | Assignments and accounts | US-04 | Auth & roles, WBS-2.3; Adapter, WBS-3.3; T-02, T-03 | FR-08, FR-09, FR-12, UC-02 |
 | UI-10 | AI token analytics | US-15, US-16 | Dashboard pages, WBS-7.3; Dashboard API, WBS-7.2; T-07 | FR-07, FR-34, UC-09, UC-10 |
 
@@ -923,25 +961,25 @@ The student's start page. The sidebar keeps the selected course visible. Courses
 
 ![Sources wireframe](design/wireframes/sources-desktop.svg)
 
-Reached from the sidebar or a course. It has a course selector, "PDF yükle" with the limits, and a file list with status (işleniyor, hazır, başarısız) and delete buttons. Only ready sources can be selected. Each upload error has its own message; deleting asks for confirmation.
+Reached from the sidebar or a course. It has a course selector, "PDF yükle" with the limits, and a file list with status (işleniyor, hazır, başarısız) and delete buttons. Only ready sources can be selected. Each upload error has its own message; deleting asks for confirmation. A source shared by a teacher has no delete button (FR-42).
 
 ### 4.4 UI-04 — Questions and citations
 
 ![Questions wireframe](design/wireframes/questions-desktop.svg)
 
-The student picks ready sources, types a question and presses "Gönder". The Turkish answer has numbered citations; a citation opens the passage and its page (a separate view on the phone). Earlier questions stay in the history. "No answer", the token limit with its reset date and service errors have their own messages.
+The student picks ready sources, types a question and presses "Gönder". The Turkish answer has numbered citations; a citation opens the passage and its page (a separate view on the phone). Earlier questions stay in the history, and a conversation takes follow-up questions (FR-48). "No answer", the token limit with its reset date and service errors have their own messages.
 
 ### 4.5 UI-05 — Summary
 
 ![Summary wireframe](design/wireframes/summaries-desktop.svg)
 
-Reached from a course. The student chooses sources and presses "Özet oluştur"; the job card shows waiting and running, then download and open buttons. The student can leave and come back. A failed job, or one over 2 minutes, shows an error and a retry button.
+Reached from a course. The student chooses sources and, if necessary, topics, a style and an own instruction (FR-46), and presses "Özet oluştur"; the job card shows waiting and running, then download and open buttons. The student can leave and come back. A failed job, or one over 2 minutes, shows an error and a retry button.
 
 ### 4.6 UI-06 — Quiz and results
 
 ![Quiz wireframe](design/wireframes/quiz-desktop.svg)
 
-Reached from a course or a plan step. 5-10 questions appear as radio groups, and answers stay hidden until "Yanıtları gönder". Then the score, correct options, topics and citations appear; a citation opens the passage as in UI-04. A generation error shows a message and a retry button.
+Reached from a course or a plan step. 5-10 questions appear as radio groups, and answers stay hidden until "Yanıtları gönder". Then the score, correct options, topics and citations appear; a citation opens the passage as in UI-04. A generation error shows a message and a retry button. Quizzes assigned by a teacher also open here (FR-43).
 
 ### 4.7 UI-07 — Weekly study plan
 
@@ -949,19 +987,19 @@ Reached from a course or a plan step. 5-10 questions appear as radio groups, and
 
 ![Study plan wireframe, phone](design/wireframes/planner-phone.svg)
 
-Reached from the sidebar. The plan shows the week, the grade date and, for each weak topic, its reason, hours, steps and a button to its sources and a quiz. The phone mock-up shows the stacked mobile layout (UC-13). Without weak topics a quiz is suggested; without grades the plan comes later.
+Reached from the sidebar. The plan shows the week, the grade date and, for each weak topic, its reason, hours, steps and a button to its sources and a quiz. The phone mock-up shows the stacked mobile layout (UC-13). Without weak topics a quiz is suggested; without grades the plan comes later. The student marks completed steps and opens past weeks with their percentage (FR-47). Teacher notes (FR-45), postponed topics and the hour cap (FR-49) also appear here.
 
 ### 4.8 UI-08 — Teacher and administrator dashboard
 
 ![Teacher and administrator dashboard wireframe](images/requirements-analysis/teacher-dashboard-desktop.svg)
 
-Teachers land here after login; administrators get the same layout for all subjects (UC-10). Filters set the subject (for administrators), class and usage period. Only assigned students appear, with topic rates, the class average and token usage; weak results are marked with text, not only color. An unassigned student's link gives an access error.
+Teachers land here after login; administrators get the same layout for all subjects (UC-10). Filters set the subject (for administrators), class and usage period. Only assigned students appear, with topic rates, the class average and token usage; weak results are marked with text, not only color. An unassigned student's link gives an access error. A teacher also shares sources (FR-42), checks and assigns quizzes and summaries (FR-43), reads the quiz results (FR-44) and adds plan notes (FR-45) here. The trend and the average score of assigned quizzes are shown for each student (FR-50).
 
 ### 4.9 UI-09 — Assignments and accounts
 
 ![Assignments and accounts wireframe](images/requirements-analysis/admin-accounts-desktop.svg)
 
-Administrators open it from the sidebar. The import button adds only new accounts and shows the job status. Student rows have teacher and administrator drop-downs and a delete button; the teachers tab moves a teacher without the students. Deleting needs confirmation; a move to a teacher outside the group is refused with the reason.
+Administrators open it from the sidebar. The import button adds only new accounts and shows the job status. Student rows have teacher and administrator drop-downs and a delete button; the teachers tab moves a teacher without the students. Deleting needs confirmation; for a teacher, the dialog names the shared sources and the quiz assignments that are also deleted. A move to a teacher outside the group is refused with the reason.
 
 ---
 
@@ -992,6 +1030,7 @@ erDiagram
     SOURCE ||--o{ PASSAGE : ""
     USER ||--o{ QUESTION : asks
     QUESTION }o--o{ PASSAGE : cites
+    SOURCE ||--o{ SOURCE_SHARE : "shared by teacher"
     USER ||--o{ SUMMARY : ""
     SUMMARY }o--|{ SOURCE : uses
     USER ||--o{ QUIZ : takes
@@ -999,7 +1038,10 @@ erDiagram
     QUIZ ||--|{ QUIZ_QUESTION : ""
     QUIZ_QUESTION }o--|| TOPIC : ""
     QUIZ_QUESTION }o--o| PASSAGE : cites
+    USER ||--o{ QUIZ_ASSIGNMENT : "teacher assigns"
+    QUIZ ||--o| QUIZ_ASSIGNMENT : ""
     USER ||--o{ STUDY_PLAN : ""
+    STUDY_PLAN ||--o{ STUDY_PLAN_NOTE : ""
     STUDY_PLAN ||--o{ STUDY_PLAN_ITEM : ""
     STUDY_PLAN_ITEM }o--|| TOPIC : ""
     USER ||--o{ TOKEN_USAGE : ""
@@ -1023,13 +1065,13 @@ erDiagram
 
 ```
 
-The model follows the WBS-1.2 database design. Keys are a UUID `id` or composite foreign keys (examples shown); portal records keep a unique portal ID. Link tables appear as many-to-many relations; quiz options, answers and plan steps are left out.
+The model follows the WBS-1.2 database design. Keys are a UUID `id` or composite foreign keys (examples shown); portal records keep a unique portal ID. Link tables appear as many-to-many relations; quiz options, answers, plan steps, conversations, summary shares and the quiz copies of students are left out.
 
 - **Portal data:** USER holds all roles; a student is in 0..1 SCHOOL_CLASS, a teacher teaches 0..1 SUBJECT. GRADE holds points per student, topic and ASSESSMENT, so success rates are computed.
 - **Assignments:** one teacher per student and course, exactly one administrator per teacher and per student; TEACHING links a teacher to a course and class.
-- **Material and plans:** SOURCE rows (0..n per student and course) are split into cited PASSAGE rows. One STUDY_PLAN per student and week; one TOKEN_USAGE row per AI request.
+- **Material and plans:** SOURCE rows (0..n per student and course) are split into cited PASSAGE rows. A SOURCE_SHARE lets a class or one student select a teacher's source; each student of a QUIZ_ASSIGNMENT gets a copy of the quiz. One STUDY_PLAN per student and week; one TOKEN_USAGE row per AI request.
 
-**Business rules:** only administrators change assignments; later imports only add accounts; moving a teacher does not move students, because the assignment tables are independent; deleting a user deletes all their rows and files; the application checks the 20-source and 5-10-question limits.
+**Business rules:** only administrators change assignments; later imports only add accounts; moving a teacher does not move students, because the assignment tables are independent; deleting a user deletes all their rows and files, for a teacher also the shared sources and quiz assignments; the application checks the 20-source and 5-10-question limits.
 
 ### 5.2 Important Data Considerations
 

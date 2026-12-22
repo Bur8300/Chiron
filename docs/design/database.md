@@ -141,7 +141,7 @@ The planning run copies `users.grades_read_at` to the plan (UC-12 A1). A later l
 
 - **A user is deleted.** The database deletes all rows of the user with `ON DELETE CASCADE`: sources, passages, table of contents entries, questions, summaries, quizzes, study plans, grades, token usage, refresh tokens, jobs and assignments. The test `test_deleting_a_user_deletes_the_personal_data` checks this.
 - **An administrator is deleted.** The database refuses the deletion while teachers or students are assigned to the administrator (`ON DELETE RESTRICT` on `teacher_administrators.administrator_id` and `student_administrators.administrator_id`). First move the teachers and the students to another administrator. Then each teacher and each student always has one administrator (section 1). The API does not let an administrator delete an administrator account (`deleteUser` in the contract), so only a person who manages the school setup can do this. The test `test_administrator_with_assignments_cannot_be_deleted` checks this.
-- **A teacher is deleted.** The students stay. Their `student_teachers` rows are deleted, so they have no teacher in that course. In `teaching_assignments` and `assessments`, the teacher becomes null.
+- **A teacher is deleted.** The students stay. Their `student_teachers` rows are deleted, so they have no teacher in that course. In `teaching_assignments` and `assessments`, the teacher becomes null. The sources, the shares, the quiz assignments, the shared summaries and the study plan notes of the teacher are deleted ([access and privacy design](access-privacy.md), section 7.4).
 - **A source is deleted.** Its passages, its table of contents entries, its citations and its links to summaries and quizzes are deleted. A quiz question keeps its text, but its citation becomes null.
 - **Files in Cloud Storage.** The database does not delete files. The service that deletes a user or a source writes the keys (`storage_key`, `pdf_storage_key`) to `storage_deletions` in the same transaction. A job of WBS-4.3 deletes the files ([assignments note](assignments.md), section 3). WBS-2.3 and WBS-4.3 must test this.
 
@@ -151,7 +151,7 @@ The application must check these rules. The tests of the services must cover the
 
 | Rule | Requirement | Checked in |
 |---|---|---|
-| A course has at most 20 sources of a student | FR-13 | Upload service (WBS-4.3) |
+| A course has at most 20 sources of a student, and at most 20 sources of a teacher | FR-13, FR-42 | Upload service (WBS-4.3) |
 | The user in `student_teachers.teacher_id` is a teacher, and teaches the subject of the course. The same for the other assignment tables and their roles. | FR-07, FR-08 | Assignment service (WBS-2.3) |
 | `grades.points` is not more than `max_points` | FR-27 | Portal import (WBS-3.3) |
 | A quiz has 5 to 10 questions | FR-22 | Quiz service (WBS-5.4) |
