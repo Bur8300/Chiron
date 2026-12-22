@@ -101,7 +101,7 @@ Other options that this design does not use:
 - **Redis use by the API.** The API uses `REDIS_URL` for the login rate limits (WBS-2.3) and to add jobs (WBS-1.7). So the API service also needs Direct VPC egress to Valkey (section 7). If Valkey does not answer, the API permits the login and writes an error log (sessions note, section 3.4).
 - **Cold start.** With minimum 0 instances, the first request after a quiet time waits for a new instance. For the demo and the load test (WBS-10.3), set minimum 1 instance. This has a small cost for the hours it runs.
 - **Memory and concurrency.** Cloud Run has an in-memory file system, so temporary files use the memory of the instance. An upload has up to 32,000,000 bytes. With concurrency 20, 20 uploads at the same time need about 640 MB. This counts each upload once and does not count the Python process. So 1 GiB is probably enough. WBS-10.3 measures the real memory use in the load test. Two instances take 40 requests at the same time. NFR-08 asks for 20 users at the same time. The Cloud Run defaults are 512 MiB and concurrency 80. With them, 80 uploads could need 2.5 GB.
-- **Database connections.** SQLAlchemy opens at most 15 connections for each process (pool 5, overflow 10; `backend/app/db/session.py` sets no pool size). Two API instances and the worker open at most 45. During a deployment, old and new instances can run at the same time, so the number can be higher for a short time. `db-f1-micro` has `max_connections = 25` (Cloud SQL flags page, memory about 0.5 GB). **Decision:** the tier is `db-g1-small`, with `max_connections = 50` (memory about 1.7 GB). WBS-9.2 also adds a setting for the pool size in `backend/app/db/session.py`: at most 6 connections for each process. During a deployment, up to 6 processes run (2 API instances and 1 worker, old and new). Then 6 × 6 = 36 connections, plus 1 for the migrations, stay under 50. PostgreSQL keeps some connections for itself (for example `superuser_reserved_connections`), so the margin is more than 10. The pool is enough only if the code keeps each connection for a short time. A request or a job must not keep its connection while it waits for the LLM or EVREN (question on issue #59, WBS-4.3 and WBS-4.4). WBS-10.3 checks the real number of connections under load.
+- **Database connections.** SQLAlchemy opens at most 15 connections for each process (pool 5, overflow 10; `backend/app/db/session.py` sets no pool size). Two API instances and the worker open at most 45. During a deployment, old and new instances can run at the same time, so the number can be higher for a short time. `db-f1-micro` has `max_connections = 25` (Cloud SQL flags page, memory about 0.5 GB). **Decision:** the tier is `db-g1-small`, with `max_connections = 50` (memory about 1.7 GB). WBS-9.2 also adds a setting for the pool size in `backend/app/db/session.py`: at most 6 connections for each process. During a deployment, up to 6 processes run (2 API instances and 1 worker, old and new). Then 6 × 6 = 36 connections, plus 1 for the migrations, stay under 50. PostgreSQL keeps some connections for itself (for example `superuser_reserved_connections`), so the margin is more than 10. The pool is enough only if the code keeps each connection for a short time. A request or a job must not keep its connection while it waits for the LLM or EVREN (question on issue #59, WBS-4.3 and WBS-4.4). A request can use more than one connection at the same time. FastAPI closes a dependency with `yield` only after a streaming response ends. So the session of the request stays open during the answer stream, and the stream opens more sessions. With no overflow, 6 such requests at the same time each keep one connection and wait for a second one. They all fail after 30 seconds (the pool time-out). The fix is in the code of the answer stream: close the session of the request before the stream starts (PR #126). WBS-10.3 checks the real number of connections under load, and also this case.
 
 ## 5. Worker
 
@@ -177,7 +177,7 @@ There is no staging environment. It doubles the cost, and NFR-25 deploys `main` 
 | `TRUSTED_PROXY_COUNT` | No | `1` in production (section 4). Only the API needs it. |
 | `WORKER_CONCURRENCY`, `LOST_WORKER_MINUTES` | No | WBS-1.7. |
 | `CHIRON_MONTHLY_TOKEN_LIMIT`, `CHIRON_DAILY_TOKEN_LIMIT`, `EVREN_DAILY_TOKEN_QUOTA` | No | WBS-8.3, `backend/gateway.toml`. |
-| The bucket name | No | WBS-4.3 gives the name. |
+| `GCS_BUCKET` | No | The bucket of the uploaded files (WBS-4.3, `sources.md` section 4). The API and the worker need it. |
 
 **Deployment (WBS-9.2).** GitHub Actions deploys `main` after the CI jobs pass (NFR-25). GitHub signs in to GCP with Workload Identity Federation, not with a key file. The pipeline pushes the image to Artifact Registry, runs the migrations, and then deploys the API service and the worker pool.
 
@@ -243,7 +243,7 @@ So the EVREN use of Chiron is a few CR each month. The daily logins of the produ
 | Change | Activity |
 |---|---|
 | `backend/gateway.toml`: `daily_quota_tokens` from 15,000,000 to 25,000,000, and `quota_reset` from `00:00` to `03:00`. Gateway design, sections 3.1 and 5.5: the same values, and the cost is in credits. | WBS-8.3, WBS-8.1 (Burak) |
-| The LaTeX engine in the worker image. The Charter and the Project Plan (WBS-5.3) name Tectonic. PR #121 (WBS-5.1, question Q2) uses `xelatex` from TeX Live. A TeX Live installation makes the image much larger than Tectonic. WBS-5.1 decides the engine. Then WBS-9.2 adds it to the image. | WBS-5.1, WBS-5.3 |
+| The LaTeX engine in the worker image. WBS-5.1 chose Tectonic (summary-quiz.md, question Q2). The image has Tectonic 0.17.0 (26 MB), the font DejaVu Sans with the Turkish letters, and the package cache of `backend/app/ai/templates/warmup.tex` (42 MB). CI installs the same file (#165). When `summary.tex.j2` uses a new package or font, add it to `warmup.tex`, because the worker compiles with `--only-cached`. | WBS-5.3 |
 | The worker adds the weekly planning job, with a unique rule for each week (section 8) | WBS-6.1, WBS-6.3 |
 | The Problem 404 handler applies only to paths under `/api`. Other paths return `index.html` (section 3). | WBS-9.2 |
 | The open points in the architecture note, the access and privacy design and the database design point to this note. | Owners of these notes |
@@ -254,7 +254,7 @@ All web pages were checked on 07.12.2026, 11.12.2026 or 15.12.2026. Prices and l
 
 | Source | What it supports |
 |---|---|
-| [EVREN, LLM Çıkarımı](https://evren.ssyz.org.tr/llm-inference) | Daily quota of 25,000,000 tokens and the reset at 03:00, 500,000 tokens for each minute, 32 parallel requests, credit prices for each model, the ×2 price in peak hours, data stays in Turkey |
+| [EVREN, LLM Çıkarımı](https://evren.ssyz.org.tr/llm-inference) | Daily quota of 25,000,000 tokens and the reset at 03:00, 500,000 tokens for each minute, 32 parallel requests on the page (the account allows 8 requests at the same time for all models: `GET /v1/quota`, 21.12.2026, [OCR design](ocr.md) section 3.1), credit prices for each model, the ×2 price in peak hours, data stays in Turkey |
 | [EVREN, Kredi Sistemi](https://evren.ssyz.org.tr/pricing) | 100 CR at the start, 10 CR for each daily login, the limit of 100 CR each day for contributions |
 | [Cloud Run pricing](https://cloud.google.com/run/pricing) | Free tiers, prices of worker pools, `europe-west1` in Tier 1 (read on 11.12.2026) |
 | [Cloud Run quotas and limits](https://docs.cloud.google.com/run/quotas) | 32 MiB for each HTTP/1 request |
@@ -282,7 +282,6 @@ Claude Code (AI agent) found and read these pages and drafted this note. Berkay 
 
 | Point | Status | Decides in |
 |---|---|---|
-| The LaTeX engine (Tectonic or TeX Live) and the image size | Section 12 | WBS-5.1 |
 | The last address of `X-Forwarded-For` is the client, so `TRUSTED_PROXY_COUNT=1` is correct | From community sources | WBS-9.2 (test on the deployed service) |
 | Worker pools and Memorystore for Valkey in `europe-west1` | Not checked in the console yet | WBS-9.2 |
 | The real number of database connections under load | Section 4 | WBS-9.2, WBS-10.3 |

@@ -308,7 +308,7 @@ These rules come from FR-02, FR-08, FR-11, FR-12 and the functional requirement 
 
 1. **No sign-up.** All accounts come from the portal. In the Project Plan, "register" (T-02, WBS-2.3, WBS-2.4) means activation of an account that the portal already has.
 2. **Setup import (FR-12).** When Chiron is set up for a school, Chiron imports all users and all assignments from the portal. The accounts are not active yet.
-3. **Activation (FR-02, UC-01).** At the first login, the user enters their portal ID and sets a password. A portal ID that is not in the imported accounts gets the general login error (FR-05).
+3. **Activation (FR-02, UC-01).** At the first login, the user enters their portal ID and a single-use activation code, and sets a password. A teacher or administrator gives the code to the user. The code is not in the portal data. A portal ID that is not in the imported accounts and an invalid code get the same general error (FR-05).
 4. **Later imports (FR-12, UC-02 A2).** An administrator starts a later import. Chiron adds only the users whose portal ID is new, with their assignments. Chiron does not change the assignments of users that it already has, even when the portal shows other assignments for them. Chiron does not delete users who are not in the portal any more.
 5. **Administrator changes take precedence (FR-08).** After setup, administrators keep the assignments up to date in Chiron. A later import does not undo their changes.
 6. **Grades (FR-11).** Chiron reads the grades of a student from the portal when the student logs in (UC-01 step 4). Chiron reads the grades of all students before every weekly planning run (UC-12 step 2). Each read replaces the stored grades of the student with the grades from the portal. Chiron does not change grades itself.
@@ -352,7 +352,7 @@ To apply `term_update.json`:
 
 ## 6. Mock data files
 
-**Folder:** `backend/app/services/portal/mock_data/`. Berkay must confirm this folder (see Section 9). The backend scaffolding has no portal adapter folder yet.
+**Folder:** `backend/app/services/portal/mock_data/`. The adapter is in `backend/app/services/portal/adapter.py` (WBS-3.3, Section 9).
 
 | File | Content |
 |---|---|
@@ -485,7 +485,7 @@ uv run python ../tests/backend/test_portal_mock_data.py
 
 | # | Question | For | Proposal in this note |
 |---|---|---|---|
-| 1 | Is `backend/app/services/portal/mock_data/` the right folder for the data and the generator? The generator is then part of the backend package. | Berkay | Keep it there. The adapter goes in `backend/app/services/portal/` |
+| 1 | Is `backend/app/services/portal/mock_data/` the right folder for the data and the generator? The generator is then part of the backend package. | Berkay | **Decided (WBS-3.3):** keep it there. The adapter is in `backend/app/services/portal/adapter.py` |
 | 2 | Does a student have exactly one administrator? Does a teacher have exactly one administrator? The Requirements Specification does not say. | Hasan, Burak | One administrator each (`student_admin` and `teacher_admin` have the student or the teacher as the key) |
 | 3 | UC-02 A3 moved a teacher to another administrator "with the teacher's students". A student has teachers in several subjects, so the student's administrator would depend on which teacher moved last. | Hasan | **Decided:** only the teacher moves (`teacher_admin`). The students stay with their administrator, and the administrator moves them one by one (`student_admin`). UC-02 A3 and FR-08 in the Requirements Specification are updated in PR #7 |
 | 4 | When does Chiron read courses, units and topics? FR-10 does not say. | Burak, Berkay | At setup, and add new ones at later imports (Section 4) |

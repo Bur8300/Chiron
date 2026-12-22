@@ -16,6 +16,7 @@ from app.db.models import User
 from app.db.session import session_factory
 from app.main import app
 from app.services.auth.sessions import create_access_token
+from code_factory import add_code
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
 CLASS = "00000000-0000-0000-0000-000000000002"
@@ -102,7 +103,7 @@ def test_the_role_comes_from_the_database(client) -> None:
 
 
 def test_a_role_that_is_not_allowed_is_forbidden(client) -> None:
-    response = client.get(f"/api/v1/jobs/{uuid.uuid4()}", headers=bearer(TEACHER, "teacher"))
+    response = client.post(f"/api/v1/jobs/{uuid.uuid4()}/retry", headers=bearer(TEACHER, "teacher"))
     assert response.status_code == 403
     assert response.json()["code"] == "forbidden"
 
@@ -115,6 +116,7 @@ def test_activated_user_reads_the_own_job(client, db) -> None:
         f"VALUES ('{job}', '{STUDENT}', 'quiz', 'waiting')"
     )
     body = {"portal_id": "OGR-1001", "password": "mavi-kalem-42"}
+    body["activation_code"] = add_code(db, "OGR-1001")
     token = client.post("/api/v1/auth/activate", json=body).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get(f"/api/v1/jobs/{job}", headers=headers).json()["id"] == str(job)
@@ -150,3 +152,33 @@ def test_a_teacher_has_no_own_course(db) -> None:
     with pytest.raises(ProblemError) as error:
         own_course(TEACHER, COURSE)
     assert error.value.status == 404
+
+
+# ---------------------------------------------------------------- shutdown (#222)
+
+
+def test_the_application_closes_its_database_connections_at_shutdown(db) -> None:
+    """An open connection keeps a read pending in the event loop of the application. On Windows,
+    that loop then cannot close, and the TestClient waits forever (#222)."""
+    with TestClient(app) as client:
+        assert me(client, bearer(STUDENT)).status_code == 200
+        engine = session_factory().kw["bind"]
+        assert engine.pool.checkedin() == 1
+
+    assert engine.pool.checkedin() == 0
+
+
+def test_the_application_also_closes_an_engine_that_left_the_cache(db) -> None:
+    """Tests clear the engine cache while a TestClient runs, for example to run a job in its own
+    event loop (run_job). The engine of the TestClient must still close at shutdown (#222)."""
+    with TestClient(app) as client:
+        assert me(client, bearer(STUDENT)).status_code == 200
+        first = session_factory().kw["bind"]
+        session_factory.cache_clear()
+        assert me(client, bearer(STUDENT)).status_code == 200
+        second = session_factory().kw["bind"]
+        assert first is not second
+        assert first.pool.checkedin() == 1
+
+    assert first.pool.checkedin() == 0
+    assert second.pool.checkedin() == 0

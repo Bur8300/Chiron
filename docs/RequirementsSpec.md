@@ -15,6 +15,10 @@
 
 ---
 
+> Working copy update, 16 December 2026. The team changed the upload limit on 6 December. See [section 11 of the retrieval design](design/rag.md#11-changes-needed-in-other-documents). The published release keeps its original text.
+>
+> Working copy update, 20 December 2026. Aligned `FR-02` (single-use activation and password-reset codes, `#183`), `FR-34` (course-level token analytics `UI-10`, `#189`), and `NFR-09` (20-second first-token target, team decision, `#158`) with the v1.1 Product Owner decisions and Design Specification. UC-01, UC-09, UC-10, SC-01 and US-05 follow these changes. Teachers also see the anonymous school average of their own subject (Product Owner decision, 20.12.2026). The published Deliverable 3 release keeps its original text.
+
 ## 1. Introduction
 
 Chiron is an AI-powered study assistant for EBA-like Turkish online education portals. Students upload their course sources, ask questions that are answered with citations to those sources, generate summaries (as PDF) and quizzes, and get a weekly study plan with study hours and steps for their weakest topics. Teachers and administrators follow the results and AI usage of the students assigned to them. Chiron is used through a web application and Android and iOS applications built from the same frontend; the school portal is simulated with a mock EBA adapter.
@@ -32,7 +36,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
 | FR-01 | T-01 | D-01 | The system shall run long tasks (processing an upload, generating a summary or a quiz) in the background and show the user their status (waiting, running, done or failed). | Must | Start a job and see its status change; a job that fails or runs longer than 2 minutes is shown as failed |
-| FR-02 | T-02 | D-01, D-03 | The system shall let a user whose account exists in the portal data activate it with their portal ID by setting a password the first time they log in. | Must | A user from the mock portal activates the account and can then log in; a portal ID that does not exist is rejected |
+| FR-02 | T-02 | D-01, D-03 | The system shall let a user whose account exists in the portal data activate it with their portal ID and a 14-day single-use activation code by setting a password the first time they log in, and reset a forgotten password with a single-use reset code issued by a teacher or administrator. | Must | A user from the mock portal activates or resets the account with a valid single-use code and can then log in; unknown portal IDs and invalid or expired codes are rejected with the same error |
 | FR-03 | T-02 | D-01, D-03 | The system shall let users log in with their portal ID and password. | Must | Log in with a valid account and reach the start page of the role |
 | FR-04 | T-02 | D-01, D-03 | The system shall let users log out, after which their session can no longer be used. | Must | Log out and try to open a page with the old session; the login page is shown |
 | FR-05 | T-02 | D-01, D-03 | The system shall answer a wrong portal ID or a wrong password with the same error message, without telling which of the two was wrong. | Must | A wrong ID and a wrong password give exactly the same message |
@@ -43,9 +47,9 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-10 | T-03 | D-01 | The system shall show a student the courses, units and topics of their classes as given in the school portal data. | Must | The student sees exactly the courses and topics of the mock portal data |
 | FR-11 | T-03 | D-01 | The system shall read each student's per-topic grades from the portal when the student logs in and before every weekly planning run. | Must | Change a grade in the mock portal data; it shows after the next login and is used in the next weekly plan |
 | FR-12 | T-03 | D-01 | The system shall import the user accounts and the student, teacher and administrator assignments from the portal when Chiron is set up for a school, and shall add new accounts with their assignments on later imports started by an administrator, without changing existing assignments. | Must | After the first import, accounts and assignments match the mock portal data; a student added to the mock portal after setup can activate an account after the next import, and earlier assignment changes stay |
-| FR-13 | T-04 | D-01, D-03 | The system shall let a student upload PDF files of up to 20 MB as sources for one of their courses, up to 20 sources per course. | Must | Upload a 19 MB PDF successfully; the 21st source of a course is refused |
+| FR-13 | T-04 | D-01, D-03 | The system shall let a student upload PDF files of up to 32 MB (32,000,000 bytes) as sources for one of their courses, up to 20 sources per course. | Must | Accept a readable PDF of 32,000,000 bytes. Refuse the 21st source of a course. |
 | FR-14 | T-04 | D-01, D-03 | The system should also accept Word (DOCX) and PowerPoint (PPTX) files as sources, with the same limits. | Should | Upload a DOCX and a PPTX file and use them in a question; citations point to the heading or the slide |
-| FR-15 | T-04 | D-01, D-03 | The system shall reject a file that is not in an accepted format (FR-13, FR-14), is larger than 20 MB, has no readable text (for example a scanned image) or goes over the course's source limit, and shall tell the student the reason and the accepted formats. | Must | Upload an old .doc file, a 25 MB PDF and a scanned PDF without text and get a different, clear message for each (WBS-4.2) |
+| FR-15 | T-04 | D-01, D-03 | The system shall reject a file that is not in an accepted format (FR-13, FR-14), is larger than 32 MB, has no readable text (for example a scanned image) or goes over the course's source limit, and shall tell the student the reason and the accepted formats. | Must | Upload an old .doc file, a PDF of 32,000,001 bytes and a scanned PDF without text and get a different, clear message for each (WBS-4.2) |
 | FR-16 | T-04 | D-01, D-02 | The system shall process an uploaded source in the background and show the student when it is ready to be used in questions, summaries and quizzes. | Must | The source shows "processing" and then "ready"; it can only be selected when it is ready |
 | FR-17 | T-04 | D-01, D-03 | The system shall let a student see and delete their own sources; a deleted source is no longer used in answers, summaries or quizzes. | Must | Delete a source and ask a question whose answer was only in it; the system says it has no answer |
 | FR-18 | T-04 | D-02, D-03 | The system shall answer a student's question in Turkish using only the selected sources, and shall show citations that link each part of the answer to the source passages it is based on (the page of a PDF, the slide of a PPTX or the heading of a DOCX file). | Must | On the evaluation set at least 80% of the answers cite a correct source passage (WBS-10.2); clicking a citation opens the passage |
@@ -64,7 +68,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-31 | T-06 | D-03 | The system should show, for each topic in the plan, the success rate that put it there and, when the class rule applies, the class average. | Should | Each plan entry shows the topic's success rate, and the class average for topics added by the class rule |
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in the subject they teach. | Must | A teacher sees all and only their assigned students, with the correct rates (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | An administrator sees all and only their assigned students in every subject (WBS-7.1) |
-| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators the AI token usage of each of their assigned students for a period they choose. | Must | The shown token totals match the recorded usage for the chosen dates |
+| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators the AI token usage of their assigned students for a chosen period, including course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses; both roles see an anonymous school average when at least 15 students have data in it; for a teacher, the average and the 15 students cover only the teacher's own subject). | Must | Shown token totals, course breakdowns and CSV exports match the recorded usage for the chosen dates and respect FR-07 |
 | FR-35 | T-08 | D-02 | The system shall record the AI token usage of every request together with the student who made it. | Must | Every AI request in the tests creates a usage record with the right student and token count (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when the current one returns an error, rate-limits or does not answer in time, without the user having to do anything. | Must | With the first provider mocked as failing, the request is answered by the next one (WBS-8.2) |
 | FR-37 | T-08 | D-02 | The system shall refuse new AI requests from a student who has reached their monthly token limit, and shall tell the student when the limit resets. | Must | A student over the limit gets the limit message and no AI request is sent (WBS-8.2) |
@@ -77,7 +81,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 - **Accounts:** in the Project Plan, "register" (T-02, WBS-2.3, WBS-2.4) means activating an account that already exists in the portal data; there is no public sign-up.
 - **Portal data:** accounts and assignments are imported from the portal when Chiron is set up (FR-12); after that, administrators keep the assignments up to date (FR-08) and their changes take precedence over the portal data. Later imports, started by an administrator, only add new accounts (for example students who join during the term) and do not change existing assignments. Grades are read at every login and before every weekly planning run (FR-11), so the dashboards (FR-32, FR-33) show grades that are at most one week old even for students who do not log in.
 - **Plan mapping:** FR-08 and FR-09 are built in WBS-2.3 (role checks and student assignments) and WBS-2.4 (account pages for all roles). FR-14 is a Should because the Project Plan's tests (WBS-4.2) assume PDF; if the team adds DOCX and PPTX to the plan, it becomes a Must.
-- **Team decisions:** where the charter and the customer did not give details, we decided them as a team: PDF uploads (DOCX and PPTX as a Should) up to 20 MB and 20 sources per course, a topic is weak below a 60% success rate or 15 points under the class average, quizzes have 5 to 10 multiple-choice questions, students delete their own sources and administrators delete accounts, teachers only monitor and do not upload material. We will confirm these with the customer and change them through `customer-requests` issues if needed.
+- **Team decisions:** where the charter and the customer did not give details, we decided them as a team: PDF uploads (DOCX and PPTX as a Should) up to 32 MB and 20 sources per course, a topic is weak below a 60% success rate or 15 points under the class average, quizzes have 5 to 10 multiple-choice questions, students delete their own sources and administrators delete accounts, teachers only monitor and do not upload material. We will confirm these with the customer and change them through `customer-requests` issues if needed.
 - **Formats (FR-13, FR-14, FR-15, FR-18):** old `.doc` and `.ppt` files and files without readable text (scanned images) are not supported. Citations point to the page of a PDF, the slide of a PPTX and the nearest heading of a DOCX, because Word files have no fixed pages.
 - **Study hours (FR-29):** a weak topic gets 1 to 4 study hours for the week, more for a lower success rate: 50-59% gives 1 hour, 40-49% 2 hours, 30-39% 3 hours and below 30% 4 hours. A topic that is weak only because it is far below the class average gets 1 hour.
 - **Weekly run (FR-30):** "the start of each week" means Monday morning; the plan stays the same for the rest of the week.
@@ -89,7 +93,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | Requirement ID | Source | Rationale |
 |---|---|---|
 | FR-01 | Charter (background job queue), Project Plan WBS-1.7 | Generation can take longer than a normal page load, and the user should not wait on a frozen screen. |
-| FR-02 | Charter (authentication), team decision | Users come from the school portal, so there is no public sign-up. |
+| FR-02 | Charter (authentication), team decision | Users come from the school portal, so there is no public sign-up. The single-use code stops a person who knows only the portal ID of another user from activating that account. |
 | FR-03 | Charter (authentication) | Only the owner of an account may see its study material and results. |
 | FR-04 | Charter (authentication) | Shared computers are common at school and at home. |
 | FR-05 | Team decision (security) | Telling which part was wrong would help someone guess valid portal IDs. |
@@ -121,7 +125,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-31 | Project Plan WBS-6.1 (rules must be easy to explain) | Students trust a plan more when they see why a topic is in it. |
 | FR-32 | Charter (teacher/admin dashboard) | Teachers can see who needs help in which topic. |
 | FR-33 | Charter (teacher/admin dashboard) | Administrators follow results across subjects. |
-| FR-34 | Charter (token usage on the dashboard) | Schools need to see how much AI each student uses. |
+| FR-34 | Charter (token usage on the dashboard), team decision | Schools need to see how much AI each student uses. The 15-student minimum keeps the school average anonymous. |
 | FR-35 | Charter (per-student token tracking) | The dashboards and the cost limits need this data. |
 | FR-36 | Charter (multi-model gateway with fallback) | One provider being down must not stop students from studying. |
 | FR-37 | Charter (cost control), Project Plan 1.1 (budget) | The team has a fixed monthly budget for AI usage. |
@@ -142,14 +146,14 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | NFR-06 | Privacy (KVKK) | The system shall remove all of a user's personal data when the account is deleted. | FR-09, FR-17 | Deletion test that checks the database and the file storage (WBS-10.3) |
 | NFR-07 | Security | The system shall treat the text of uploaded files only as content, so that instructions written inside a file cannot change how the AI behaves or what data it shows. | FR-18, FR-21, FR-22 | Prompt-injection tests with prepared PDFs (WBS-10.3) |
 | NFR-08 | Performance | Normal API calls shall answer within 1 second on average in the load test with 20 users at the same time. | Whole system | Simple load test on the deployed system (WBS-10.3) |
-| NFR-09 | Performance | A cited answer shall start to appear within 10 seconds after the question is sent. | FR-18 | Timed questions in the load test (WBS-10.3) |
+| NFR-09 | Performance | At least 90% of cited answers shall start to appear within 20 seconds after the question is sent. | FR-18 | Timed questions in the load test (WBS-10.3, #158) |
 | NFR-10 | Performance | Summary and quiz jobs shall show their status and finish within 2 minutes. | FR-01, FR-21, FR-22 | Timed jobs in the load test (WBS-10.3) |
 | NFR-11 | Usability | The interface shall be in Turkish, and generated answers and study material shall be in Turkish, also when the question or the source is in English; quoted passages keep their original language. | UT-01, UT-02, UT-03; FR-18, FR-21, FR-22 | Review of all pages and of the evaluation answers to English questions (WBS-10.2, WBS-10.4) |
 | NFR-12 | Usability | Every role shall have clear navigation to its main functions. | UT-01, UT-02, UT-03 | Usability sessions (WBS-10.4) |
 | NFR-13 | Usability | All pages shall be usable on phone screens from 360 px wide. | All pages; FR-38 | Phone viewport tests (WBS-12.2) |
 | NFR-14 | Usability | The System Usability Scale (SUS) score shall be at least 70. | UT-01 | Usability sessions with at least 5 students and the SUS questionnaire (WBS-10.4) |
 | NFR-15 | Accessibility | Every page shall support keyboard navigation and have enough contrast, labels and alternative texts (WCAG 2.1 AA basics). | All pages | Lighthouse accessibility score of at least 90 on every page and a keyboard-only walkthrough of the main flows (WBS-10.4) |
-| NFR-16 | Portability | The mobile applications shall run on Android 10 or later and iOS 15 or later and offer the same functions as the web application with the same backend API and accounts. | FR-38, FR-39, FR-40, FR-41 | Smoke tests on an Android emulator in CI and on the iOS simulator (WBS-12.2); check on a real Android phone and iPhone (WBS-10.5) |
+| NFR-16 | Portability | The mobile applications shall run on Android 10 or later with an updated Android System WebView (Chrome 111 or later) and iOS 16.4 or later and offer the same functions as the web application with the same backend API and accounts. | FR-38, FR-39, FR-40, FR-41 | Smoke tests on an Android emulator in CI and on the iOS simulator (WBS-12.2); check on a real Android phone and iPhone (WBS-10.5) |
 | NFR-17 | Reliability | If an AI provider fails, the system shall retry and fall back to another provider. | FR-36 | Provider-failure tests (WBS-8.2) |
 | NFR-18 | Reliability | A generation job that fails or runs longer than 2 minutes shall be marked as failed, and the user shall see an error message. | FR-01, FR-25 | Job-failure tests (WBS-5.2) |
 | NFR-19 | Cost | Paid AI usage shall stay under $20 per month for the whole team, with token usage recorded per student and a monthly limit per student enforced. | FR-35, FR-37 | Budget limit tests (WBS-8.2); monthly usage on the dashboard |
@@ -162,11 +166,11 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | NFR-26 | Architecture constraint | The web and the mobile applications shall use the same documented REST API for all functions. | Whole system; FR-38 | The API matches the OpenAPI contracts; contract tests pass in CI (WBS-1.1, WBS-1.5) |
 
 **Non-functional requirement notes / assumptions:**
-- All thresholds are the ones agreed in Project Plan v1.1 (Section 1.4 and deliverable D-02); none were added in this document. "Within 1 second on average" makes the plan's "about 1 second" measurable without changing it.
+- All thresholds are the ones agreed in Project Plan v1.1 (Section 1.4 and deliverable D-02); none were added in this document. The team changed NFR-09 from 10 to 20 seconds on 20.12.2026 (`#158`), because the EVREN service is often too busy to answer within 10 seconds. "Within 1 second on average" makes the plan's "about 1 second" measurable without changing it.
 - NFR-25 (deployability) and NFR-26 (one REST API) are constraints on how the system is built and delivered, so they are listed here instead of as functional requirements.
 - "20 users at the same time" is the expected load of a class trying Chiron during a lesson or the demo, not of a whole school.
 - "Normal API calls" are all calls that do not wait for an AI answer or a background job, such as logging in, listing sources or opening the dashboard.
-- Supported environments: the current versions of common desktop and mobile browsers, Android 10 or later and iOS 15 or later.
+- Supported environments: the current versions of common desktop and mobile browsers, Android 10 or later with an updated Android System WebView (Chrome 111 or later) and iOS 16.4 or later.
 - The requirements must hold on the deployed GCP system with the mock portal data; a real EBA connection is out of scope.
 
 ---
@@ -199,7 +203,7 @@ The scenarios use the following personas (made up for this document):
 **Persona:** P-01 — Elif  
 **Related requirements:** FR-02, FR-03, FR-10, FR-11
 
-At the start of the term Elif hears from her teacher that the school now uses Chiron. She opens the website, enters her portal ID and is asked to set a password because it is her first login. After that she sees her courses and their topics, already filled in from the school portal, so she does not have to set anything up.
+At the start of the term Elif hears from her teacher that the school now uses Chiron. Her teacher gives her a single-use activation code. She opens the website, enters her portal ID and the code, and sets a password because it is her first login. After that she sees her courses and their topics, already filled in from the school portal, so she does not have to set anything up.
 
 **SC-02 — Asking about the course notes**  
 **Persona:** P-01 — Elif  
@@ -258,7 +262,7 @@ While Elif is asking a question, the first AI provider stops answering. Chiron s
 | None | None | WBS-2.2 | Internal activity, no user story (authorization tests). | None |
 | US-03 | SC-01 | WBS-2.3 | As a user, I want to log in with my portal ID, log out and see only what my role allows so that my data stays private. | FR-03, FR-04, FR-05, FR-06, FR-07 |
 | US-04 | SC-06 | WBS-2.3 | As an administrator, I want to change student and teacher assignments and delete accounts so that the data stays correct when classes change. | FR-08, FR-09 |
-| US-05 | SC-01 | WBS-2.4 | As a new user, I want to activate my account by setting a password on my first login so that I can start using Chiron. | FR-02 |
+| US-05 | SC-01 | WBS-2.4 | As a new user, I want to activate my account with a single-use code and set a password on my first login so that I can start using Chiron. | FR-02 |
 | None | None | WBS-3.1 | Internal activity, no user story (portal data design and mock data). | None |
 | None | None | WBS-3.2 | Internal activity, no user story (adapter tests). | None |
 | US-06 | SC-01 | WBS-3.3 | As a student, I want my courses, topics and grades to come from the school portal so that I do not have to enter them myself. | FR-10, FR-11, FR-12 |
@@ -542,30 +546,34 @@ T-09, T-10 and T-11 have no functional requirement or use case of their own: dep
 | **Related functional requirement(s)** | FR-02, FR-03, FR-04, FR-05, FR-06, FR-11 |
 
 **Pre-condition(s):**  
-The user's account and role were imported from the portal data (FR-12).
+The user's account and role were imported from the portal data (FR-12). For the first login, the user has a valid activation code.
 
 **Main success flow:**
 
-1. **Actor:** Opens Chiron and enters their portal ID.
-2. **System:** Finds the account among the imported accounts and, because it is the first login, asks for a new password.
-3. **Actor:** Enters and confirms a password.
-4. **System:** Activates the account, logs the user in and, for a student, reads the latest grades from the portal.
+1. **Actor:** Opens Chiron and chooses to activate the account, because it is the first login.
+2. **System:** Asks for the portal ID, the single-use activation code and a new password.
+3. **Actor:** Enters the portal ID and the code, and enters and confirms a password.
+4. **System:** Checks the portal ID and the code, activates the account, logs the user in and, for a student, reads the latest grades from the portal.
 5. **System:** Shows the start page of the user's role (student, teacher or administrator).
 
 **Alternative flows:**
 
-- **A1 — Returning user (branches from step 2):**
+- **A1 — Returning user (branches from step 1):**
   1. The account is already active.
-  2. The system asks for the password instead of a new one.
-  3. If the password is correct, the flow continues at step 4.
+  2. The user enters the portal ID and the password.
+  3. If both are correct, the system logs the user in and the flow continues at step 4 without the activation.
 - **A2 — Log out (branches from step 5):**
   1. The user chooses to log out.
   2. The system ends the session.
   3. The flow ends on the login page.
+- **A3 — Forgotten password (branches from step 1):**
+  1. The user gets a single-use reset code from a teacher or administrator.
+  2. The user enters the portal ID, the reset code and a new password.
+  3. If the code is valid, the system changes the password and the flow continues at step 4 without the activation.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Unknown portal ID (occurs at step 2):** The system shows the general login error message and the user stays on the login page.
+- **E1 — Unknown portal ID, or an invalid, used or expired code (occurs at step 4, in A1 or in A3):** The system shows one general error message for all these cases, and the user stays on the page.
 - **E2 — Wrong password (occurs at step 2 of A1):** The system shows the same general login error message as in E1, so it does not tell which part was wrong.
 - **E3 — Portal not reachable (occurs at step 4):** The user is logged in; a student sees the grades read last time and when they were updated.
 
@@ -574,7 +582,7 @@ The user is logged in and sees only the pages of their role.
 
 **Acceptance scenario:**  
 **Given** a student whose account exists in the portal data but is not activated  
-**When** the student enters their portal ID and sets a password  
+**When** the student enters their portal ID and a valid activation code, and sets a password  
 **Then** the system logs the student in and shows the student start page
 
 #### 3.4.3 UC-02 — Manage assignments and accounts
@@ -693,7 +701,7 @@ The student is logged in and has opened one of their courses.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Invalid file (occurs at step 2):** The file is not in an accepted format, is larger than 20 MB or goes over the limit of 20 sources; the system rejects it and shows the reason and the accepted formats.
+- **E1 — Invalid file (occurs at step 2):** The file is not in an accepted format, is larger than 32 MB or goes over the limit of 20 sources; the system rejects it and shows the reason and the accepted formats.
 - **E2 — No readable text (occurs at step 3):** The file has no text that can be read (for example a scanned image); the system marks the source as failed, shows a message and lets the student delete it or try another file.
 
 **Post-condition(s):**  
@@ -889,7 +897,7 @@ The teacher is logged in and has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows the assigned students with their success rates per topic in the teacher's subject.
 3. **Actor:** Chooses a period for the AI usage.
-4. **System:** Shows the token usage of each student for that period.
+4. **System:** Shows the AI usage of the assigned students for that period: the breakdown for the teacher's own subject and the overall monthly quota percentage of each student. It shows the anonymous school average of the own subject only when at least 15 students have data. The teacher can export the report as CSV.
 
 **Alternative flows:**
 
@@ -929,7 +937,7 @@ The administrator is logged in and has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows the assigned students with their success rates per topic in all subjects.
 3. **Actor:** Filters by subject or class and chooses a period.
-4. **System:** Shows the filtered results and the token usage for that period.
+4. **System:** Shows the filtered results and the token usage for that period in all assigned courses. It shows the anonymous school average only when at least 15 students have data. The administrator can export the report as CSV.
 
 **Alternative flows:**
 
@@ -1040,7 +1048,7 @@ Every student has a plan for the new week.
 | **Related functional requirement(s)** | FR-38, FR-39, FR-40, FR-41 |
 
 **Pre-condition(s):**  
-The Chiron application is installed on an Android 10+ or iOS 15+ phone.
+The Chiron application is installed on an Android 10+ (updated Android System WebView, Chrome 111+) or iOS 16.4+ phone.
 
 **Main success flow:**
 

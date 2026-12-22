@@ -9,14 +9,15 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.gateway import Gateway, get_gateway
 from app.api.deps import Session, Student, require_role
-from app.api.problems import ProblemError
+from app.api.problems import ProblemError, check_token_limit
 from app.db.models import Job, Quiz, QuizSource, Source, Summary, SummarySource, User
 from app.worker import queue
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
-StudentOrAdministrator = Annotated[User, Depends(require_role("student", "administrator"))]
+JobViewer = Annotated[User, Depends(require_role("student", "teacher", "administrator"))]
 
 
 class JobOut(BaseModel):
@@ -43,22 +44,38 @@ async def _own_job(session: AsyncSession, job_id: uuid.UUID, user: User) -> Job:
 
 
 async def _sources_ready(session: AsyncSession, job: Job) -> bool:
-    """All selected sources of a summary or quiz job are `ready`, and there is at least one."""
+    """All selected sources of a summary or quiz job still exist and are `ready`.
+
+    The link of a deleted source is gone (ON DELETE CASCADE), so the count of the ready links
+    must be the count of the selection (summary-quiz.md 1.2, rule 2).
+    """
     if job.type == "summary":
-        links = select(SummarySource.source_id).join(Summary).where(Summary.job_id == job.id)
+        row, links = Summary, select(SummarySource.source_id).join(Summary)
     else:
-        links = select(QuizSource.source_id).join(Quiz).where(Quiz.job_id == job.id)
+        row, links = Quiz, select(QuizSource.source_id).join(Quiz)
+    selected = await session.scalar(select(row.source_count).where(row.job_id == job.id))
+    links = links.where(row.job_id == job.id)
     statuses = list(await session.scalars(select(Source.status).where(Source.id.in_(links))))
-    return bool(statuses) and all(status == "ready" for status in statuses)
+    ready = sum(status == "ready" for status in statuses)
+    return selected is not None and ready == len(statuses) == selected
 
 
 @router.get("/{job_id}", response_model=JobOut)
-async def get_job(job_id: uuid.UUID, user: StudentOrAdministrator, session: Session) -> Job:
+async def get_job(job_id: uuid.UUID, user: JobViewer, session: Session) -> Job:
     return await _own_job(session, job_id, user)
 
 
 @router.post("/{job_id}/retry", response_model=JobOut, status_code=202)
-async def retry_job(job_id: uuid.UUID, user: Student, session: Session) -> Job:
+async def retry_job(
+    job_id: uuid.UUID,
+    user: Student,
+    session: Session,
+    gateway: Annotated[Gateway, Depends(get_gateway)],
+) -> Job:
+    # The limit check uses its own short session. Give the connection of this request back
+    # first (deployment.md, section 4). Rule 3 (FR-37).
+    await session.commit()
+    await check_token_limit(gateway, user)
     job = await _own_job(session, job_id, user)
     if job.status != "failed":
         raise ProblemError(409, "job_not_failed", "Bu iş başarısız olmadı.")
@@ -66,7 +83,6 @@ async def retry_job(job_id: uuid.UUID, user: Student, session: Session) -> Job:
         raise ProblemError(409, "job_not_retryable", "Bu iş tekrar çalıştırılamaz.")
     if not await _sources_ready(session, job):
         raise ProblemError(409, "source_not_ready", "Seçtiğin kaynaklardan biri hazır değil.")
-    # ponytail: no monthly token limit check (contract 429). It needs the gateway (WBS-8.3).
     job.status = "waiting"
     job.error_code = job.error_message = job.started_at = job.finished_at = None
     await session.commit()

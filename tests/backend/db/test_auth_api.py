@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from app.db.session import session_factory
 from app.main import add_cors, app
 from app.services.auth import passwords
+from code_factory import CODE, add_code
 
 ACTIVE = "00000000-0000-0000-0000-000000000010"
 NEW = "00000000-0000-0000-0000-000000000011"
@@ -39,6 +40,7 @@ def db(app_database, redis_url, sql, password_hash):
         "INSERT INTO users (id, portal_id, role, first_name, last_name) "
         f"VALUES ('{NEW}', 'OGR-1002', 'student', 'Irmak', 'Yıldırım')",
     )
+    add_code(sql, "OGR-1002")
     return sql
 
 
@@ -56,6 +58,7 @@ def login(client, portal_id="OGR-1001", password=PASSWORD, kind="mobile"):
 
 def activate(client, portal_id="OGR-1002", password=PASSWORD, kind="mobile"):
     body = {"portal_id": portal_id, "password": password, "client": kind}
+    body["activation_code"] = CODE
     return client.post(f"{AUTH}/activate", json=body)
 
 
@@ -231,7 +234,14 @@ def test_activation_has_the_ip_limit(client) -> None:
     ("path", "body"),
     [
         ("login", r'{"portal_id": "OGR-1001", "password": "\ud800abcdefgh"}'),
-        ("activate", r'{"portal_id": "OGR-1002", "password": "\ud800abcdefgh"}'),
+        (
+            "activate",
+            r'{"portal_id": "OGR-1002", "activation_code": "A", "password": "\ud800abcdefgh"}',
+        ),
+        (
+            "activate",
+            r'{"portal_id": "OGR-1002", "activation_code": "\ud800", "password": "mavi-kalem-42"}',
+        ),
         ("refresh", r'{"refresh_token": "\ud800"}'),
         ("logout", r'{"refresh_token": "\ud800"}'),
     ],

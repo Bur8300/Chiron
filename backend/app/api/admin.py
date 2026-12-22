@@ -1,6 +1,6 @@
-"""Assignments and account deletion of an administrator (WBS-2.3, FR-07 to FR-09, UC-02).
+"""Assignments, account deletion and portal import of an administrator.
 
-WBS-3.3 adds `startImport`.
+WBS-2.3 (FR-07 to FR-09, UC-02) and `startImport` of WBS-3.3 (FR-12, UC-02 A2).
 """
 
 import uuid
@@ -10,10 +10,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.api.deps import Session, require_role
+from app.api.jobs import JobOut
 from app.api.me import SubjectOut
 from app.api.problems import ProblemError
-from app.db.models import User
+from app.db.models import Job, User
 from app.services import assignments, deletion
+from app.worker import queue
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -114,3 +116,16 @@ async def delete_user(user_id: uuid.UUID, admin: Administrator, session: Session
         raise _not_found("Kullanıcı bulunamadı.")
     await deletion.delete_user(session, user_id)
     await session.commit()
+
+
+@router.post("/imports", response_model=JobOut, status_code=202)
+async def start_import(admin: Administrator, session: Session) -> Job:
+    """The worker runs the import (`app.services.portal.setup.run_import_job`)."""
+    job = Job(user_id=admin.id, type="portal_import", status="waiting")
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    # ponytail: a new Redis pool for each import, like retryJob. Imports are rare.
+    async with queue.connect() as redis:
+        await queue.enqueue(redis, job.id)
+    return job

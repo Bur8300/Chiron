@@ -24,6 +24,9 @@
 | 1.0 | 2026-11-29 | Hasan Yalçın Arıkanoğlu, Abdullah Faruk Özbek | 2, 3 | Updated | Shortened to the 7,500-word limit; acceptance scenarios and rationale table removed; IDs unchanged. |
 | 1.0 | 2026-11-29 | Hasan Yalçın Arıkanoğlu, Abdullah Faruk Özbek | 2.1, 3.4 | Updated | Consistency fixes: FR-16 and UC-06 status names aligned with FR-01 and FR-16; FR-34 token usage per student total (keeps FR-07); FR-09 student and teacher accounts only; UC-05 saves before citation click. |
 | 1.0 | 2026-11-29 | Hasan Yalçın Arıkanoğlu, Abdullah Faruk Özbek | 4, 5 | Added | User Interface Model (nine screens) and Flow Diagrams (ER, data exchanges, DFD levels 0-2). |
+| Working copy | 2026-12-16 | Abdullah Faruk Özbek | FR-13, FR-15, UI-03, source upload | Proposed update | Apply the [6 December team decision](design/rag.md#11-changes-needed-in-other-documents) of 32,000,000 bytes per file. Keep the limit of 20 sources per course. |
+| Working copy | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | FR-02, FR-34, NFR-09, UC-01, UC-09, UC-10, US-05, UI-01, UI-10 | Updated | Single-use activation and password-reset codes (#183); course-level token analytics with the anonymous school average and CSV export (#189); 20-second answer start (team decision, #158). |
+| Working copy | 2026-12-20 | Burak Emre Polat | FR-34, UC-09 | Updated | Teachers also see the anonymous school average of their own subject on UI-10 (Product Owner decision). |
 
 ---
 
@@ -42,7 +45,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
 | FR-01 | T-01 | D-01 | The system shall run upload processing, summaries and quizzes in the background and show their status (waiting, running, done, failed). | Must | Status updates to done; jobs over 2 minutes fail |
-| FR-02 | T-02 | D-01, D-03 | The system shall let a portal user activate their account with their portal ID by setting a password at the first login. | Must | Valid portal ID activates; unknown IDs are rejected |
+| FR-02 | T-02 | D-01, D-03 | The system shall let a portal user activate their account with their portal ID and a single-use activation code by setting a password at the first login, and reset a password with a single-use reset code. | Must | Valid portal ID and code activate or reset; unknown IDs or invalid codes are rejected with the same error |
 | FR-03 | T-02 | D-01, D-03 | The system shall let users log in with their portal ID and password. | Must | Login opens the role's start page |
 | FR-04 | T-02 | D-01, D-03 | The system shall let users log out, after which their session can no longer be used. | Must | The old session gets the login page |
 | FR-05 | T-02 | D-01, D-03 | The system shall give the same error for a wrong portal ID and a wrong password. | Must | Both errors read the same |
@@ -53,9 +56,9 @@ This document extends our Requirements Specification with screens (Section 4) an
 | FR-10 | T-03 | D-01 | The system shall show a student the courses, units and topics of their classes from the portal. | Must | Matches the mock portal |
 | FR-11 | T-03 | D-01 | The system shall read each student's per-topic grades from the portal at login and before each weekly planning run. | Must | A changed mock grade is used |
 | FR-12 | T-03 | D-01 | The system shall import accounts and assignments at setup; later imports by an administrator shall add only new accounts with their assignments and keep existing assignments. | Must | A later import keeps earlier changes |
-| FR-13 | T-04 | D-01, D-03 | The system shall let a student upload PDFs of up to 20 MB to a course, at most 20 per course. | Must | 19 MB accepted; 21st source refused |
+| FR-13 | T-04 | D-01, D-03 | The system shall let a student upload PDFs of up to 32 MB (32,000,000 bytes) to a course, at most 20 per course. | Must | Accept 32,000,000 bytes. Refuse the 21st source. |
 | FR-14 | T-04 | D-01, D-03 | The system should also accept DOCX and PPTX files with the same limits. | Should | Citations show the heading or slide |
-| FR-15 | T-04 | D-01, D-03 | The system shall reject a file with a wrong format, over 20 MB, without readable text or over the limit, giving the reason and the accepted formats. | Must | Each case has its own message (WBS-4.2) |
+| FR-15 | T-04 | D-01, D-03 | The system shall reject a file with a wrong format, over 32 MB, without readable text or over the limit, giving the reason and the accepted formats. | Must | Reject 32,000,001 bytes. Show a separate message for each error (WBS-4.2). |
 | FR-16 | T-04 | D-01, D-02 | The system shall process an uploaded source in the background and show its status (processing, ready, failed). | Must | Only ready sources can be selected |
 | FR-17 | T-04 | D-01, D-03 | The system shall let students see and delete their own sources; deleted sources are no longer used. | Must | Its content is no longer answered |
 | FR-18 | T-04 | D-02, D-03 | The system shall answer in Turkish only from the selected sources, citing the passage (PDF page, PPTX slide, DOCX heading) behind each part. | Must | 80% correct citations (WBS-10.2) |
@@ -74,7 +77,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | FR-31 | T-06 | D-03 | The system should show why each topic is in the plan: its success rate and, for the class rule, the class average. | Should | Entries show their reason |
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in their subject. | Must | All and only assigned students (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | All and only assigned students (WBS-7.1) |
-| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators each assigned student's token usage for a chosen period, as a total per student and not per subject. | Must | Totals match recorded usage |
+| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators their assigned students' token usage for a chosen period with course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses; both roles see an anonymous school average when at least 15 students have data in it; for a teacher, the average and the 15 students cover only the teacher's own subject) and CSV export. | Must | Totals, course breakdowns and CSV exports match recorded usage and respect FR-07 |
 | FR-35 | T-08 | D-02 | The system shall record the token usage of every AI request with the student who made it. | Must | Each test request is recorded (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when one fails, rate-limits or times out, without user action. | Must | A mocked failure is still answered (WBS-8.2) |
 | FR-37 | T-08 | D-02 | The system shall refuse AI requests of a student over the monthly token limit and say when the limit resets. | Must | No request is sent (WBS-8.2) |
@@ -100,14 +103,14 @@ This document extends our Requirements Specification with screens (Section 4) an
 | NFR-06 | Privacy (KVKK) | Deleting an account shall remove all of the user's personal data. | FR-09, FR-17 | Deletion test (WBS-10.3) |
 | NFR-07 | Security | Instructions inside uploaded files shall not change the AI's behavior or the data it shows. | FR-18, FR-21, FR-22 | Prompt-injection tests (WBS-10.3) |
 | NFR-08 | Performance | Normal API calls shall answer within 1 second on average with 20 simultaneous users. | Whole system | Load test (WBS-10.3) |
-| NFR-09 | Performance | A cited answer shall start to appear within 10 seconds. | FR-18 | Timed questions (WBS-10.3) |
+| NFR-09 | Performance | At least 90% of cited answers shall start to appear within 20 seconds. | FR-18 | Timed questions (WBS-10.3, #158) |
 | NFR-10 | Performance | Summary and quiz jobs shall show their status and finish within 2 minutes. | FR-01, FR-21, FR-22 | Timed jobs (WBS-10.3) |
 | NFR-11 | Usability | The interface, answers and material shall be in Turkish, also for English input; quotes keep their language. | All users; FR-18, FR-21, FR-22 | Review (WBS-10.2, WBS-10.4) |
 | NFR-12 | Usability | Every role shall have clear navigation to its main functions. | All users | Usability sessions (WBS-10.4) |
 | NFR-13 | Usability | All pages shall be usable on phone screens from 360 px wide. | All pages; FR-38 | Viewport tests (WBS-12.2) |
 | NFR-14 | Usability | The System Usability Scale (SUS) score shall be at least 70. | UT-01 | SUS with 5+ students (WBS-10.4) |
 | NFR-15 | Accessibility | Pages shall meet WCAG 2.1 AA basics (keyboard, contrast, labels, alternative texts). | All pages | Lighthouse 90+, keyboard test (WBS-10.4) |
-| NFR-16 | Portability | The mobile apps shall run on Android 10+ and iOS 15+ with the web app's functions and accounts. | FR-38, FR-39, FR-40, FR-41 | Device tests (WBS-12.2, WBS-10.5) |
+| NFR-16 | Portability | The mobile apps shall run on Android 10+ (updated Android System WebView, Chrome 111+) and iOS 16.4+ with the web app's functions and accounts. | FR-38, FR-39, FR-40, FR-41 | Device tests (WBS-12.2, WBS-10.5) |
 | NFR-17 | Reliability | If an AI provider fails, the system shall retry and fall back to another provider. | FR-36 | Failure tests (WBS-8.2) |
 | NFR-18 | Reliability | A generation job that fails or runs over 2 minutes shall be marked as failed with an error message. | FR-01, FR-25 | Failure tests (WBS-5.2) |
 | NFR-19 | Cost | Paid AI usage shall stay under $20 per month for the team, with per-student usage records and limits. | FR-35, FR-37 | Budget tests (WBS-8.2), dashboard |
@@ -120,7 +123,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | NFR-26 | Architecture constraint | The web and mobile apps shall use the same documented REST API. | Whole system; FR-38 | Contract tests in CI (WBS-1.1, WBS-1.5) |
 
 **Non-functional requirement notes / assumptions:**
-Thresholds come from Project Plan v1.1 (1.4, D-02). "Normal API calls" wait for no AI answer or job; 20 users is one class. The requirements hold on the deployed system with mock portal data.
+Thresholds come from Project Plan v1.1 (1.4, D-02). The team changed NFR-09 from 10 to 20 seconds on 20.12.2026 (#158), because the EVREN service is often too busy to answer within 10 seconds. "Normal API calls" wait for no AI answer or job; 20 users is one class. The requirements hold on the deployed system with mock portal data.
 
 ---
 
@@ -208,7 +211,7 @@ While Elif asks a question, the first AI provider stops answering. Chiron switch
 | US-02 | SC-03 | WBS-1.7 | As a student, I want to see if my summary or quiz is ready so that I can return in time. | FR-01 |
 | US-03 | SC-01 | WBS-2.3 | As a user, I want to log in and out and see only my role's pages so that data stays private. | FR-03 to FR-07 |
 | US-04 | SC-06 | WBS-2.3 | As an administrator, I want to change assignments and delete accounts so that data stays correct. | FR-08, FR-09 |
-| US-05 | SC-01 | WBS-2.4 | As a new user, I want to activate my account so that I can start. | FR-02 |
+| US-05 | SC-01 | WBS-2.4 | As a new user, I want to activate my account with a single-use code so that I can start. | FR-02 |
 | US-06 | SC-01 | WBS-3.3 | As a student, I want my courses and grades from the portal so that I need not type them. | FR-10 to FR-12 |
 | US-07 | SC-02 | WBS-4.3 | As a student, I want to upload my notes and slides so that I can ask about them. | FR-13 to FR-17 |
 | US-08 | SC-02 | WBS-4.4 | As a student, I want answers that cite my sources so that I can check them. | FR-18, FR-19 |
@@ -463,24 +466,25 @@ T-09 to T-11 have no user goal.
 | **Related functional requirement(s)** | FR-02 to FR-06, FR-11 |
 
 **Pre-condition(s):**  
-The account was imported (FR-12).
+The account was imported (FR-12). For the first login, the user has an activation code.
 
 **Main success flow:**
 
-1. **Actor:** Enters the portal ID.
-2. **System:** At the first login asks for a password.
-3. **Actor:** Sets a password.
-4. **System:** Activates, logs in and reads a student's grades.
+1. **Actor:** Opens activation at the first login.
+2. **System:** Asks for the portal ID, the single-use code and a new password.
+3. **Actor:** Enters them.
+4. **System:** Checks the code, activates, logs in and reads a student's grades.
 5. **System:** Shows the role's start page.
 
 **Alternative flows:**
 
-- **A1 — Returning user (branches from step 2):** Asks for the password; continues at step 4.
+- **A1 — Returning user (branches from step 1):** Enters the portal ID and password; continues at step 4 without activation.
 - **A2 — Log out (branches from step 5):** The session ends.
+- **A3 — Forgotten password (branches from step 1):** Sets a new password with a single-use reset code from a teacher or administrator; continues at step 4 without activation.
 
 **Exception / error flows (if applicable):**
 
-- **E1 — Unknown portal ID (occurs at step 2):** General login error.
+- **E1 — Unknown portal ID, or invalid, used or expired code (occurs at step 4, in A1 or in A3):** One general error.
 - **E2 — Wrong password (occurs in A1):** The same error as E1.
 - **E3 — Portal not reachable (occurs at step 4):** Last grades and their date are shown.
 
@@ -741,7 +745,7 @@ The teacher has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows topic rates in the subject.
 3. **Actor:** Chooses a period.
-4. **System:** Shows token usage per student.
+4. **System:** Shows own-subject token usage, each student's monthly quota percentage and the anonymous school average of the own subject (at least 15 students with data), with CSV export.
 
 **Alternative flows:**
 
@@ -773,7 +777,7 @@ The administrator has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows topic rates in all subjects.
 3. **Actor:** Filters by subject, class and period.
-4. **System:** Shows results and token usage.
+4. **System:** Shows results and token usage in all assigned courses, the anonymous school average (at least 15 students with data) and CSV export.
 
 **Alternative flows:**
 
@@ -860,7 +864,7 @@ Every student has this week's plan.
 | **Related functional requirement(s)** | FR-38 to FR-41 |
 
 **Pre-condition(s):**  
-The app runs on Android 10+ or iOS 15+.
+The app runs on Android 10+ (updated Android System WebView, Chrome 111+) or iOS 16.4+.
 
 **Main success flow:**
 
@@ -886,7 +890,7 @@ Same account and data as on the web.
 
 ## 4. User Interface Model
 
-UI-01 to UI-07 come from the WBS-11.3 wireframes; UI-08 and UI-09 follow the same style for teacher and administrator flows. All interface text is in Turkish.
+UI-01 to UI-07 come from the WBS-11.3 wireframes; UI-08 and UI-09 follow the same style for teacher and administrator flows. UI-10 was added on 20.12.2026 and has no wireframe yet (#194). All interface text is in Turkish.
 
 | Screen ID | Screen name | User story ID(s) | Project Plan component(s) | Related requirement or use case ID(s) |
 |---|---|---|---|---|
@@ -899,6 +903,7 @@ UI-01 to UI-07 come from the WBS-11.3 wireframes; UI-08 and UI-09 follow the sam
 | UI-07 | Weekly study plan | US-13, US-14, US-01 | Study plan page, WBS-6.4; Planner service, WBS-6.3; Frontend foundation, WBS-1.6; T-06 | FR-27 to FR-29, FR-31, FR-38, UC-08, UC-13 |
 | UI-08 | Teacher and administrator dashboard | US-15, US-16 | Dashboard pages, WBS-7.3; Dashboard API, WBS-7.2; T-07 | FR-07, FR-32 to FR-34, UC-09, UC-10 |
 | UI-09 | Assignments and accounts | US-04 | Auth & roles, WBS-2.3; Adapter, WBS-3.3; T-02, T-03 | FR-08, FR-09, FR-12, UC-02 |
+| UI-10 | AI token analytics | US-15, US-16 | Dashboard pages, WBS-7.3; Dashboard API, WBS-7.2; T-07 | FR-07, FR-34, UC-09, UC-10 |
 
 ### 4.1 UI-01 — Login and activation
 
@@ -906,7 +911,7 @@ UI-01 to UI-07 come from the WBS-11.3 wireframes; UI-08 and UI-09 follow the sam
 
 ![Activation wireframe](design/wireframes/activation-desktop.svg)
 
-Used by all roles. The form has portal ID, password and "Giriş yap"; "İlk kez mi geliyorsun?" opens activation, where an imported user sets a password. Success opens the role's start page, and logout returns here. A wrong ID or password gives one general error.
+Used by all roles. The form has portal ID, password and "Giriş yap"; "İlk kez mi geliyorsun?" opens activation, where an imported user enters the portal ID and a single-use activation code and sets a password. A user who forgot the password sets a new one with a single-use reset code. Success opens the role's start page, and logout returns here. A wrong ID, password or code gives one general error.
 
 ### 4.2 UI-02 — Courses
 
@@ -1031,7 +1036,7 @@ The model follows the WBS-1.2 database design. Keys are a UUID `id` or composite
 | Interface or data exchange | Format or mechanism | Reason for choice | Validation or compatibility constraints |
 |---|---|---|---|
 | Apps and backend API | REST, JSON, OpenAPI 3.1; JWT (15 minutes) plus rotated refresh token | One contract for web and mobile (NFR-26); no server session | `application/problem+json` errors; token hashes only; secure storage on phones |
-| Source upload | `multipart/form-data`, answer `202` | Files of up to 20 MB | Format, size, count; text checked in processing |
+| Source upload | `multipart/form-data`, answer `202` | Files of up to 32 MB | Format, size, count; text checked in processing |
 | Cited answer | Server-sent events (`text/event-stream`) | The answer starts early (NFR-09) | Limit checked first; read with `fetch`, as `EventSource` is GET-only |
 | Background jobs and summary PDF | Redis queue; the client polls `GET /jobs/{id}`; PDF as `application/pdf` | Long tasks do not block calls (FR-01) | Failed after 2 minutes, with retry; LaTeX errors fail the job |
 | Portal adapter | Python interface; the mock reads JSON files | A real portal can replace the mock | Matched by portal ID; last grades kept when the portal is down |

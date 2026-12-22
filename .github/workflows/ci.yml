@@ -58,8 +58,17 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run ruff check . ../tests/backend
-      - run: uv run ruff format --check . ../tests/backend
+      # Tectonic for the summary PDF tests (summary-quiz.md, section 3.2). The same file as the
+      # image: the URL and the checksum come from infra/Dockerfile.
+      - name: Install Tectonic
+        run: |
+          eval "$(sed -n 's/^ARG \(TECTONIC_[A-Z0-9]*\)=/\1=/p' ../infra/Dockerfile)"
+          curl -fsSL -o "$RUNNER_TEMP/tectonic.tar.gz" "$TECTONIC_URL"
+          echo "$TECTONIC_SHA256  $RUNNER_TEMP/tectonic.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/tectonic.tar.gz" -C /usr/local/bin tectonic
+          tectonic --untrusted --outdir "$RUNNER_TEMP" app/ai/templates/warmup.tex
+      - run: uv run ruff check . ../tests/backend ../tests/security
+      - run: uv run ruff format --check . ../tests/backend ../tests/security
       # Coverage of app/: a table in the log and an HTML report. The run fails below 80% (NFR-22, D-05).
       - run: uv run pytest --cov --cov-report=term --cov-report=html
       - run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
@@ -84,7 +93,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      # Lints frontend/src and tests/frontend. Warnings fail the run (see package.json).
+      # Lints frontend/src, tests/frontend and tests/mobile. Warnings fail the run (see package.json).
       - run: npm run lint
       - run: npm run typecheck:tests
       # Runs the tests. Coverage of src/: a table in the log and an HTML report.
@@ -97,3 +106,99 @@ jobs:
           path: frontend/coverage/
           retention-days: 30
       - run: npm run build
+
+  # The browser tests: routes, 360 px layouts, WCAG checks and the demo flow (WBS-10.5, #196).
+  # The API answers are mocks in each test.
+  browser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      # Traces and screenshots of the failed tests. Keep them for 30 days.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-results
+          path: tests/frontend/browser-results/
+          retention-days: 30
+
+  # The main flows on an Android and an iPhone profile (WBS-12.2, NFR-13). The API answers are mocks.
+  mobile-browser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:mobile
+      # Traces and screenshots of the failed tests. Keep them for 30 days.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: mobile-browser-results
+          path: tests/mobile/browser-results/
+          retention-days: 30
+
+  # The Docker image of the API and the worker (WBS-9.2). A broken Dockerfile fails the PR.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f infra/Dockerfile -t chiron .
+      # The SIGTERM test of the worker is skipped on Windows, so run it on Linux in the image.
+      - run: >-
+          docker run --rm --user root -e CI=true -v "$PWD/tests/backend:/tests"
+          chiron sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
+
+  # Deploy main to GCP after all checks pass (NFR-25, deployment design section 9).
+  # It runs only when the repository variables of infra/README.md exist. Until the GCP project
+  # is set up, the job is skipped, so main does not fail.
+  deploy:
+    needs: [backend, frontend, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation, no key file.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false # Never stop a deployment in the middle, for example a migration.
+    env:
+      REGION: europe-west1
+      IMAGE: europe-west1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/chiron/chiron:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3.0.1
+      - run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
+      - run: docker build -f infra/Dockerfile -t "$IMAGE" .
+      # Test this build, so the pushed image is the tested image (same test as the image job).
+      - run: >-
+          docker run --rm --user root -e CI=true -v "$PWD/tests/backend:/tests"
+          "$IMAGE" sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
+      - run: docker push "$IMAGE"
+      # Migrations first, so the new code finds the new schema (section 9). The job, the service
+      # and the worker pool keep their other settings (secrets, Cloud SQL, network) from the setup.
+      - run: gcloud run jobs deploy chiron-migrate --image "$IMAGE" --region "$REGION" --execute-now --wait
+      - run: gcloud run deploy chiron-api --image "$IMAGE" --region "$REGION"
+      - run: gcloud run worker-pools deploy chiron-worker --image "$IMAGE" --region "$REGION"

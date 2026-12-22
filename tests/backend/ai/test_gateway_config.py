@@ -146,9 +146,91 @@ def test_the_repository_configuration_is_valid():
     assert primary.reasoning_effort == "none"
     # gemma-4-31b does not accept reasoning_effort. Its thinking step is turned off like this.
     assert secondary.enable_thinking is False
+    # The values of the EVREN page (section 5.5, read on 14.12.2026).
+    assert settings.evren_daily_quota == 25_000_000
+    assert settings.evren_quota_reset == time(3, 0)
+    # Section 5.3 (team decision, 19.12.2026).
+    assert settings.monthly_token_limit == 5_000_000
+    assert settings.daily_token_limit == 700_000
+    # Section 5.3, rule 1. The day of the student starts at the reset time of EVREN, so the
+    # daily limits of the 30 students of the mock portal fit in one quota day.
+    assert 30 * settings.daily_token_limit <= settings.evren_daily_quota
     # Each model has a link to its data terms, or a TODO for the reviewer (section 3.2).
     assert all(m.data_terms for m in settings.models)
 
 
 def test_the_api_key_is_not_in_the_configuration_file():
     assert "sk-" not in DEFAULT_CONFIG.read_text()
+
+
+# ---------------------------------------------------------------- jobs (section 8.2, #181)
+
+
+def write_with(tmp_path: Path, extra: str) -> Path:
+    """The chain of CHAIN with top-level keys before the first table."""
+    path = write(tmp_path)
+    path.write_text(extra + "\n" + path.read_text())
+    return path
+
+
+def test_without_job_order_jobs_use_the_chain_order(tmp_path):
+    settings = load_settings(write(tmp_path), env=KEYS)
+
+    assert [m.role for m in settings.job_models] == ["primary", "secondary"]
+    assert settings.json_purposes == ()
+
+
+def test_the_job_order_comes_from_the_file(tmp_path):
+    env = {**KEYS, "EXTERNAL_API_KEY": "test"}
+    path = write_with(tmp_path, 'job_order = ["secondary", "primary", "external"]')
+
+    settings = load_settings(path, env=env)
+
+    assert [m.role for m in settings.job_models] == ["secondary", "primary", "external"]
+    assert [m.role for m in settings.models] == ["primary", "secondary", "external"]
+
+
+def test_the_job_order_skips_a_role_with_no_api_key(tmp_path):
+    path = write_with(tmp_path, 'job_order = ["secondary", "primary", "external"]')
+
+    settings = load_settings(path, env=KEYS)
+
+    assert [m.role for m in settings.job_models] == ["secondary", "primary"]
+
+
+@pytest.mark.parametrize(
+    "order",
+    ['["secondary", "secondary", "primary"]', '["secondary", "unknown"]', '["secondary"]'],
+)
+def test_a_wrong_job_order_the_configuration_check_fails(tmp_path, order):
+    with pytest.raises(ConfigError, match="job_order"):
+        load_settings(write_with(tmp_path, f"job_order = {order}"), env=KEYS)
+
+
+def test_the_json_purposes_come_from_the_file(tmp_path):
+    path = write_with(tmp_path, 'json_purposes = ["summary", "quiz"]')
+
+    settings = load_settings(path, env=KEYS)
+
+    assert settings.json_purposes == ("summary", "quiz")
+
+
+@pytest.mark.parametrize("purposes", ['["chat"]', '["quiz", "quiz"]'], ids=["unknown", "twice"])
+def test_a_wrong_list_of_json_purposes_the_configuration_check_fails(tmp_path, purposes):
+    with pytest.raises(ConfigError, match="json_purposes"):
+        load_settings(write_with(tmp_path, f"json_purposes = {purposes}"), env=KEYS)
+
+
+def test_the_repository_runs_jobs_on_gemma_first_with_json():
+    """Decisions of 21.12.2026 after the spike of #181 (gateway.md, section 8.2)."""
+    settings = load_settings(DEFAULT_CONFIG, env=KEYS)
+
+    assert [m.model for m in settings.models] == [
+        "openai/deepseek-v4.1-flash",
+        "openai/gemma-4-31b",
+    ]
+    assert [m.model for m in settings.job_models] == [
+        "openai/gemma-4-31b",
+        "openai/deepseek-v4.1-flash",
+    ]
+    assert settings.json_purposes == ("summary", "quiz")

@@ -293,8 +293,9 @@ def add_files(db) -> None:
         "INSERT INTO sources (student_id, course_id, file_name, format, size_bytes, storage_key, "
         f"status) VALUES ('{ELIF}', '{KIM10}', 'a.pdf', 'pdf', 1, 'elif-source', 'ready'), "
         f"('{IRMAK}', '{KIM10}', 'b.pdf', 'pdf', 1, 'irmak-source', 'ready')",
-        "INSERT INTO summaries (student_id, course_id, job_id, pdf_storage_key) VALUES "
-        f"('{ELIF}', '{KIM10}', '{JOB}', 'elif-summary'), ('{ELIF}', '{KIM10}', '{JOB}', NULL)",
+        "INSERT INTO summaries (student_id, course_id, job_id, pdf_storage_key, source_count) "
+        f"VALUES ('{ELIF}', '{KIM10}', '{JOB}', 'elif-summary', 1), "
+        f"('{ELIF}', '{KIM10}', '{JOB}', NULL, 1)",
     )
 
 
