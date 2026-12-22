@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -64,3 +65,35 @@ def test_the_store_records_rows_and_adds_the_tokens_since_a_time(alembic_config,
     assert (stored["prompt_tokens"], stored["completion_tokens"]) == (190, 10)
     assert stored["cost_usd"] == Decimal(0)
     assert stored["created_at"] == NOW - timedelta(hours=1)
+
+
+def test_the_store_records_the_course_of_a_row(alembic_config, sql, database_url):
+    """#189: the course of the request, or no course for a study plan."""
+    command.upgrade(alembic_config, "head")
+    course = uuid.UUID("00000000-0000-0000-0000-000000000301")
+    subject = "00000000-0000-0000-0000-000000000201"
+    sql(
+        "INSERT INTO users (id, portal_id, role, first_name, last_name) VALUES "
+        f"('{STUDENT}', 'S-1', 'student', 'Test', 'Bir')"
+    )
+    sql(f"INSERT INTO subjects (id, name) VALUES ('{subject}', 'Fizik')")
+    sql(
+        "INSERT INTO courses (id, portal_course_id, name, subject_id, grade_level) VALUES "
+        f"('{course}', 'C-1', 'Fizik 10', '{subject}', 10)"
+    )
+
+    async def go():
+        engine = create_async_engine(database_url)
+        try:
+            store = SqlUsageStore(async_sessionmaker(engine, expire_on_commit=False))
+            await store.record(replace(row(STUDENT, 100, NOW), course_id=course))
+            await store.record(replace(row(STUDENT, 50, NOW), purpose="study_plan"))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(go())
+    stored = sql("SELECT purpose, course_id FROM token_usage ORDER BY purpose")
+    assert [(r["purpose"], r["course_id"]) for r in stored] == [
+        ("question", course),
+        ("study_plan", None),
+    ]

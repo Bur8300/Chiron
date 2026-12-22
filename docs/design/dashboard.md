@@ -19,13 +19,14 @@
 
 ## 1. Endpoints and Access Rules (`FR-07`, `NFR-03`)
 
-All three endpoints live in `backend/app/api/dashboard.py` under `/api/v1/dashboard` and require `require_role("teacher", "administrator")`:
+All four endpoints live in `backend/app/api/dashboard.py` under `/api/v1/dashboard` and require `require_role("teacher", "administrator")`:
 
 | Operation | Path | Allowed roles | Student scope | Subject scope |
 |---|---|---|---|---|
 | `listDashboardStudents` | `GET /api/v1/dashboard/students` | `teacher`, `administrator` | Assigned students only | Teacher: own `subject_id`; Admin: all subjects (optional `subject_id` filter) |
 | `getDashboardStudent` | `GET /api/v1/dashboard/students/{student_id}` | `teacher`, `administrator` | Single assigned student | Teacher: own `subject_id`; Admin: all subjects |
 | `getDashboardTokenUsage` | `GET /api/v1/dashboard/token-usage` | `teacher`, `administrator` | Assigned students only | Whole student AI usage (`token_usage` is per student, `FR-34`) |
+| `getDashboardTokenAnalytics` | `GET /api/v1/dashboard/token-analytics` | `teacher`, `administrator` | Assigned students only (section 3.1) | Teacher: courses of own `subject_id`; Admin: all courses |
 
 - **Students and unauthenticated callers:** missing/invalid Bearer token returns `401 unauthorized`; a student calling any dashboard endpoint returns `403 forbidden`.
 - **Teacher assignment scope (`FR-07`, `FR-32`):** distinct students with a row in `student_teachers` where `student_teachers.teacher_id = teacher.id` and the course belongs to `teacher.subject_id`. Topics and success rates are strictly filtered to `courses.subject_id = teacher.subject_id`. If a teacher explicitly passes a `subject_id` query parameter different from their own `subject_id`, the API returns `403 forbidden`.
@@ -46,6 +47,13 @@ $$\text{success\_rate}(s, t) = \text{round}\left(100 \times \frac{\sum_{a} \text
 - **No class assigned:** if `users.class_id IS NULL`, `StudentRef.class_name` is `""` (matching `assignments.py`).
 - **Deterministic ordering:** students are ordered by `(first_name, last_name, id)`. Within each student, topics are ordered by `(subject.name, course.portal_course_id, unit.position, topic.position, topic.id)`.
 
+### 2.1 Trend and assigned quizzes (#189)
+
+- **Trend:** the API compares the rate of the last assessment of a topic with the rate of the assessment before it. The order is `(assessments.date, assessments.id)`.
+  - A change of 5 points or more is `up` or `down`. A smaller change is `flat` (decision of Berkay, 21.12.2026).
+  - A topic with only one assessment has no `trend` field.
+- **`assigned_quiz_average`:** the average `quizzes.score` of the submitted quizzes that a teacher assigned (`quiz_attempts`). A teacher sees only the assignments of the own subject. The value is `null` when the student has no submitted assigned quiz. The own quizzes of the student do not count.
+
 ---
 
 ## 3. Token Usage Period Aggregation (`FR-34`, `UC-10 A1`)
@@ -57,23 +65,33 @@ $$\text{success\_rate}(s, t) = \text{round}\left(100 \times \frac{\sum_{a} \text
 - Every assigned student matching the optional `class_id` filter is returned even when they made zero AI requests in the period (`total_tokens: 0, request_count: 0`, `UC-10 A1`).
 
 
-### 3.1 Course-level token analytics (`UI-10`, planned, #189)
+### 3.1 Course-level token analytics (`UI-10`, #189)
 
 The team decided on 20.12.2026 that the anonymous school average and the CSV export are necessary.
 
-- `GET /api/v1/dashboard/token-analytics` gives the usage for a period, for each course and for each day.
-- A teacher sees the breakdown for the own subject and the overall monthly quota percentage of each assigned student. The teacher does not see the details of other subjects (`FR-07`).
-- An administrator sees all courses of the assigned students.
-- The API returns the anonymous school average only when at least 15 students have data. With 14 students it returns no average.
-- The CSV export uses the same filters and access rules as the JSON report.
+- `GET /api/v1/dashboard/token-analytics` gives the usage for a period, for each course, each class, each student and each day (`Europe/Istanbul`).
+- The gateway records the course of each request in `token_usage.course_id`. A study plan has no course. The report shows usage without a course as "Derse bağlı değil".
+- **Teacher (`FR-07`):** the report has only the rows of the courses of the own subject. A `role` filter or a `course_id` of another subject gives `403 forbidden`.
+- **Administrator:** the report has all courses of the assigned students. With `role=teacher`, the report has the teachers who teach at least one assigned student (decision of Berkay, 21.12.2026). Teachers have no class, so the API ignores `class_id` with `role=teacher`.
+- **`monthly_quota_percent`:** all usage of the student in the current calendar month, divided by the monthly limit. A teacher also sees this overall value, without the details of other subjects. With `role=teacher` the value is the usage of the teacher, because a teacher has the same monthly limit as a student (#215, decision 3).
+- **Averages:** the total divided by the students with usage. Values have 2 decimals.
+- **For the UI-10 charts and table** (design package of Burak, 21.12.2026):
+  - `by_purpose` gives the tokens and requests of each purpose with usage, in the order of the purpose enum.
+  - Each day of `daily_series` has `by_course`: the tokens of each course on that day, in the order of `by_course`.
+  - `top_course_name` of a student is the course with the most tokens in the period. With equal tokens, the first course in `by_course` wins. Usage without a course does not count. A student without usage in a course gets `null`.
+- **Anonymous school average:** all students of the school, with the same period, course and purpose filters. A teacher gets the average of the own subject. The API returns it only when at least 15 students have usage. With 14 students it returns `null`. Teachers and administrators both get it (decision of Berkay, 21.12.2026). With `role=teacher` it is `null`.
+- **CSV:** `format=csv` or `Accept: text/csv`. One row for each student, with the same filters and access rules as the JSON report. The file starts with a UTF-8 byte order mark, so spreadsheet programs show the Turkish letters.
+- **Teacher requests:** `teacher_quiz` and `teacher_summary` rows are recorded under the teacher. The gateway checks the limits of the teacher before them (`gateway.md` section 5.2).
 - `GET /api/v1/dashboard/token-usage` stays as it is.
 
 ---
 
 ## 4. Implementation Structure and Tests
 
-- **Service:** `backend/app/services/dashboard.py` — read-only queries (`list_student_performances`, `get_student_performance`, `list_token_usage`) plus pure helpers (`date_range_window`, `compute_success_rate`).
+- **Service:** `backend/app/services/dashboard.py` — read-only queries (`list_student_performances`, `get_student_performance`, `list_token_usage`, `token_analytics`) plus pure helpers (`date_range_window`, `compute_success_rate`).
 - **Router:** `backend/app/api/dashboard.py` — thin Pydantic response models (`StudentRef`, `TopicPerformance`, `StudentPerformance`, `StudentTokenUsage`) registered in `backend/app/main.py`.
 - **Tests:**
   - `tests/backend/test_dashboard.py` — contract verification, pure date-window/rate unit tests, and FastAPI role/validation/error tests.
   - `tests/backend/db/test_dashboard_api.py` — PostgreSQL integration tests for teacher/admin assignment isolation, subject/class filters, weighted success rates, `404` on unassigned students, inclusive `Europe/Istanbul` token-usage boundaries, and zero-usage periods.
+  - `tests/backend/db/test_dashboard_trends.py` — trends (the 5-point limit) and the assigned-quiz average.
+  - `tests/backend/db/test_token_analytics_api.py` — the token analytics report: `FR-07` for teachers, filters, `role=teacher`, the 14 and 15 student limit and the CSV export.

@@ -3290,7 +3290,7 @@ components:
           type: integer
     TokenAnalyticsReport:
       type: object
-      required: [from, to, total_tokens, request_count, by_course, by_class, by_student, daily_series]
+      required: [from, to, total_tokens, request_count, by_course, by_class, by_student, by_purpose, daily_series]
       properties:
         from:
           type: string
@@ -3344,7 +3344,7 @@ components:
           type: array
           items:
             type: object
-            required: [student, total_tokens, request_count, monthly_quota_percent]
+            required: [student, total_tokens, request_count, monthly_quota_percent, top_course_name]
             properties:
               student:
                 $ref: "#/components/schemas/StudentRef"
@@ -3356,11 +3356,28 @@ components:
                 type: number
                 minimum: 0
                 description: Can be more than 100, because the gateway checks the limit before a request and not during it.
+              top_course_name:
+                type: [string, "null"]
+                description: The course with the most tokens in the period. Null when the student has no usage with a course.
+        by_purpose:
+          type: array
+          description: The usage of each purpose with usage, in the order of the purpose enum.
+          items:
+            type: object
+            required: [purpose, total_tokens, request_count]
+            properties:
+              purpose:
+                type: string
+                enum: [question, summary, quiz, study_plan, teacher_quiz, teacher_summary]
+              total_tokens:
+                type: integer
+              request_count:
+                type: integer
         daily_series:
           type: array
           items:
             type: object
-            required: [date, total_tokens, request_count]
+            required: [date, total_tokens, request_count, by_course]
             properties:
               date:
                 type: string
@@ -3369,6 +3386,18 @@ components:
                 type: integer
               request_count:
                 type: integer
+              by_course:
+                type: array
+                description: The tokens of the day for each course, in the order of `by_course`. A null `course_id` is the usage without a course.
+                items:
+                  type: object
+                  required: [course_id, total_tokens]
+                  properties:
+                    course_id:
+                      type: [string, "null"]
+                      format: uuid
+                    total_tokens:
+                      type: integer
 
     # ---------------- admin
     AssignmentTree:

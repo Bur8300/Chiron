@@ -1865,12 +1865,27 @@ export interface components {
                 request_count: number;
                 /** @description Can be more than 100, because the gateway checks the limit before a request and not during it. */
                 monthly_quota_percent: number;
+                /** @description The course with the most tokens in the period. Null when the student has no usage with a course. */
+                top_course_name: string | null;
+            }[];
+            /** @description The usage of each purpose with usage, in the order of the purpose enum. */
+            by_purpose: {
+                /** @enum {string} */
+                purpose: "question" | "summary" | "quiz" | "study_plan" | "teacher_quiz" | "teacher_summary";
+                total_tokens: number;
+                request_count: number;
             }[];
             daily_series: {
                 /** Format: date */
                 date: string;
                 total_tokens: number;
                 request_count: number;
+                /** @description The tokens of the day for each course, in the order of `by_course`. A null `course_id` is the usage without a course. */
+                by_course: {
+                    /** Format: uuid */
+                    course_id: string | null;
+                    total_tokens: number;
+                }[];
             }[];
         };
         AssignmentTree: {
