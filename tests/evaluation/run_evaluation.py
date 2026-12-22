@@ -6,10 +6,11 @@ DATABASE_URL and REDIS_URL in the environment, `tectonic` on PATH, and the PDF f
 From the repository root, with infra/docker-compose.yml running and EVREN_API_KEY set:
 
     docker build -f infra/Dockerfile -t chiron-evaluation .
-    docker run --rm --user root -v "$PWD/tests/evaluation:/chiron/tests/evaluation" \
+    docker run --rm --user root --network infra_default \
+      -v "$PWD/tests/evaluation:/chiron/tests/evaluation" \
       -e CHIRON_BACKEND=/app -e EVREN_API_KEY \
-      -e DATABASE_URL=postgresql+asyncpg://chiron:chiron@host.docker.internal:5432/chiron \
-      -e REDIS_URL=redis://host.docker.internal:6379/14 \
+      -e DATABASE_URL=postgresql+asyncpg://chiron:chiron@db:5432/chiron \
+      -e REDIS_URL=redis://redis:6379/14 \
       chiron-evaluation python /chiron/tests/evaluation/run_evaluation.py
 
 It uses the real API and the real job handlers:
