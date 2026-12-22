@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.db.session import session_factory
+from code_factory import add_code
 from security_db import AUTH, AYSE, ELIF, bearer
 
 PASSWORD = "Kırmızı-kalem-2026"
@@ -40,7 +41,9 @@ def log_text(caplog: pytest.LogCaptureFixture) -> str:
 
 
 def test_the_auth_flows_log_no_password_and_no_token(client, db, logs) -> None:
-    pair = client.post(f"{AUTH}/activate", json={"portal_id": "OGR-1002", "password": PASSWORD})
+    body = {"portal_id": "OGR-1002", "password": PASSWORD}
+    code = add_code(db, "OGR-1002")
+    pair = client.post(f"{AUTH}/activate", json=body | {"activation_code": code})
     assert pair.status_code == 200, pair.text
     login = client.post(f"{AUTH}/login", json={"portal_id": "OGR-1002", "password": PASSWORD})
     refresh_token = login.json()["refresh_token"]
@@ -66,6 +69,7 @@ def test_the_auth_flows_log_no_password_and_no_token(client, db, logs) -> None:
 
     logged = log_text(logs)
     secrets = [
+        code,
         PASSWORD,
         PASSWORD + "x",
         pair.json()["access_token"],

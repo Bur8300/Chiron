@@ -11,6 +11,9 @@
   BoldItalicFont=*-BoldOblique]
 \usepackage[turkish,shorthands=off]{babel}
 \usepackage{enumitem}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{booktabs}
 \usepackage{fancyhdr}
 \pagestyle{fancy}
 \begin{document}
@@ -28,4 +31,14 @@
 \begin{description}
 \item[Terim] Tanım
 \end{description}
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{40mm}p{40mm}@{}}
+\toprule
+\textbf{Kavram} & \textbf{Açıklama} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Bir & İki \\
+\end{longtable}}
 \end{document}

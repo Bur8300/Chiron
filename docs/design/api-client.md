@@ -66,7 +66,7 @@ Paths already contain `/api/v1`. Do not add that prefix to `baseUrl`.
 The web deployment must serve the API and frontend from the same origin, as #49 requires.
 Tests inject a mock fetch function. No test contacts a real backend or school portal.
 
-Use `login` or `activate` for account entry. These helpers always send `client: web`.
+Use `login` or `activate` for account entry. `activate` also needs the `activation_code`. These helpers always send `client: web`.
 They store the access token only in the adapter closure. They do not read or write browser storage.
 Use `refresh()` on page reload to restore the session through the browser-managed cookie.
 Requests use `credentials: include`. JavaScript does not read or write `chiron_refresh`.

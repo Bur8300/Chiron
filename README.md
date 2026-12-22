@@ -99,6 +99,7 @@ Source processing (WBS-4.3, [sources design](docs/design/sources.md)) uses these
 | `EVREN_BASE_URL` | EVREN API address | `https://evren-llmapi.ssyz.org.tr/v1` |
 | `EMBEDDING_BATCH_SIZE` | Passages in one embedding request | 32 |
 | `EMBEDDING_CONCURRENCY` | Embedding requests at the same time in one worker, for all jobs | 4 |
+| `OCR_CONCURRENCY` | OCR requests (`dots-ocr`) at the same time in one worker, for all jobs. `0` turns OCR off. | 4 |
 | `GCS_BUCKET` | Cloud Storage bucket of the uploaded files. Set only in production. | Not set: the local folder is used. |
 | `STORAGE_DIR` | Local folder of the uploaded files | `storage` (in `backend/`, git ignores it) |
 | `CHIRON_BOOKS_DIR` | Folder of real PDF books for `tests/backend/test_real_books.py`. Local only. | Not set: the test is skipped. |
