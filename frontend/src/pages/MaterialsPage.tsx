@@ -99,7 +99,7 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
   const { state } = useLocation();
   const quiz = page === "quizzes";
   const ui = tr.studyUI;
-  const [shared, setShared] = useState(false);
+  const [tab, setTab] = useState<boolean>();
   const [items, setItems] = useState<Item[]>();
   const [sources, setSources] = useState<Schema["Source"][]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -148,6 +148,12 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
     return () => load.abort();
   }, [api, courseId, endpoint, attempt, state]);
   const ready = sources.filter((s) => s.status === "ready");
+  const assigned =
+    items?.filter((item) => "submitted" in item && item.assignment_id) ?? [];
+  const pending = assigned.filter(
+    (item) => "submitted" in item && !item.submitted,
+  ).length;
+  const shared = tab ?? (quiz && assigned.length > 0);
   const archive =
     items?.filter(
       (item) =>
@@ -176,7 +182,7 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
         setError(error?.detail || copy.failed);
         return;
       }
-      setShared(false);
+      setTab(false);
       setItems((rows) => [data, ...(rows ?? [])]);
       setSelected([]);
     } catch {
@@ -267,12 +273,12 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
               </button>
             </div>
             <div className="flex flex-wrap gap-2 my-3">
-              {[false, true].map((flag) => (
+              {(quiz ? [true, false] : [false, true]).map((flag) => (
                 <button
                   key={String(flag)}
                   className="choice"
                   aria-pressed={shared === flag}
-                  onClick={() => setShared(flag)}
+                  onClick={() => setTab(flag)}
                 >
                   {quiz
                     ? flag
@@ -281,6 +287,14 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
                     : flag
                       ? ui.teacher
                       : ui.mine}
+                  {quiz && flag && pending > 0 && (
+                    <span className="ml-2 inline-block rounded-full bg-(--brand-hover) px-2 text-sm text-white">
+                      <span aria-hidden="true">{pending}</span>
+                      <span className="sr-only">
+                        {copy.pendingCount(pending)}
+                      </span>
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

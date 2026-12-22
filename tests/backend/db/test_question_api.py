@@ -231,9 +231,9 @@ def test_gateway_gets_the_sent_time_plus_20_seconds(client, fake_llm, gateway, m
     deadlines = []
     original = gateway.stream
 
-    def recording_stream(student_id, purpose, messages, deadline):
+    def recording_stream(student_id, purpose, messages, deadline, course_id=None):
         deadlines.append(deadline)
-        return original(student_id, purpose, messages, deadline)
+        return original(student_id, purpose, messages, deadline, course_id)
 
     monkeypatch.setattr(gateway, "stream", recording_stream)
 
@@ -244,6 +244,18 @@ def test_gateway_gets_the_sent_time_plus_20_seconds(client, fake_llm, gateway, m
     assert done(events)["has_answer"] is True
     [deadline] = deadlines
     assert before + timedelta(seconds=20) <= deadline <= after + timedelta(seconds=20)
+
+
+def test_the_token_usage_of_a_question_has_its_course(client, fake_llm, db):
+    """Course-level token analytics need the course of each request (#189, FR-34)."""
+    use_passages("tenasup")
+    fake_llm.reply(PRIMARY_MODEL, "Tenasüp, ilgili kelimelerin bir arada kullanılmasıdır [1].")
+
+    ask(client)
+
+    [usage] = db("SELECT student_id, course_id, purpose FROM token_usage")
+    assert (str(usage["student_id"]), str(usage["course_id"])) == (STUDENT, COURSE)
+    assert usage["purpose"] == "question"
 
 
 def test_citations_map_the_markers_to_the_passages(client, fake_llm):

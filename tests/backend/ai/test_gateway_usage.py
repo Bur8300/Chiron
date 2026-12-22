@@ -24,6 +24,8 @@ from gateway_fakes import (
 from app.ai.gateway import AiUnavailable, TokenLimitReached
 
 JOB = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
+COURSE = uuid.UUID("00000000-0000-0000-0000-0000000000cc")
+TEACHER = uuid.UUID("00000000-0000-0000-0000-0000000000dd")
 MONTH_START = datetime(2026, 11, 1, tzinfo=ISTANBUL)
 NEXT_MONTH = datetime(2026, 12, 1, tzinfo=ISTANBUL)
 NEXT_DAY = datetime(2026, 11, 16, tzinfo=ISTANBUL)
@@ -110,6 +112,66 @@ def test_a_paid_model_has_the_cost_of_the_litellm_price_data(make_harness):
 def test_an_unknown_purpose_is_refused(harness):
     with pytest.raises(ValueError):
         run(harness.gateway.complete(STUDENT, "chat", MESSAGES, harness.later(120), JOB))
+
+
+# ---------------------------------------------------------------- course and teacher (#189)
+
+
+def test_a_job_records_the_course_of_the_request(harness):
+    run(harness.gateway.complete(STUDENT, "quiz", MESSAGES, harness.later(120), JOB, COURSE))
+
+    assert harness.store.rows[0].course_id == COURSE
+
+
+def test_a_stream_records_the_course_of_the_request(harness):
+    run(collect(harness.gateway.stream(STUDENT, "question", MESSAGES, harness.later(10), COURSE)))
+
+    assert harness.store.rows[0].course_id == COURSE
+
+
+def test_a_request_without_a_course_records_no_course(harness):
+    """A study plan covers all subjects, so it has no course (#189)."""
+    job(harness, purpose="study_plan")
+
+    assert harness.store.rows[0].course_id is None
+
+
+@pytest.mark.parametrize("purpose", ["teacher_quiz", "teacher_summary"])
+def test_a_teacher_request_is_recorded_under_the_teacher(harness, purpose):
+    run(harness.gateway.complete(TEACHER, purpose, MESSAGES, harness.later(120), JOB, COURSE))
+
+    [row] = harness.store.rows
+    assert (row.student_id, row.purpose, row.course_id) == (TEACHER, purpose, COURSE)
+
+
+@pytest.mark.parametrize("purpose", ["teacher_quiz", "teacher_summary"])
+def test_a_teacher_at_the_monthly_limit_gets_token_limit_reached(harness, purpose):
+    """#215, decision 3: a teacher has the same limits as a student."""
+    harness.store.add(3_000_000, at=MONTH_START + timedelta(days=2), student_id=TEACHER)
+
+    with pytest.raises(TokenLimitReached) as error:
+        run(harness.gateway.complete(TEACHER, purpose, MESSAGES, harness.later(120), JOB))
+
+    assert error.value.resets_at == NEXT_MONTH
+    assert harness.client.calls == []
+
+
+def test_an_empty_answer_records_the_course_of_the_request(harness):
+    """The tokens of an empty answer belong to the course too (review of #209)."""
+    harness.client.script["primary"] = [Answer(text="")]
+
+    run(harness.gateway.complete(STUDENT, "quiz", MESSAGES, harness.later(120), JOB, COURSE))
+
+    assert len(harness.store.rows) > 1  # The empty answer has its own row.
+    assert {row.course_id for row in harness.store.rows} == {COURSE}
+
+
+def test_teacher_usage_does_not_count_for_a_student(harness):
+    harness.store.add(3_000_000, at=MONTH_START + timedelta(days=2), student_id=TEACHER)
+
+    job(harness)
+
+    assert harness.client.called() == ["primary"]
 
 
 # ---------------------------------------------------------------- monthly limit (FR-37)

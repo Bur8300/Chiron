@@ -124,8 +124,39 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
                     <span className="mb-2 block text-sm text-(--primary-dark)">
                       {i + 1} / {quiz.questions.length} · {q.topic.name}
                     </span>
+                    {graded && (
+                      <span
+                        className={
+                          graded.is_correct
+                            ? "mb-2 flex items-center gap-1 text-sm text-emerald-800"
+                            : "mb-2 flex items-center gap-1 text-sm text-(--error)"
+                        }
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 20 20"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <circle cx="10" cy="10" r="9" />
+                          <path
+                            d={
+                              graded.is_correct
+                                ? "m5.5 10 3 3 6-6"
+                                : "m7 7 6 6 M13 7l-6 6"
+                            }
+                          />
+                        </svg>
+                        {graded.is_correct ? copy.right : copy.wrong}
+                      </span>
+                    )}
                     {q.difficulty && (
-                      <span className="rounded-full bg-(--soft) px-2 text-sm">
+                      <span className="mb-2 block w-fit rounded-full bg-(--soft) px-2 text-sm">
                         {tr.studyUI.difficulty[q.difficulty]}
                       </span>
                     )}

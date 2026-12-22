@@ -17,7 +17,7 @@ from app.ai.rag.embedding import MODEL
 from app.ai.rag.passages import make_passages
 from app.services.storage import LocalStorage
 from app.worker import runner
-from fake_llm import Failure, server_error
+from fake_llm import Failure, Reply, server_error
 from office_factory import make_docx, make_pptx
 from pdf_factory import make_pdf
 
@@ -215,6 +215,116 @@ def test_nul_in_the_page_text(db, tmp_path, monkeypatch):
     source_id, job_id = add_source(db, tmp_path, make_pdf([PAGE]))
     asyncio.run(runner.run_job(job_id))
     assert state(db, source_id, job_id)[0][0] == "ready"
+
+
+# ---------------------------------------------------------------- OCR of formula pages (#188)
+
+# `make_pdf` encodes cp1252: use only cp1252 math symbols (= + × ÷ < >), never Δ.
+FORMULA = PAGE + "F = m × a , a = v ÷ t , x + y = z , p < q > r"
+OCR_TEXT = "Newton yasası: $F = m \\cdot a$ ve bu sayfa OCR ile okunmuştur."
+
+
+def page_texts(sql, source_id) -> dict[int, str]:
+    texts: dict[int, str] = {}
+    for row in passage_rows(sql, source_id):
+        texts[row["page"]] = texts.get(row["page"], "") + row["text"]
+    return texts
+
+
+def test_a_formula_page_gets_the_ocr_text(db, tmp_path, fake_llm):
+    fake_llm.reply("dots-ocr", OCR_TEXT)
+    source_id, job_id = add_source(db, tmp_path, make_pdf([PAGE, FORMULA, PAGE]))
+
+    asyncio.run(runner.run_job(job_id))
+
+    assert state(db, source_id, job_id) == (("ready", None, None), ("done", None))
+    texts = page_texts(db, source_id)
+    assert "F = m · a ve bu sayfa OCR ile okunmuştur" in texts[2]
+    assert "$" not in texts[2] and "F = m × a" not in texts[2]
+    assert "Kuvvet" in texts[1] and "Kuvvet" in texts[3]
+    assert len(fake_llm.ocr_requests()) == 1
+
+
+def test_a_skipped_page_read_by_ocr_has_passages(db, tmp_path, fake_llm, monkeypatch):
+    from pypdf import PageObject
+
+    original = PageObject.extract_text
+
+    def extract(self, *args, **kwargs):
+        text = original(self, *args, **kwargs)
+        if "BOZUK" in text:
+            raise ValueError("broken page")
+        return text
+
+    monkeypatch.setattr(PageObject, "extract_text", extract)
+    fake_llm.reply("dots-ocr", OCR_TEXT)
+    source_id, job_id = add_source(db, tmp_path, make_pdf([PAGE, "BOZUK " + PAGE, PAGE]))
+
+    asyncio.run(runner.run_job(job_id))
+
+    assert state(db, source_id, job_id)[0][0] == "ready"
+    texts = page_texts(db, source_id)
+    assert sorted(texts) == [1, 2, 3]
+    assert "okunmuştur" in texts[2] and "BOZUK" not in texts[2]
+
+
+def test_the_table_of_contents_uses_the_pypdf_text(db, tmp_path, fake_llm):
+    outline = [("Ünite 1", 1, 3), ("Bölüm 1.1", 2, 5)]
+    pages = [PAGE] * 2 + [FORMULA] * 4 + [PAGE] * 54
+    source_id, job_id = add_source(db, tmp_path, make_pdf(pages, outline=outline))
+
+    asyncio.run(runner.run_job(job_id))
+
+    assert len(fake_llm.ocr_requests()) == 4
+    rows = db(
+        "SELECT level, title, page FROM source_toc_entries "
+        f"WHERE source_id = '{source_id}' ORDER BY position"
+    )
+    assert [tuple(r) for r in rows] == [(1, "Ünite 1", 3), (2, "Bölüm 1.1", 5)]
+
+
+def test_ocr_failure_keeps_the_pypdf_text_and_the_job_is_done(db, tmp_path, fake_llm):
+    fake_llm.reply("dots-ocr", server_error(), server_error())
+    source_id, job_id = add_source(db, tmp_path, make_pdf([PAGE, FORMULA]))
+
+    asyncio.run(runner.run_job(job_id))
+
+    assert state(db, source_id, job_id) == (("ready", None, None), ("done", None))
+    assert "F = m × a" in page_texts(db, source_id)[2]
+    assert len(fake_llm.ocr_requests()) == 2
+
+
+def test_many_formula_pages_and_little_time_still_finish(db, tmp_path, fake_llm, monkeypatch):
+    """The first pages get OCR, the others keep the pypdf text, and the job is done."""
+    from app.ai.rag import ocr
+
+    monkeypatch.setattr(ocr, "EMBEDDING_RESERVE_SECONDS", 1.5)
+    monkeypatch.setattr(ocr, "MIN_REQUEST_SECONDS", 0.6)
+    fake_llm.reply("dots-ocr", *[Reply(OCR_TEXT, delay=0.5) for _ in range(12)])
+    source_id, job_id = add_source(db, tmp_path, make_pdf([FORMULA] * 12))
+
+    asyncio.run(runner.run_job(job_id, time_limit=timedelta(seconds=3)))
+
+    assert state(db, source_id, job_id) == (("ready", None, None), ("done", None))
+    texts = page_texts(db, source_id)
+    read = [page for page in range(1, 13) if "okunmuştur" in texts[page]]
+    assert 1 <= len(read) < 12
+    assert read == list(range(1, len(read) + 1))
+
+
+def test_a_source_deleted_during_ocr_is_not_saved(db, tmp_path, fake_llm):
+    fake_llm.reply("dots-ocr", Reply(OCR_TEXT, delay=1.5))
+    source_id, job_id = add_source(db, tmp_path, make_pdf([PAGE, FORMULA]))
+    timer = threading.Timer(0.5, lambda: db(f"DELETE FROM sources WHERE id = '{source_id}'"))
+    timer.start()
+
+    asyncio.run(runner.run_job(job_id))
+    timer.join()
+
+    [job] = db(f"SELECT status, error_code FROM jobs WHERE id = '{job_id}'")
+    assert tuple(job) == ("done", None)
+    assert len(fake_llm.ocr_requests()) == 1
+    assert db(f"SELECT count(*) FROM passages WHERE source_id = '{source_id}'")[0][0] == 0
 
 
 def test_handler_is_registered():
