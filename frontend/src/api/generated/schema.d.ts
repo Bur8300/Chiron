@@ -262,7 +262,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** List the sources of the student in a course */
+        /**
+         * List the sources of the student in a course
+         * @description The own sources, and the `ready` sources that a teacher shared with the student (`shared_by`).
+         */
         get: operations["listSources"];
         put?: never;
         /**
@@ -812,6 +815,8 @@ export interface paths {
          * Upload a teacher source and share it with assigned students or a class
          * @description The teacher uploads a PDF, DOCX or PPTX source for a course in the teacher's subject.
          *     Student personal sources remain private.
+         *     A class means the assigned students of the teacher in this class.
+         *     The limits are the same as for a student: 32,000,000 bytes for each file and 20 sources for each course.
          */
         post: operations["uploadTeacherSource"];
         delete?: never;
@@ -3297,6 +3302,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description The teacher has 20 sources in the course (`source_limit_reached`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The file is larger than 32,000,000 bytes (`file_too_large`). */
             413: {
                 headers: {
@@ -3315,6 +3329,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            422: components["responses"]["ValidationError"];
             503: components["responses"]["StorageUnavailable"];
         };
     };
