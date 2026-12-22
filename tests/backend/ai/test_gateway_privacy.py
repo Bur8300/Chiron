@@ -171,3 +171,22 @@ def test_the_logs_have_no_prompts_and_no_answers(harness, caplog):
     text = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     for value in ("gizli soru", "Ayşe", "madde miktarı"):
         assert value not in text
+
+
+def test_the_response_format_is_in_the_request_only_when_it_is_given(monkeypatch):
+    """Section 8.2: quiz and summary jobs ask for a JSON object (#181)."""
+    sent: list[dict] = []
+
+    async def fake_acompletion(self, **kwargs):
+        sent.append(kwargs)
+        return litellm.ModelResponse(choices=[{"message": {"content": "{}"}}])
+
+    monkeypatch.setattr(litellm.Router, "acompletion", fake_acompletion)
+    client = RouterClient(make_settings(), env={"EVREN_API_KEY": "test"})
+
+    run(client.complete(PRIMARY, MESSAGES, timeout=60, response_format={"type": "json_object"}))
+    run(client.complete(PRIMARY, MESSAGES, timeout=60))
+
+    with_format, without_format = sent
+    assert with_format["response_format"] == {"type": "json_object"}
+    assert "response_format" not in without_format

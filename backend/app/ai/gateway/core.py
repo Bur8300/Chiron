@@ -236,9 +236,14 @@ class Gateway:
             left = (deadline - self._clock()).total_seconds()
             return min(JOB_REQUEST_TIMEOUT, left) if left >= JOB_MIN_LEFT else None
 
+        # Section 8.2 (#181): JSON mode for the configured purposes, for example quiz and summary.
+        json_mode = {"type": "json_object"} if purpose in self.settings.json_purposes else None
+
         async def attempt(model: ModelConfig, seconds: float) -> Completion:
             async with self._timeout(seconds):
-                completion = await self._client.complete(model, messages, seconds)
+                completion = await self._client.complete(
+                    model, messages, seconds, response_format=json_mode
+                )
             if not completion.text.strip():
                 if completion.usage:
                     await self._record(
@@ -253,7 +258,11 @@ class Gateway:
                 raise _InvalidAnswer
             return completion
 
-        model, completion = await self._run_chain(purpose, budget, attempt)
+        # Section 8.2 (#181): jobs can use another order of the models than questions.
+        models = (
+            self.settings.models if self.settings.job_models is None else self.settings.job_models
+        )
+        model, completion = await self._run_chain(purpose, budget, attempt, models)
         if completion.usage:
             prompt = completion.usage.prompt_tokens
             output = completion.usage.completion_tokens
@@ -265,11 +274,11 @@ class Gateway:
 
     # ------------------------------------------------------------ provider chain
 
-    async def _run_chain(self, purpose: str, budget, attempt):
-        """Try the models of the chain in order with the rules of section 4.1."""
+    async def _run_chain(self, purpose: str, budget, attempt, models=None):
+        """Try the models in order with the rules of section 4.1. Default: the chain order."""
         evren_ok = await self._evren_available()
         first_provider = True
-        for model in self.settings.models:
+        for model in self.settings.models if models is None else models:
             if model.provider == EVREN and not (evren_ok and self._evren_unblocked()):
                 continue
             retried = False
