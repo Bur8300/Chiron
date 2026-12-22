@@ -28,6 +28,7 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | The gateway checks the limit before the request and records the real tokens after the request. The last request of a student can go a little over the limit. | 5.2 | Burak, 26.11.2026 |
 | The monthly limit is a configuration value. Section 5.3 gives the formula and a default. The Design Specification gives the final value. | 5.3 | Burak, 26.11.2026 |
 | Two student limits: monthly (FR-37) and daily. | 5.2, 5.3 | Burak, 29.11.2026 |
+| A teacher has the same limits as a student. The usage of a teacher counts only for the teacher. | 2, 5.2 | Burak, 21.12.2026 (#215, decision 3) |
 
 ## 2. Place in the system
 
@@ -45,13 +46,17 @@ The gateway has one entry point for each kind of call:
 - `stream(student_id, purpose, messages, deadline)` for questions. It returns the answer in parts.
 - `complete(student_id, purpose, messages, deadline, job_id)` for jobs. It returns the full answer.
 
-`purpose` is one of `question`, `summary`, `quiz`, `study_plan` (the `token_purpose` type in the database).
+`purpose` is one of `question`, `summary`, `quiz`, `study_plan`, `teacher_quiz`, `teacher_summary` (the `token_purpose` type in the database).
 `deadline` is the time when the caller stops waiting. Section 4 gives the values.
+
+`stream` and `complete` also take an optional `course_id` (#189). The gateway records it in `token_usage.course_id` for the course-level token analytics (`dashboard.md` section 3.1). A study plan has no course.
+
+`teacher_quiz` and `teacher_summary` are the purposes of teacher requests. The gateway records them under the teacher. It checks the limits of the teacher (section 5.2) before them.
 
 Each call does these steps (UC-11):
 
 1. Check the monthly limit of the student (section 5). If the student is over the limit, stop. Do not send a request.
-2. Send the request to the first provider of the chain (section 3).
+2. Send the request to the first provider of the chain (section 3). Jobs can use another order (`job_order`, section 3.3).
 3. If the provider fails, apply the rules of section 4.
 4. Record the tokens of the request in `token_usage` (section 5.1).
 5. Return the answer, or an error if all providers fail.
@@ -115,9 +120,11 @@ WBS-8.3 chooses the primary and the secondary from the EVREN models. Each model 
 The chain is in the configuration, not in the code. A change of a model does not need a code change.
 
 - The order of the chain and the model names are in a configuration file in `backend/`.
+- Jobs (`complete`) can have another order of the roles (`job_order`). Without it, jobs use the order of the chain. Questions (`stream`) always use the order of the chain (section 8.2).
+- The configuration names the job purposes that ask for a JSON object (`json_purposes`). The gateway then sends `response_format: json_object`. The application still checks the JSON (section 8.2).
 - Each model has a `tier` value in the configuration: `free` or `paid`. The EVREN models are `free`. Section 5.1 uses this value for `cost_usd`.
 - A model can have a `reasoning_effort` value: `none`, `minimal`, `low`, `medium` or `high`. The gateway sends it with each request of that model. With no value, the gateway does not send it, and the provider uses its default.
-  - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (NFR-09: 8 seconds). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
+  - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (the first-part time-out is 8 seconds, section 4.2). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
 - A model can have an `enable_thinking` value: `true` or `false`. It is for a model that does not accept `reasoning_effort`. The gateway sends it as `chat_template_kwargs` of the model server. With no value, the gateway does not send it.
   - The secondary (`gemma-4-31b`) has `false`.
 - The API keys are environment variables (for example `EVREN_API_KEY`). On GCP they come from Secret Manager. They are never in the repository.
@@ -159,29 +166,30 @@ The generation code (WBS-5.3, WBS-5.4) handles it with the job rules (FR-25).
 
 | Call | Rule | Source |
 |---|---|---|
-| Question (`stream`) | The first part of the answer must come in 8 seconds. If not, go to the next provider. | NFR-09 (10 seconds) |
+| Question (`stream`) | The first part of the answer must come in 8 seconds. If not, go to the next provider. | NFR-09 (20 seconds) |
 | Question (`stream`), all attempts | If no provider started the answer after 30 seconds, stop and return an error. | Proposal |
-| Job request (`complete`) | The time-out of one request is 45 seconds or the time left until the deadline of the job, whichever is shorter. | Proposal |
+| Job request (`complete`) | The time-out of one request is 60 seconds or the time left until the deadline of the job, whichever is shorter. | Spike of 20.12.2026 (section 8.2) |
 | Job, all attempts | The job has 2 minutes in total (NFR-18). The gateway gets the deadline of the job. It does not start a new attempt when less than 10 seconds are left. | NFR-18 |
 
-**Time budget of a question (NFR-09).** The 10 seconds start when the client sends the question.
-**Proposal:** the 10 seconds are split as in this table.
+**Time budget of a question (NFR-09).** At least 90% of the cited answers start within 20 seconds (team decision, 20.12.2026, #158). The 20 seconds start when the client sends the question.
+The 20 seconds are split as in this table.
 
 | Step | Time |
 |---|---|
 | API: token check, limit check, retrieval of the passages (pgvector), prompt | At most 2 seconds |
 | Gateway: first part of the answer from the first provider | At most 8 seconds |
+| Reserve: a fallback to the second provider, and the wait for the first citation marker ([rag.md](rag.md), section 8.2) | The time that is left, at least 10 seconds |
 
-The API gives the gateway the deadline `sent time + 10 seconds`.
+The API gives the gateway the deadline `sent time + 20 seconds`.
 The first-part time-out of the first provider is the time left until this deadline, at most 8 seconds.
-WBS-4.4 measures the time of retrieval. If it takes more than 2 seconds, the first-part time-out gets shorter.
+WBS-4.4 measures the time of retrieval. If it takes more than 2 seconds, the reserve gets shorter. If it takes more than 12 seconds, the first-part time-out also gets shorter.
 
-**Open point: NFR-09 during a fallback.** NFR-09 gives 10 seconds with no exception.
-When the first provider fails, the second provider starts after the first one, so the answer can start later than 10 seconds.
-The team and the Test Specification decide one of these:
+**NFR-09 during a fallback (closed, 20.12.2026, #158).** The team changed NFR-09 from 10 to 20 seconds, because the EVREN service is often too busy to answer within 10 seconds.
+The measurement of 18.12.2026 had 19 answers: 7 started within 10 seconds, 16 within 15 seconds and 18 within 20 seconds.
 
-- NFR-09 is measured in normal operation, and the fallback has its own limit (30 seconds in this draft).
-- The first-part time-out is much shorter (for example 4 seconds), so that the second provider also has time inside the 10 seconds. A slow but working provider then causes more fallbacks.
+- The 20 seconds include a fallback. NFR-09 has no exception for it.
+- The first-part time-out of the first provider stays at 8 seconds.
+- An answer that starts after 20 seconds counts in the 10% that NFR-09 allows. The limit of 30 seconds for all attempts stays.
 
 ### 4.3 After the answer started
 
@@ -221,6 +229,7 @@ Rules:
 ### 5.2 Limit check (FR-37)
 
 Each student has two limits: a monthly limit (FR-37) and a daily limit (section 5.3).
+A teacher has the same two limits (#215, decision 3). The usage of a teacher counts only for the teacher, never for a student.
 
 1. Before each request, the gateway adds `prompt_tokens + completion_tokens` of the student in the current month and in the current day.
 2. If one of the sums is equal to or more than its limit, the gateway stops. It sends no request (FR-37).
@@ -328,10 +337,10 @@ The tests use mocked providers. They send no real request.
 | Primary returns `429` with `Retry-After` longer than 2 seconds: no retry, the secondary answers. | Section 4.1 |
 | Primary returns `400`: no retry, no other provider is called, the result is an error. | Section 4.1 |
 | Primary does not start the stream in 8 seconds: the secondary answers. | FR-36, NFR-09 |
-| Retrieval took 4 seconds: the first-part time-out of the primary is 6 seconds. | NFR-09, section 4.2 |
+| Retrieval took 14 seconds: the first-part time-out of the primary is 6 seconds. | NFR-09, section 4.2 |
 | Primary has a wrong API key: the secondary answers and an error log is written. | FR-36 |
-| A job request does not answer in 45 seconds: the next provider is called. | Section 4.2 |
-| A job with 30 seconds left: the time-out of the next request is 30 seconds, not 45. | NFR-18, section 4.2 |
+| A job request does not answer in 60 seconds: the next provider is called. | Section 4.2 |
+| A job with 30 seconds left: the time-out of the next request is 30 seconds, not 60. | NFR-18, section 4.2 |
 | All providers fail: the result is `ai_unavailable`. | UC-11 E2 |
 | Stream stops after the first part: `error` event, no fallback, tokens up to that point are recorded. | Section 4.3 |
 | Student at the limit: no request is sent, the result is `token_limit_reached` with `resets_at`. | FR-37 |
@@ -361,15 +370,15 @@ The tests use mocked providers. They send no real request.
 | Reset time of the EVREN daily quota | 03:00 `Europe/Istanbul` (section 5.5) | Closed: EVREN page, 14.12.2026 |
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
-| Primary and secondary EVREN models | Primary `deepseek-v4.1-flash`, secondary `gemma-4-31b` (WBS-8.3 check, 06.12.2026, see below) | Burak, 06.12.2026 |
+| Primary and secondary EVREN models | Questions: `deepseek-v4.1-flash`, then `gemma-4-31b` (section 8.1). Jobs: `gemma-4-31b`, then `deepseek-v4.1-flash` (section 8.2). | Burak, 06.12.2026 and 21.12.2026 |
 | Final values of the monthly and the daily limit | 5,000,000 tokens in a month and 700,000 tokens in a day (section 5.3) | Closed: team decision, 19.12.2026 |
 | Price limit of a paid external fallback with the new monthly limit | $1.33 for 1 million tokens in section 3.4 is not safe. About $0.22 is safe (section 5.3). | Team, before a paid fallback |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
 | Planning run for a student over the limit | Rule-based steps (section 5.6) | WBS-6.1 (Hasan) |
 | Team budget check for a paid external fallback | Section 5.4 | Review of this PR |
-| Time-outs of 30 seconds (question) and 45 seconds (job request) | Section 4.2 | Review of this PR |
-| NFR-09 during a fallback | Two options in section 4.2 | Team decision; Test Specification |
-| Ratio of input tokens to output tokens for the blended price | 9:1 (section 3.4) | WBS-8.3 measures it |
+| Time-outs of 30 seconds (question) and 60 seconds (job request) | Section 4.2. The job request was 45 seconds before the spike (section 8.2). | Burak, 21.12.2026 (job request) |
+| NFR-09 during a fallback | The 20 seconds include a fallback (section 4.2) | Closed: team decision, 20.12.2026 (#158) |
+| Ratio of input tokens to output tokens for the blended price | Measured about 3.5:1 (section 8.2). Section 3.4 still uses 9:1. | Team, before a paid fallback |
 
 ### 8.1 Check of the EVREN models (WBS-8.3, 06.12.2026)
 
@@ -385,10 +394,61 @@ The check sent short Turkish questions to the EVREN chat models on a Sunday even
 
 Results:
 
-- No EVREN model other than the primary meets NFR-09 every time. The slow answers do not come from the thinking step.
-- So a question that falls back to the secondary probably does not meet NFR-09. This makes the open point "NFR-09 during a fallback" (section 4.2) a necessary team decision.
+- This check used the old limit of 10 seconds. No EVREN model other than the primary met it every time. The slow answers do not come from the thinking step.
+- So a question that falls back to the secondary can start after the limit. The team changed the limit to 20 seconds for at least 90% of the cited answers (section 4.2).
 - `glm-5.3` costs about 7 to 9 times more than the primary for each token. It was also not stable.
 - EVREN gives a price for each token of these models (`free_until` is empty). The `tier` of both models is still `free`, so `cost_usd` is 0. The team decides how the gateway records the EVREN cost (section 5.1).
+
+### 8.2 Spike of the summary and quiz jobs (WBS-8.3, #181, 20.12.2026)
+
+The spike sent the quiz and summary prompts of the application to the EVREN chat models. It used two parts of a real MEB book (Kimya 9, pages 25 to 30 and pages 25 to 35), as a student does with a large book. The script is `tests/performance/evren_spike.py`. It sends real requests, so CI does not run it. The book is not in the repository.
+
+Conditions: Sunday night, 23:30 to 00:05. One attempt for each request, with a time-out of 120 seconds (the job limit of NFR-18). One run only. In the first run, LiteLLM repeated a request of `deepseek-v4.1-flash` that did not answer, so one result took about 360 seconds. The tables give the second run of this model, with no repeats. The other models had no repeats, because all their requests answered in time. EVREN was busy during the run: two requests of the primary got "Model şu an yoğun" (`429`).
+
+Load of the spike itself: the first run asked the four models at the same time with one EVREN key, and one request at a time for each model. So the results of `gemma-4-31b`, `glm-5.3` and `qwen3.8-flash-next` can be slower because of the spike. The second run asked only `deepseek-v4.1-flash`, so the other models did not affect its results. Its own requests that timed out can still have caused the two `429` answers, because EVREN was possibly still busy with them. The repeat must use the same conditions, or run each model alone (`--models`).
+
+The 11 pages have about 8,500 tokens of passages, the 6 pages about 5,500. For the budgets of 6,000 and 4,000 tokens, the script keeps the first passages. The application takes passages from the whole source (`generation.py`), so its prompts at these budgets have other passages.
+
+**Format of the answer (quiz, 6 pages).** All valid answers had 10 questions.
+
+| Model | No `response_format` | `json_object` | `json_schema` (strict) |
+|---|---|---|---|
+| `deepseek-v4.1-flash` | Valid, 46.6 s and 77.5 s | Valid, 40.3 s. In the first run, no answer in 3 attempts of 120 s. | No answer in 120 s |
+| `gemma-4-31b` | Valid, 25.8 s | Valid, 23.4 s | Valid, 19.2 s |
+| `glm-5.3` | Valid, 51.7 s | Valid, 49.9 s | Valid, 87.2 s |
+| `qwen3.8-flash-next` | Valid, 111.7 s | Valid, 115.8 s | Invalid: one question had no correct option. 103.2 s |
+
+**Jobs on 11 pages.** The passage budget cuts the passages to this number of tokens.
+
+| Model | Job | 12,000 tokens | 6,000 tokens | 4,000 tokens |
+|---|---|---|---|---|
+| `deepseek-v4.1-flash` | Quiz | Valid, 101.8 s | No answer in 120 s | `429` busy |
+| `deepseek-v4.1-flash` | Summary | No answer in 120 s | `429` busy | No answer in 120 s |
+| `gemma-4-31b` | Quiz | Valid, 45.5 s | Valid, 54.7 s | Valid, 39.0 s |
+| `gemma-4-31b` | Summary | Valid, 60.0 s | Valid, 96.7 s | Valid, 20.5 s |
+
+**Stream with token usage.** All four models sent the token usage at the end of a stream (`stream_options.include_usage`). The first part came after 2.6 s (`deepseek-v4.1-flash`), 1.1 s (`gemma-4-31b`), 1.3 s (`glm-5.3`) and 10.2 s (`qwen3.8-flash-next`).
+
+**Ratio of input tokens to output tokens.** 2.4:1 to 5.7:1 in the valid answers, about 3.5:1 on average. The 9:1 of section 3.4 is too high. The blended price of an external fallback must use the measured ratio (section 3.4).
+
+Results:
+
+- On this night the primary did not finish most jobs on 11 pages in 120 seconds. The secondary finished all of them in 20 to 97 seconds.
+- A smaller passage budget did not make the jobs clearly faster. The length of the answer and the load of EVREN have more effect.
+- `json_object` gave valid JSON on both job models. `json_schema` was not stable.
+- The spike had a time-out of 120 seconds. With the 60 seconds that Chiron uses, the `gemma-4-31b` summary of 60.0 seconds (12,000 tokens) is at the limit, and the one of 96.7 seconds (6,000 tokens) stops. Such a job then goes to `deepseek-v4.1-flash`, which did not finish the summaries of the spike.
+- A time-out of 45 seconds is shorter than most job requests of the spike. The jobs then fall back too often.
+
+Decisions of the Product Owner (Burak, 21.12.2026):
+
+| Point | Decision | Built in |
+|---|---|---|
+| Order of the models for jobs (`complete`) | `gemma-4-31b` first, then `deepseek-v4.1-flash`. Questions (`stream`) keep `deepseek-v4.1-flash` first, because its first part comes quickly. | `job_order` in `gateway.toml` (section 3.3) |
+| Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. The Product Owner keeps this value after the review (21.12.2026). The repeat of the spike checks it again. | `JOB_REQUEST_TIMEOUT` in `core.py` (#206) |
+| `response_format` of the quiz and summary jobs | `json_object`. The application still checks the JSON (summary-quiz.md, sections 3.2 and 4.1). | `json_purposes` in `gateway.toml` (section 3.3) |
+| Passage budget | Stays 12,000 tokens. The spike showed no clear gain with less. | No change |
+
+Limits: one night and one book only. Repeat the spike on a weekday afternoon (peak hours) before the demo.
 
 ## 9. Changes for other activities
 

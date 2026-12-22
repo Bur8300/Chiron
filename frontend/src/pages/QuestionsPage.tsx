@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../app/auth-context";
 import { ApiError } from "../api/problem";
@@ -7,7 +8,7 @@ import type { components } from "../api/generated/schema";
 type Schema = components["schemas"];
 type Answer = Schema["QuestionAnswer"];
 const t = tr.qa;
-const panel = "question-sheet p-4 sm:p-6";
+const panel = "leading-7";
 const field = "w-full rounded-xl border border-(--input-border) bg-white p-3";
 
 function Citation({ item }: { item: Schema["Citation"] }) {
@@ -116,7 +117,9 @@ function CourseQuestions({ course }: { course: string }) {
       .then(([files, history]) => {
         if (signal.aborted) return;
         if (!files.data || !history.data) throw new Error();
-        setSources(files.data.filter((s) => s.status === "ready"));
+        const ready = files.data.filter((s) => s.status === "ready");
+        setSources(ready);
+        if (ready.length === 1 && !reload) setSelected([ready[0].id]);
         setAnswers(history.data.items);
         setCursor(history.data.next_cursor);
       })
@@ -230,62 +233,70 @@ function CourseQuestions({ course }: { course: string }) {
   return (
     <div className="grid min-w-0 gap-5">
       <form
-        className={panel + " grid min-w-0 gap-4"}
+        className="min-w-0 rounded-3xl border border-(--border) bg-white p-4 shadow-sm focus-within:border-(--primary) sm:p-5"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
-        <fieldset disabled={busy} className="min-w-0">
-          <legend className="font-semibold">{t.sources}</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {sources.map((s) => (
-              <label
-                key={s.id}
-                className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border border-(--border) px-3 has-checked:bg-(--soft)"
-              >
-                <input
-                  className="size-4 shrink-0 accent-(--primary)"
-                  type="checkbox"
-                  checked={selected.includes(s.id)}
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked
-                        ? [...selected, s.id]
-                        : selected.filter((id) => id !== s.id),
-                    )
-                  }
-                />
-                <span className="wrap-anywhere">{s.file_name}</span>
-              </label>
+        {selected.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            {sources.filter((s) => selected.includes(s.id)).map((s) => (
+              <button key={s.id} type="button" disabled={busy}
+                title={s.file_name} aria-label={t.remove + " " + s.file_name}
+                className="flex min-h-11 max-w-full items-center gap-2 rounded-xl bg-(--soft) px-3 text-sm text-(--primary)"
+                onClick={() => setSelected(selected.filter((id) => id !== s.id))}>
+                <svg aria-hidden="true" width="18" height="18" className="shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h6"/></svg>
+                <span className="truncate">{s.file_name}</span>
+                <span aria-hidden="true" className="text-lg">×</span>
+              </button>
             ))}
           </div>
-        </fieldset>
+        )}
         {sources.length === 0 ? (
-          <p role="status">{t.sourcesEmpty}</p>
+          <div className="grid gap-3">
+            <p role="status">{t.sourcesEmpty}</p>
+            <Link className="text-button" to={"/ogrenci/kaynaklar?course=" + encodeURIComponent(course)}>{t.manage}</Link>
+          </div>
         ) : (
           <>
-            <label className="grid gap-2 font-semibold">
-              {t.question}
+            <label>
+              <span className="sr-only">{t.question}</span>
               <textarea
-                className={field + " font-normal"}
-                rows={3}
-                placeholder={t.placeholder}
-                value={draft}
-                disabled={busy}
+                className="block w-full resize-none bg-transparent px-1 py-2 text-base leading-7"
+                rows={3} placeholder={t.placeholder} value={draft} disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (!disabled) e.currentTarget.form?.requestSubmit();
+                  }
+                }}
                 onChange={(e) => setDraft(e.target.value)}
               />
             </label>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm text-(--muted)">
-                {selected.length === 0 ? t.select : ""}
-              </span>
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={disabled}
-              >
-                {t.send}
+            <div className="mt-3 flex items-start justify-between gap-2">
+              <details className="min-w-0 grow">
+                <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full border border-(--border) px-4 text-sm font-semibold hover:bg-(--soft)">
+                  <span aria-hidden="true" className="text-xl font-normal">+</span>
+                  {selected.length ? selected.length + " " + t.selected : t.select}
+                </summary>
+                <fieldset disabled={busy} className="mt-3 max-h-56 min-w-0 overflow-auto">
+                  <legend className="text-sm text-(--muted)">{t.sources}</legend>
+                  {sources.map((s) => (
+                    <label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                      <input className="size-4 shrink-0 accent-(--primary)" type="checkbox"
+                        checked={selected.includes(s.id)}
+                        onChange={(e) => setSelected(e.target.checked ? [...selected, s.id] : selected.filter((id) => id !== s.id))}
+                      />
+                      <span className="wrap-anywhere">{s.file_name}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                <Link className="text-button" to={"/ogrenci/kaynaklar?course=" + encodeURIComponent(course)}>{t.manage}</Link>
+              </details>
+              <button type="submit" disabled={disabled} title={t.send} aria-label={t.send}
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-(--primary) text-white disabled:bg-(--soft) disabled:text-(--muted)">
+                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
               </button>
             </div>
           </>
@@ -343,7 +354,7 @@ export function QuestionsPage() {
     return () => controller.abort();
   }, [api, reload]);
   return (
-    <div className="page-content">
+    <div className="page-content mx-auto w-full max-w-3xl">
       <div className="page-heading">
         <h1 tabIndex={-1}>{tr.pages.questions.title}</h1>
         <p className="page-description">{tr.pages.questions.description}</p>
@@ -368,12 +379,12 @@ export function QuestionsPage() {
           <p>{t.coursesEmpty}</p>
         ) : (
           <>
-            <label className="grid max-w-sm gap-2 font-semibold">
+            <label className="flex items-center gap-3 text-sm font-semibold">
               {t.course}
               <select
                 value={course}
                 onChange={(e) => setCourse(e.target.value)}
-                className={field}
+                className={field + " max-w-56"}
               >
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>

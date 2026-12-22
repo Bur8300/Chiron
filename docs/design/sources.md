@@ -125,7 +125,7 @@ Checks, in this order:
 
 1. `OwnCourse`. A course that the student does not take gives `404`.
 2. Size. The API stops reading a little after 32,000,000 bytes (64 KiB more, for the multipart headers). A file larger than 32,000,000 bytes gives `413 file_too_large`. An empty file, or a request without a file, gives `415 unsupported_format`.
-3. Format. The file name must end in `.pdf`, `.docx` or `.pptx`, and the content must match the extension (decision of Metin, 19.12.2026, `rag.md` section 3): a PDF starts with `%PDF-`, a DOCX or a PPTX is a ZIP file whose `[Content_Types].xml` gives the type of a Word document or a presentation. Another file gives `415 unsupported_format`. The message lists the accepted formats: PDF, DOCX and PPTX.
+3. Format. The file name must end in `.pdf`, `.docx` or `.pptx`, and the content must match the extension (decision of Metin, 19.12.2026, `rag.md` section 3): a PDF starts with `%PDF-`, a DOCX or a PPTX is a ZIP file whose `[Content_Types].xml` gives the type of a Word document or a presentation, with at most 100,000,000 bytes unpacked (decision of Burak, #170). Another file gives `415 unsupported_format`. The message lists the accepted formats: PDF, DOCX and PPTX.
 4. Limit. If the student has 20 sources in the course, the API gives `409 source_limit_reached`. All sources count: `processing`, `ready` and `failed`. A student deletes a failed source to free its place.
 
 Then the API stores the file in this order (proposal of Burak). The order is safe if the API stops or the database fails in the middle:
@@ -173,8 +173,9 @@ The handler is registered as `HANDLERS["source_processing"]` (WBS-1.7). It gets 
 2. Read the file from the storage. An error gives `storage_unavailable`.
 3. Parse the file in `asyncio.to_thread` (rules of the runner, WBS-1.7). The thread checks the deadline after each page.
 4. Find the table of contents if the PDF has more than 50 pages (`rag.md` section 4).
-5. Embed the passages (section 6.3).
-6. Write the result (section 6.4).
+5. Send the formula pages and the skipped pages of a PDF to OCR, then make the passages ([OCR design](ocr.md), #188). A page without an OCR result keeps its pypdf text. OCR never fails the job.
+6. Embed the passages (section 6.3).
+7. Write the result (section 6.4).
 
 ### 6.2 Parsing
 
@@ -197,7 +198,8 @@ The steps of `rag.md` sections 3.1 and 5, with the values of section 3 of this n
 - One semaphore in the worker process allows 4 requests at the same time, for all jobs.
 - Each response must have one vector for each passage, with 1024 values. Another answer is a failure.
 - A failed request (`429`, `5xx`, time-out, wrong answer) gets up to 2 more attempts, if the deadline allows. After a `429`, wait the `Retry-After` time if it is before the deadline. Then the job fails with `ai_unavailable`. A `400` or `401` gets no new attempt.
-- The settings are environment variables with these defaults: `EVREN_BASE_URL` (`https://evren-llmapi.ssyz.org.tr/v1`, the same as `api_base` in `gateway.toml`), `EMBEDDING_BATCH_SIZE` (32), `EMBEDDING_CONCURRENCY` (4).
+- The settings are environment variables with these defaults: `EVREN_BASE_URL` (`https://evren-llmapi.ssyz.org.tr/v1`, the same as `api_base` in `gateway.toml`), `EMBEDDING_BATCH_SIZE` (32), `EMBEDDING_CONCURRENCY` (4), `OCR_CONCURRENCY` (4, `0` turns OCR off).
+- OCR has its own semaphore of 4 requests in the worker process. With the 4 embedding requests, the worker sends at most 8 requests at the same time. This is the limit of the EVREN account for all models (`ocr.md` section 3.1).
 
 ### 6.4 Result
 

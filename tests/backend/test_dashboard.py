@@ -296,7 +296,8 @@ async def test_service_aggregates_performances_and_token_usage() -> None:
         earned=Decimal("36"),
         maximum=Decimal("80"),
     )
-    perf_session = FakeSession([[(elif_u, "10-A"), (derya_u, None)], [rate_row]])
+    # The answers in query order: students, grades for the trends, rates, assigned quizzes.
+    perf_session = FakeSession([[(elif_u, "10-A"), (derya_u, None)], [], [rate_row], []])
     perfs = await dashboard_service.list_student_performances(
         perf_session, _user("administrator", 41), subject_id=_uid(1), class_id=_uid(5)
     )
@@ -307,12 +308,12 @@ async def test_service_aggregates_performances_and_token_usage() -> None:
     assert perfs[1]["topics"] == []
 
     # 2b. Unfiltered administrator query (subject_id=None) omits the subject filter.
-    unfiltered_admin_session = FakeSession([[(elif_u, "10-A")], [rate_row]])
+    unfiltered_admin_session = FakeSession([[(elif_u, "10-A")], [], [rate_row], []])
     unfiltered = await dashboard_service.list_student_performances(
         unfiltered_admin_session, _user("administrator", 41)
     )
     assert len(unfiltered) == 1
-    assert "courses.subject_id =" not in unfiltered_admin_session.queries[1]
+    assert all("courses.subject_id =" not in q for q in unfiltered_admin_session.queries[1:])
 
     # 3. Single student lookup returns None when unassigned.
     none_session = FakeSession([[]])

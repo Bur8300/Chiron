@@ -98,6 +98,7 @@ class User(Base):
         CheckConstraint("role = 'teacher' OR subject_id IS NULL", name="subject_only_for_teacher"),
         CheckConstraint("role <> 'teacher' OR subject_id IS NOT NULL", name="teacher_has_subject"),
         CheckConstraint("role = 'student' OR class_id IS NULL", name="class_only_for_student"),
+        CheckConstraint("weekly_hour_cap BETWEEN 2 AND 25", name="weekly_hour_cap_range"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -112,6 +113,7 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255))
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     grades_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    weekly_hour_cap: Mapped[int] = mapped_column(SmallInteger, server_default=text("10"))
     created_at: Mapped[datetime] = created_at()
 
 
@@ -253,6 +255,23 @@ class RefreshToken(Base):
     created_at: Mapped[datetime] = created_at()
 
 
+class ActivationCode(Base):
+    """One-time activation or password-reset code (14-day TTL, hashed)."""
+
+    __tablename__ = "activation_codes"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = user_fk(index=True)
+    code_hash: Mapped[str] = mapped_column(String(128), unique=True)
+    purpose: Mapped[str] = mapped_column(
+        choice("activation", "password_reset", name="activation_code_purpose")
+    )
+    created_by: Mapped[uuid.UUID | None] = user_fk(ondelete="SET NULL", index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_at()
+
+
 class Job(Base):
     """A background job (FR-01). `user_id` is null for system jobs such as the weekly run."""
 
@@ -331,6 +350,46 @@ class Source(Base):
     created_at: Mapped[datetime] = created_at()
 
 
+class SourceShare(Base):
+    """Teacher-shared source visible read-only to assigned students without duplicating vectors."""
+
+    __tablename__ = "source_shares"
+    __table_args__ = (
+        CheckConstraint(
+            "(class_id IS NOT NULL) <> (student_id IS NOT NULL)",
+            name="target_class_or_student",
+        ),
+        Index(
+            "uq_source_shares_source_class",
+            "source_id",
+            "class_id",
+            unique=True,
+            postgresql_where=text("class_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_source_shares_source_student",
+            "source_id",
+            "student_id",
+            unique=True,
+            postgresql_where=text("student_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), index=True
+    )
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    shared_by: Mapped[uuid.UUID] = user_fk(index=True)
+    class_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("classes.id", ondelete="CASCADE"), index=True
+    )
+    student_id: Mapped[uuid.UUID | None] = user_fk(index=True)
+    created_at: Mapped[datetime] = created_at()
+
+
 class Passage(Base):
     """A chunk of a source with its location and embedding (FR-18)."""
 
@@ -377,6 +436,22 @@ class SourceTocEntry(Base):
     page: Mapped[int] = mapped_column(Integer)  # PDF page index from 1, not the printed number
 
 
+class Conversation(Base):
+    """A multi-turn Q&A thread for one student in one course."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (Index(None, "student_id", "course_id", "updated_at"),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    student_id: Mapped[uuid.UUID] = user_fk()
+    course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Question(Base):
     """A question and its answer in the course history (FR-18 to FR-20)."""
 
@@ -386,6 +461,9 @@ class Question(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     student_id: Mapped[uuid.UUID] = user_fk()
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text)
     has_answer: Mapped[bool] = mapped_column(Boolean)
@@ -423,6 +501,10 @@ class Summary(Base):
     __table_args__ = (
         Index(None, "student_id", "course_id"),
         CheckConstraint("source_count >= 1", name="source_count_positive"),
+        CheckConstraint(
+            "custom_prompt IS NULL OR char_length(custom_prompt) <= 800",
+            name="custom_prompt_limit",
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -432,6 +514,11 @@ class Summary(Base):
     pdf_storage_key: Mapped[str | None] = mapped_column(String(512))
     # The links of a deleted source are gone, so the retry compares with this (migration 0009).
     source_count: Mapped[int] = mapped_column(SmallInteger)
+    style: Mapped[str] = mapped_column(
+        choice("quick_review", "detailed", "exam_prep", name="summary_style"),
+        server_default=text("'detailed'"),
+    )
+    custom_prompt: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_at()
 
 
@@ -444,6 +531,32 @@ class SummarySource(Base):
     source_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
     )
+
+
+class SummaryTopic(Base):
+    """Optional curriculum topic scope for a summary."""
+
+    __tablename__ = "summary_topics"
+
+    summary_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("summaries.id", ondelete="CASCADE"), primary_key=True
+    )
+    topic_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("topics.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class SummaryShare(Base):
+    """Teacher-generated summary shared with assigned students."""
+
+    __tablename__ = "summary_shares"
+
+    summary_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("summaries.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[uuid.UUID] = user_fk(primary_key=True)
+    shared_by: Mapped[uuid.UUID] = user_fk(index=True)
+    created_at: Mapped[datetime] = created_at()
 
 
 class Quiz(Base):
@@ -461,6 +574,10 @@ class Quiz(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     source_count: Mapped[int] = mapped_column(SmallInteger)  # See Summary.source_count.
+    difficulty_profile: Mapped[str] = mapped_column(
+        choice("balanced", "easy", "medium", "hard", name="quiz_difficulty_profile"),
+        server_default=text("'balanced'"),
+    )
     created_at: Mapped[datetime] = created_at()
 
 
@@ -486,6 +603,9 @@ class QuizQuestion(Base):
     topic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("topics.id"), index=True)
     passage_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("passages.id", ondelete="SET NULL")
+    )
+    difficulty: Mapped[str | None] = mapped_column(
+        choice("easy", "medium", "hard", name="question_difficulty")
     )
 
 
@@ -523,12 +643,55 @@ class QuizAnswer(Base):
     )
 
 
+class QuizAssignment(Base):
+    """A quiz reviewed and assigned by a teacher to a class or selected students.
+
+    The students are the `quiz_attempts` rows: each student gets a copy of the quiz.
+    """
+
+    __tablename__ = "quiz_assignments"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    teacher_id: Mapped[uuid.UUID] = user_fk(index=True)
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    class_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("classes.id", ondelete="CASCADE"), index=True
+    )
+    source_quiz_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("quizzes.id", ondelete="CASCADE"), unique=True
+    )
+    title: Mapped[str | None] = mapped_column(String(200))
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_at()
+
+
+class QuizAttempt(Base):
+    """Links an assigned student's quiz instance to a teacher QuizAssignment."""
+
+    __tablename__ = "quiz_attempts"
+
+    assignment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("quiz_assignments.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[uuid.UUID] = user_fk(primary_key=True)
+    quiz_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("quizzes.id", ondelete="CASCADE"), unique=True
+    )
+    created_at: Mapped[datetime] = created_at()
+
+
 # ---------------------------------------------------------------- study plans
 
 
 class StudyPlan(Base):
     __tablename__ = "study_plans"
-    __table_args__ = (UniqueConstraint("student_id", "week_start"),)
+    __table_args__ = (
+        UniqueConstraint("student_id", "week_start"),
+        CheckConstraint("weekly_hour_cap BETWEEN 2 AND 25", name="weekly_hour_cap_range"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     student_id: Mapped[uuid.UUID] = user_fk()
@@ -536,6 +699,11 @@ class StudyPlan(Base):
     status: Mapped[str] = mapped_column(
         choice("ready", "no_weak_topics", "no_grades", name="study_plan_status")
     )
+    plan_mode: Mapped[str] = mapped_column(
+        choice("remediation", "maintenance", name="study_plan_mode"),
+        server_default=text("'remediation'"),
+    )
+    weekly_hour_cap: Mapped[int] = mapped_column(SmallInteger, server_default=text("10"))
     # A copy of `users.grades_read_at` at the planning run. A later login changes the original.
     grades_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at()
@@ -559,11 +727,13 @@ class StudyPlanItem(Base):
     topic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("topics.id"))
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"))
     reason: Mapped[str] = mapped_column(
-        choice("below_threshold", "below_class_average", name="study_plan_reason")
+        choice("below_threshold", "below_class_average", "maintenance", name="study_plan_reason")
     )
     success_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     class_average: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     hours: Mapped[int] = mapped_column(SmallInteger)
+    priority_rank: Mapped[int | None] = mapped_column(SmallInteger)
+    is_deferred: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class StudyPlanStep(Base):
@@ -579,13 +749,32 @@ class StudyPlanStep(Base):
         choice("review_topic", "practice_questions", name="study_step_kind")
     )
     text: Mapped[str] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StudyPlanNote(Base):
+    """Guidance note added by a teacher to a student's weekly plan in the teacher's subject."""
+
+    __tablename__ = "study_plan_notes"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    plan_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("study_plans.id", ondelete="CASCADE"), index=True
+    )
+    teacher_id: Mapped[uuid.UUID] = user_fk(index=True)
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    topic_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"))
+    note_text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_at()
 
 
 # ---------------------------------------------------------------- AI usage
 
 
 class TokenUsage(Base):
-    """One AI request of a student (FR-35). The dashboards and the monthly limit use it."""
+    """One AI request of a user (FR-35). The dashboards and the monthly limit use it."""
 
     __tablename__ = "token_usage"
     __table_args__ = (
@@ -593,13 +782,25 @@ class TokenUsage(Base):
             "prompt_tokens >= 0 AND completion_tokens >= 0", name="tokens_not_negative"
         ),
         Index(None, "student_id", "created_at"),
+        Index(None, "course_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     student_id: Mapped[uuid.UUID] = user_fk()
+    course_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="SET NULL")
+    )
     job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
     purpose: Mapped[str] = mapped_column(
-        choice("question", "summary", "quiz", "study_plan", name="token_purpose")
+        choice(
+            "question",
+            "summary",
+            "quiz",
+            "study_plan",
+            "teacher_quiz",
+            "teacher_summary",
+            name="token_purpose",
+        )
     )
     provider: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(128))

@@ -33,7 +33,8 @@ from app.ai.gateway.usage import UsageRecord, UsageStore, day_window, month_wind
 # and the error codes. They never have the prompts, the answers or the student.
 log = logging.getLogger("chiron.ai.gateway")
 
-PURPOSES = ("question", "summary", "quiz", "study_plan")  # the token_purpose type
+PURPOSES = ("question", "summary", "quiz", "study_plan", "teacher_quiz", "teacher_summary")
+# A teacher request is recorded under the teacher. It has the student limits (#215, decision 3).
 EVREN = "evren"
 
 # Section 4.1 and 4.2.
@@ -41,7 +42,7 @@ RETRY_WAIT = 1.0  # seconds before the one retry of the same provider
 MAX_RETRY_AFTER = 2.0  # a longer Retry-After goes to the next provider at once
 FIRST_PART_TIMEOUT = 8.0  # question: the first part of the answer (NFR-09)
 QUESTION_TOTAL = 30.0  # question: no provider started the answer after this time
-JOB_REQUEST_TIMEOUT = 45.0  # job: one request
+JOB_REQUEST_TIMEOUT = 60.0  # job: one request (WBS-8.3 spike, #181)
 JOB_MIN_LEFT = 10.0  # job: no new attempt with less time left (NFR-18)
 QUOTA_WARNING = 0.8  # section 5.5
 
@@ -156,8 +157,9 @@ class Gateway:
         purpose: str,
         messages: list[dict],
         deadline: datetime,
+        course_id: uuid.UUID | None = None,
     ) -> AsyncIterator[str]:
-        """Answer a question in parts (section 2). `deadline` is the sent time + 10 seconds."""
+        """Answer a question in parts (section 2). `deadline` is the sent time + 20 seconds."""
         _check_purpose(purpose)
         await self._check_limits(student_id)
         start = self._clock()
@@ -215,7 +217,7 @@ class Gateway:
             else:
                 prompt = self._count(_prompt_text(messages))
                 completion = self._count("".join(received))
-            await self._record(student_id, purpose, None, model, prompt, completion)
+            await self._record(student_id, purpose, None, model, prompt, completion, course_id)
 
     async def complete(
         self,
@@ -224,6 +226,7 @@ class Gateway:
         messages: list[dict],
         deadline: datetime,
         job_id: uuid.UUID | None,
+        course_id: uuid.UUID | None = None,
     ) -> Answer:
         """Give the full answer for a job (section 2). `deadline` is the end of the job."""
         _check_purpose(purpose)
@@ -233,9 +236,14 @@ class Gateway:
             left = (deadline - self._clock()).total_seconds()
             return min(JOB_REQUEST_TIMEOUT, left) if left >= JOB_MIN_LEFT else None
 
+        # Section 8.2 (#181): JSON mode for the configured purposes, for example quiz and summary.
+        json_mode = {"type": "json_object"} if purpose in self.settings.json_purposes else None
+
         async def attempt(model: ModelConfig, seconds: float) -> Completion:
             async with self._timeout(seconds):
-                completion = await self._client.complete(model, messages, seconds)
+                completion = await self._client.complete(
+                    model, messages, seconds, response_format=json_mode
+                )
             if not completion.text.strip():
                 if completion.usage:
                     await self._record(
@@ -245,27 +253,32 @@ class Gateway:
                         model,
                         completion.usage.prompt_tokens,
                         completion.usage.completion_tokens,
+                        course_id,
                     )
                 raise _InvalidAnswer
             return completion
 
-        model, completion = await self._run_chain(purpose, budget, attempt)
+        # Section 8.2 (#181): jobs can use another order of the models than questions.
+        models = (
+            self.settings.models if self.settings.job_models is None else self.settings.job_models
+        )
+        model, completion = await self._run_chain(purpose, budget, attempt, models)
         if completion.usage:
             prompt = completion.usage.prompt_tokens
             output = completion.usage.completion_tokens
         else:
             prompt = self._count(_prompt_text(messages))
             output = self._count(completion.text)
-        await self._record(student_id, purpose, job_id, model, prompt, output)
+        await self._record(student_id, purpose, job_id, model, prompt, output, course_id)
         return Answer(completion.text, model.provider, model.model, prompt, output)
 
     # ------------------------------------------------------------ provider chain
 
-    async def _run_chain(self, purpose: str, budget, attempt):
-        """Try the models of the chain in order with the rules of section 4.1."""
+    async def _run_chain(self, purpose: str, budget, attempt, models=None):
+        """Try the models in order with the rules of section 4.1. Default: the chain order."""
         evren_ok = await self._evren_available()
         first_provider = True
-        for model in self.settings.models:
+        for model in self.settings.models if models is None else models:
             if model.provider == EVREN and not (evren_ok and self._evren_unblocked()):
                 continue
             retried = False
@@ -360,7 +373,9 @@ class Gateway:
 
     # ------------------------------------------------------------ records
 
-    async def _record(self, student_id, purpose, job_id, model, prompt: int, completion: int):
+    async def _record(
+        self, student_id, purpose, job_id, model, prompt: int, completion: int, course_id=None
+    ):
         if prompt + completion <= 0:
             return
         cost = Decimal(0) if model.tier == "free" else self._price(model, prompt, completion)
@@ -375,6 +390,7 @@ class Gateway:
                 completion_tokens=completion,
                 cost_usd=cost,
                 created_at=self._clock(),
+                course_id=course_id,
             )
         )
         log.info(

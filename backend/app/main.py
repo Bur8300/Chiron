@@ -12,8 +12,10 @@ from starlette.exceptions import HTTPException
 import app.api.courses as courses
 from app.ai.gateway import load_settings
 from app.api import (
+    access_codes,
     admin,
     auth,
+    conversations,
     dashboard,
     jobs,
     me,
@@ -25,6 +27,7 @@ from app.api import (
     summaries,
 )
 from app.api.problems import ProblemError, http_problem, problem_response, validation_problem
+from app.db.session import close_engine
 from app.services.auth.passwords import dummy_hash
 from app.services.auth.rate_limit import TooManyAttempts
 from app.services.auth.sessions import jwt_secret
@@ -39,6 +42,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Make it now, so that the first login with an unknown portal ID is not slower (FR-05).
     dummy_hash()
     yield
+    # Close the database connections in this event loop, before it stops (#222).
+    await close_engine()
 
 
 def add_cors(api: FastAPI) -> None:
@@ -47,7 +52,7 @@ def add_cors(api: FastAPI) -> None:
     api.add_middleware(
         CORSMiddleware,
         allow_origins=[origin for origin in origins if origin],
-        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["Retry-After"],
     )
@@ -73,6 +78,7 @@ app.add_exception_handler(ProblemError, problem_response)
 app.add_exception_handler(HTTPException, http_problem)
 app.add_exception_handler(RequestValidationError, validation_problem)
 app.add_exception_handler(TooManyAttempts, auth.too_many_attempts)
+app.include_router(access_codes.router)
 app.include_router(admin.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
@@ -81,6 +87,7 @@ app.include_router(jobs.router)
 app.include_router(courses.router)
 app.include_router(sources.router)
 app.include_router(questions.router)
+app.include_router(conversations.router)
 app.include_router(passages.router)
 app.include_router(summaries.router)
 app.include_router(quizzes.router)

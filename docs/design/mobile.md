@@ -356,7 +356,7 @@ The build needs Node.js 22 or later, JDK 21 and the Android SDK 36. The iOS buil
 - The answer stream (`frontend/src/api/answer-stream.ts`) reads `response.body` with `getReader()`. This works only with the `fetch` of the WebView, so `CapacitorHttp` stays off (section 4.1).
 - The iOS 16.4 WKWebView and the Android System WebView (Chrome 111 or later) support streamed `fetch` responses. On Android, the WebView gets updates through Google Play, but an emulator image can have an old WebView. The CI emulator must use an image with Google Play or an updated WebView.
 - MOB-09 (WBS-12.2) asks a question on the Android 10 emulator and on the iOS 16.4 simulator, and checks that the answer text appears in parts before the end.
-- If MOB-09 fails on one platform, WBS-12.3 adds a fallback: read the full response and then show the answer. This is slower but correct. NFR-09 (first text within 10 seconds) then can fail on that platform. The team decides before the code freeze.
+- If MOB-09 fails on one platform, WBS-12.3 adds a fallback: read the full response and then show the answer. This is slower but correct. NFR-09 (first text within 20 seconds for at least 90% of the cited answers) then can fail on that platform. The team decides before the code freeze.
 
 ### 4.6 Upload a source (M2)
 

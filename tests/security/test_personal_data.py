@@ -32,6 +32,7 @@ USER_COLUMNS = {
     "password_hash",
     "activated_at",
     "grades_read_at",
+    "weekly_hour_cap",
     "created_at",
 }
 # Section 7.1: "Chiron does not keep e-mail addresses, national ID numbers, birth dates or

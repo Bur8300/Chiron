@@ -22,6 +22,7 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
 | The web application keeps the access token in memory and the refresh token in an `HttpOnly` cookie. The mobile applications keep the refresh token in secure storage. | 3 | Burak, 21.11.2026 |
 | A refresh token is valid for 30 days. Each refresh gives a new token (rotation). | 3 | Burak, 21.11.2026 |
 | If a revoked refresh token of an active session is used again after 10 seconds, the API revokes all refresh tokens of the user (reuse detection). | 3 | Burak, 21.11.2026 (proposal by Metin), changed 14.12.2026 |
+| Activation needs the portal ID and a single-use activation code. A password reset needs a single-use reset code. A teacher or administrator issues the codes. A code is valid for 14 days, and the database keeps only its hash. Activation with only a portal ID is not accepted. | 2.1 | Team, 20.12.2026 (#183) |
 | Login and activate have a rate limit for each portal ID and for each IP address. | 4 | Burak, 21.11.2026 (proposal by Metin) |
 | CORS allows only a fixed list of origins. | 5 | Burak, 21.11.2026 |
 | An account deletion deletes the database rows at once. A background job deletes the files. | 7.4 | Burak, 21.11.2026 |
@@ -36,6 +37,20 @@ Items marked **Proposal** are not decided yet. The review of this PR decides the
   - a password that is the same as the portal ID (case is not important).
 - **Hash:** Argon2id with a random salt for each password (NFR-01). The database keeps only the hash (`users.password_hash`).
 - **Proposal:** the list of common passwords is the 10,000 most common passwords of the SecLists project, with common Turkish passwords added. The file is in the backend code (WBS-2.3).
+
+### 2.1 Activation and reset codes (FR-02, FR-05, NFR-04)
+
+The code is in `backend/app/services/auth/codes.py` (#183).
+
+- A code has 8 characters (`XXXX-XXXX`). It does not use `0`, `O`, `1`, `I` or `L`. A user can type it in lower case, with spaces or without the hyphen.
+- A code works one time and for 14 days. A new code makes the previous unused code invalid.
+- The API shows the code one time, when it creates the code. The database keeps only the hash. The hash is Argon2id, as for a password, because a fast hash of a short code is easy to break.
+- A teacher creates codes only for assigned students. An administrator creates codes only for the students and teachers of the own group (FR-07).
+- A request for a class or a list of users gives codes only to users in the scope who can use them: activation codes for accounts that are not active, and reset codes for active accounts. The API leaves out the other users without an error.
+- A request for one user has the same rule. If the user cannot use the code, the API answers `409` with `account_already_active` or `account_not_active`, so the teacher knows the reason.
+- The setup import prints an activation code for each administrator who is not active. It does not write the codes to the log of the application. On Cloud Run, the output of the job is in Cloud Logging (`infra/README.md`, step 11).
+- A password reset ends all sessions of the user on all devices.
+- The API gives the same error for an unknown portal ID and for a wrong, used or expired code (FR-05).
 
 ## 3. Sessions and tokens (FR-03, FR-04, FR-40)
 
@@ -87,14 +102,14 @@ Two tabs of one browser can refresh with the same token at the same time. So the
 
 | Limit | Key | Rule | Applies to |
 |---|---|---|---|
-| Portal ID | The portal ID in the request | After 5 failed attempts in 15 minutes, the API refuses all attempts for this portal ID for 15 minutes. A successful login resets the count. | `POST /auth/login`, `POST /auth/activate` |
-| IP address | The IP address of the client | At most 20 attempts in 1 minute, failed or successful | `POST /auth/login`, `POST /auth/activate` |
+| Portal ID | The portal ID in the request | After 5 failed attempts in 15 minutes, the API refuses all attempts for this portal ID for 15 minutes. A successful login resets the count. | `POST /auth/login`, `POST /auth/activate`, `POST /auth/reset-password` |
+| IP address | The IP address of the client | At most 20 attempts in 1 minute, failed or successful | `POST /auth/login`, `POST /auth/activate`, `POST /auth/reset-password` |
 
 - Redis keeps the counters. They expire by themselves.
 - When a limit is reached, the API returns `429 too_many_attempts` with a `Retry-After` header.
 - The API counts an unknown portal ID like a known one. The answer does not tell which portal IDs exist (FR-05).
 - The IP limit is high because all students of a class can use the same IP address at school.
-- **Known risk (accepted):** the lock is for the portal ID, not for the person who tries. Classmates know the portal IDs of each other. A person can block the login of another student for 15 minutes with 5 wrong passwords, and can do this again every 15 minutes (for example just before an exam). The mobile applications and the web application keep a logged-in user logged in (section 3), so the lock stops only new logins. A longer lock would make the risk worse. Other solutions are an increasing delay after each failed attempt instead of a lock, or a lock only for new devices or IP addresses. The team discusses them together with the activation code (section 8).
+- **Known risk (accepted):** the lock is for the portal ID, not for the person who tries. Classmates know the portal IDs of each other. A person can block the login of another student for 15 minutes with 5 wrong passwords, and can do this again every 15 minutes (for example just before an exam). The mobile applications and the web application keep a logged-in user logged in (section 3), so the lock stops only new logins. A longer lock would make the risk worse. Other solutions are an increasing delay after each failed attempt instead of a lock, or a lock only for new devices or IP addresses. The risk stays an open point (section 8).
 - On Cloud Run, the API takes the client IP address from the `X-Forwarded-For` header that Google's front end adds. WBS-9.1 must confirm this.
 
 ## 5. CORS
@@ -116,7 +131,7 @@ Two tabs of one browser can refresh with the same token at the same time. So the
 
 ### 6.1 Rules
 
-- The API checks the access token on every call, except the public operations: `/health`, activate, login, refresh and logout.
+- The API checks the access token on every call, except the public operations: `/health`, activate, password reset, login, refresh and logout.
 - The API then checks the role (`x-roles` in the contract). A wrong role gets `403 forbidden`.
 - The API then checks the data (`x-access` in the contract):
   - `self`: only the data of the logged-in user.
@@ -136,7 +151,8 @@ Two tabs of one browser can refresh with the same token at the same time. So the
 | Questions, summaries, quizzes, jobs | Own | No | Own import jobs |
 | Study plan | Own | No | No |
 | Per-topic success rates of students | No | Assigned students, own subject only | Assigned students, all subjects |
-| Token usage of students | No | Assigned students | Assigned students |
+| Token usage of students | No | Assigned students: own subject, and the overall monthly quota percentage. The anonymous school average of the own subject only when at least 15 students have data. | Assigned students, all courses. The anonymous school average only when at least 15 students have data. |
+| Activation and reset codes | No | Create for assigned students | Create for students and teachers of own group |
 | Assignments | No | No | Own group: move students to teachers and to administrators, move teachers to administrators |
 | Portal import | No | No | Yes |
 | Delete an account | No | No | Students and teachers of own group. Not administrators. |
@@ -154,6 +170,7 @@ WBS-2.2 writes one authorization test for each row and each role, including acce
 |---|---|---|---|
 | Portal ID, first name, last name, role, class | Login and showing the user | FR-02, FR-03, FR-10 | Account deletion |
 | Password hash, activation time | Login | FR-02, FR-03, NFR-01 | Account deletion |
+| Activation and reset code hashes (#183) | Activation and password reset | FR-02 | Account deletion |
 | Refresh token hashes | Sessions | FR-04, FR-40 | Expiry (30 days); account deletion. A revoked token also stays until its expiry, because the reuse detection (section 3.4) needs it. Until WBS-2.3 adds a daily job for expired tokens (section 9), the login deletes the expired tokens of the same user. |
 | Assignments | Access control and dashboards | FR-07, FR-08 | Account deletion |
 | Grades and the time of the last grade read | Success rates and study plans | FR-11, FR-27 | Replaced at each grade read; account deletion |
@@ -202,8 +219,10 @@ The AI providers receive the question, the passages of the selected sources and 
 
 | Point | Status | Decides in |
 |---|---|---|
-| Account takeover at activation. With only the portal ID, a person who knows the portal ID of another user can activate that account first and see the grades of that user. A one-time activation code for each user in the portal data stops this. | Team decision. It changes FR-02 or adds a new requirement. | Team; Requirements Analysis (Hasan) |
-| A person can lock the login of another student with wrong passwords (section 4) | Accepted risk. Alternatives: increasing delay, or a lock only for new devices or IP addresses. | Team, together with the activation code |
+| Account takeover at activation. With only the portal ID, a person who knows the portal ID of another user can activate that account first and see the grades of that user. A single-use activation code stops this (section 2.1). | **Closed, 20.12.2026.** The team does not accept activation with only a portal ID. FR-02 is changed. | #183 |
+| A person can lock the login of another student with wrong passwords (section 4) | Accepted risk. Alternatives: increasing delay, or a lock only for new devices or IP addresses. | Team |
+| A teacher or administrator who creates a reset code can use it and log in as this user. The user notices it, because the old password and all sessions stop working. The database keeps who created the code (`activation_codes.created_by`). | Known limit of codes without e-mail or phone (NFR-04) | Team |
+| An active administrator who forgot the password. No other user can create a code for an administrator. | Open. The setup import gives codes only to administrators who are not active. | Team |
 | The list of common passwords | Proposal in section 2 | Review, WBS-2.3 |
 | `404` or `403` for a resource of another user | Proposal in section 6.1 | Review |
 | One origin for the web application and the API | Needed for the cookie (section 3.2) | WBS-9.1 (Berkay) |

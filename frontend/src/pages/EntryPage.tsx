@@ -10,13 +10,17 @@ import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
 
 type Errors = Partial<
-  Record<"portal-id" | "password" | "confirm-password", string>
+  Record<
+    "portal-id" | "activation-code" | "password" | "confirm-password",
+    string
+  >
 >;
 export function EntryPage({ activate = false }: { activate?: boolean }) {
   const copy = tr.login;
   const { session, authenticate, notice, logoutState, logout, restore } =
     useAuth();
   const [portalId, setPortalId] = useState("");
+  const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [show, setShow] = useState(false);
@@ -50,6 +54,7 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
     if (flight.current || remaining || logoutState !== "idle") return;
     const next: Errors = {};
     if (!portalId.trim()) next["portal-id"] = tr.auth.portalRequired;
+    if (activate && !code.trim()) next["activation-code"] = tr.auth.codeRequired;
     if (!password) next.password = tr.auth.passwordRequired;
     else if (
       activate &&
@@ -66,7 +71,11 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
     flight.current = true;
     setPending(true);
     try {
-      const result = await authenticate(activate, portalId.trim(), password);
+      const result = await authenticate(
+        portalId.trim(),
+        password,
+        activate ? code.trim() : undefined,
+      );
       if (!alive.current || result.data) return;
       if (result.response.status === 429) {
         const header = result.response.headers.get("Retry-After");
@@ -221,6 +230,23 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
                 error={errors["portal-id"]}
                 readOnly={pending}
               />
+              {activate && (
+                <Field
+                  id="activation-code"
+                  name="activation-code"
+                  label={copy.code}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={64}
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  error={errors["activation-code"]}
+                  hint={copy.codeHint}
+                  readOnly={pending}
+                />
+              )}
               <Field
                 id="password"
                 name="password"

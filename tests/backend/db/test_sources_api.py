@@ -14,12 +14,14 @@ import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
 
+from app.ai.rag.office import detect_format
+from app.api import sources
 from app.api.deps import get_current_user
 from app.db.models import MAX_SOURCE_BYTES
 from app.main import app
 from app.services.storage import LocalStorage, StorageError
 from app.worker import queue
-from office_factory import make_docx, make_pptx, make_zip
+from office_factory import make_docx, make_pptx, make_zip, with_padding
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
 CLASS = uuid.UUID("00000000-0000-0000-0000-000000000002")
@@ -209,6 +211,33 @@ def test_upload_whose_content_does_not_match_its_extension_is_refused(
     and the content must match the extension."""
     assert_problem(upload(client, data, name), 415, "unsupported_format")
     assert_nothing_saved(db, tmp_path)
+
+
+def test_upload_larger_than_100_mb_unpacked_is_refused(client, db, tmp_path):
+    """Decision of Burak, 19.12.2026 (#170): a ZIP bomb is refused at upload."""
+    bomb = with_padding(make_docx([("p", "Atom çekirdekten oluşur.")]), 100_000_001)
+    assert len(bomb) < 1_000_000  # Small packed, so the 32 MB limit does not stop it.
+
+    assert_problem(upload(client, bomb, "notlar.docx"), 415, "unsupported_format")
+    assert_nothing_saved(db, tmp_path)
+
+
+def test_upload_opens_the_archive_outside_the_event_loop(client, db, tmp_path, monkeypatch):
+    """Review of Burak on #177: a ZIP with many members blocked the API for 6.8 seconds."""
+    loops = []
+
+    def recording_detect_format(data):
+        try:
+            loops.append(asyncio.get_running_loop())
+        except RuntimeError:
+            loops.append(None)  # No event loop in this thread: the API can do other work.
+        return detect_format(data)
+
+    monkeypatch.setattr(sources, "detect_format", recording_detect_format)
+    response = upload(client, make_docx([("p", "Atom çekirdekten oluşur.")]), "notlar.docx")
+
+    assert response.status_code == 202
+    assert loops == [None]
 
 
 @pytest.mark.parametrize("members", [["notes.txt"], ["word/other.xml"], ["ppt/slides/x.xml"]])
