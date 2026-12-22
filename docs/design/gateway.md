@@ -168,7 +168,7 @@ The generation code (WBS-5.3, WBS-5.4) handles it with the job rules (FR-25).
 |---|---|---|
 | Question (`stream`) | The first part of the answer must come in 8 seconds. If not, go to the next provider. | NFR-09 (20 seconds) |
 | Question (`stream`), all attempts | If no provider started the answer after 30 seconds, stop and return an error. | Proposal |
-| Job request (`complete`) | The time-out of one request is 60 seconds or the time left until the deadline of the job, whichever is shorter. | Spike of 20.12.2026 (section 8.2) |
+| Job request (`complete`) | The time-out of one request is 90 seconds or the time left until the deadline of the job, whichever is shorter. | Measurement of 22.12.2026 (section 8.5) |
 | Job, all attempts | The job has 2 minutes in total (NFR-18). The gateway gets the deadline of the job. It does not start a new attempt when less than 10 seconds are left. | NFR-18 |
 
 **Time budget of a question (NFR-09).** At least 90% of the cited answers start within 20 seconds (team decision, 20.12.2026, #158). The 20 seconds start when the client sends the question.
@@ -339,8 +339,8 @@ The tests use mocked providers. They send no real request.
 | Primary does not start the stream in 8 seconds: the secondary answers. | FR-36, NFR-09 |
 | Retrieval took 14 seconds: the first-part time-out of the primary is 6 seconds. | NFR-09, section 4.2 |
 | Primary has a wrong API key: the secondary answers and an error log is written. | FR-36 |
-| A job request does not answer in 60 seconds: the next provider is called. | Section 4.2 |
-| A job with 30 seconds left: the time-out of the next request is 30 seconds, not 60. | NFR-18, section 4.2 |
+| A job request does not answer in 90 seconds: the next provider is called. | Section 4.2 |
+| A job with 30 seconds left: the time-out of the next request is 30 seconds, not 90. | NFR-18, section 4.2 |
 | All providers fail: the result is `ai_unavailable`. | UC-11 E2 |
 | Stream stops after the first part: `error` event, no fallback, tokens up to that point are recorded. | Section 4.3 |
 | Student at the limit: no request is sent, the result is `token_limit_reached` with `resets_at`. | FR-37 |
@@ -376,7 +376,7 @@ The tests use mocked providers. They send no real request.
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
 | Planning run for a student over the limit | Rule-based steps (section 5.6) | WBS-6.1 (Hasan) |
 | Team budget check for a paid external fallback | Section 5.4 | Review of this PR |
-| Time-outs of 30 seconds (question) and 60 seconds (job request) | Section 4.2. The job request was 45 seconds before the spike (section 8.2). | Burak, 21.12.2026 (job request) |
+| Time-outs of 30 seconds (question) and 90 seconds (job request) | Section 4.2. The job request was 45 seconds before the spike (section 8.2) and 60 seconds before the measurement of section 8.5. | Burak, 23.12.2026 (job request) |
 | NFR-09 during a fallback | The 20 seconds include a fallback (section 4.2) | Closed: team decision, 20.12.2026 (#158) |
 | Ratio of input tokens to output tokens for the blended price | Measured about 3.5:1 (section 8.2). Section 3.4 still uses 9:1. | Team, before a paid fallback |
 
@@ -436,7 +436,7 @@ Results:
 - On this night the primary did not finish most jobs on 11 pages in 120 seconds. The secondary finished all of them in 20 to 97 seconds.
 - A smaller passage budget did not make the jobs clearly faster. The length of the answer and the load of EVREN have more effect.
 - `json_object` gave valid JSON on both job models. `json_schema` was not stable.
-- The spike had a time-out of 120 seconds. With the 60 seconds that Chiron uses, the `gemma-4-31b` summary of 60.0 seconds (12,000 tokens) is at the limit, and the one of 96.7 seconds (6,000 tokens) stops. Such a job then goes to `deepseek-v4.1-flash`, which did not finish the summaries of the spike.
+- The spike had a time-out of 120 seconds. With the 60 seconds that Chiron used then, the `gemma-4-31b` summary of 60.0 seconds (12,000 tokens) is at the limit, and the one of 96.7 seconds (6,000 tokens) stops. Such a job then goes to `deepseek-v4.1-flash`, which did not finish the summaries of the spike.
 - A time-out of 45 seconds is shorter than most job requests of the spike. The jobs then fall back too often.
 
 Decisions of the Product Owner (Burak, 21.12.2026):
@@ -444,7 +444,7 @@ Decisions of the Product Owner (Burak, 21.12.2026):
 | Point | Decision | Built in |
 |---|---|---|
 | Order of the models for jobs (`complete`) | `gemma-4-31b` first, then `deepseek-v4.1-flash`. Questions (`stream`) keep `deepseek-v4.1-flash` first, because its first part comes quickly. | `job_order` in `gateway.toml` (section 3.3) |
-| Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. The Product Owner keeps this value after the review (21.12.2026). The repeat of the spike checks it again. | `JOB_REQUEST_TIMEOUT` in `core.py` (#206) |
+| Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. The Product Owner keeps this value after the review (21.12.2026). The repeat of the spike checks it again. Replaced on 23.12.2026: 90 seconds (section 8.5). | `JOB_REQUEST_TIMEOUT` in `core.py` (#206) |
 | `response_format` of the quiz and summary jobs | `json_object`. The application still checks the JSON (summary-quiz.md, sections 3.2 and 4.1). | `json_purposes` in `gateway.toml` (section 3.3) |
 | Passage budget | Stays 12,000 tokens. The spike showed no clear gain with less. | No change |
 
@@ -492,7 +492,7 @@ The script sent one request at a time and still got `429`. A probable cause is t
 Results:
 
 - The repeat gives no reason to change the job settings of section 8.2. `gemma-4-31b` gave 9 valid answers of 9, all in less than 60 seconds. With `json_object`, the slowest answer took 43.8 seconds.
-- `deepseek-v4.1-flash` gave 2 valid answers of 9. With the settings of Chiron (`json_object`, 60 seconds), none of its 7 requests gave a valid answer in time. Three of these 7 got `429`, probably because of the requests of the spike that had timed out. So it is a weak second model for jobs.
+- `deepseek-v4.1-flash` gave 2 valid answers of 9. With the settings of Chiron at that time (`json_object`, 60 seconds), none of its 7 requests gave a valid answer in time. Three of these 7 got `429`, probably because of the requests of the spike that had timed out. So it is a weak second model for jobs.
 - Questions use `deepseek-v4.1-flash` first. When the limit is 2, a third question at the same time gets `429`. The gateway tries again after 1 second, if `Retry-After` is not longer than 2 seconds, and then uses `gemma-4-31b` (section 4.1). In the spike, each `429` came only after 5.2 to 5.5 seconds. So the request to `gemma-4-31b` can start about 12 seconds after the first request. This is a risk for the 20 seconds of NFR-09.
 - One of the seven first parts came after more than 8 seconds. The gateway then also uses `gemma-4-31b` (section 4.2).
 
@@ -548,6 +548,31 @@ Results:
 Decision of the Product Owner (Burak, 22.12.2026): questions keep `deepseek-v4.1-flash` first and `gemma-4-31b` second. No change in `gateway.toml`.
 
 Limits: one evening, one book and 14 questions, so the numbers are small. Each question went to both models at the same time, so the times include this load on the account. The script leaves out short passages (`is_short`) and does no OCR of formula pages. The application searches short passages and does this OCR, so it can choose other passages. The evaluation set of WBS-10.2 checks the quality with more questions.
+
+### 8.5 Time of the three summary styles (WBS-8.3, 22.12.2026)
+
+The AI evaluation (WBS-10.2, #139) made 60 summaries in two runs, and only 10 of them became a PDF. No detailed summary was completed in 20 tries. The spikes of sections 8.2 and 8.3 did not measure the three styles separately. So this measurement sent one request for each style, without the limit of 60 seconds.
+
+Conditions: Tuesday, 23:11 to 23:21. Source: the MEB book Kimya 9, PDF pages 21 to 35 (15 pages, 11,575 tokens of passages). It used the summary prompt and the model options of the application, with `json_object`. The answers were streamed. Each model got one request at a time, and both models ran at the same time. The measurement stopped a request after 200 seconds. One run only.
+
+| Style | `gemma-4-31b` | Output tokens | `deepseek-v4.1-flash` |
+|---|---|---|---|
+| Quick review | Valid JSON, 46.9 s | 853 | Not complete in 200 s |
+| Detailed | Valid JSON, 79.7 s | 1,555 | Not complete in 200 s |
+| Exam preparation | Valid JSON, 83.2 s | 1,727 | Not complete in 200 s |
+
+Results:
+
+- With 60 seconds, Chiron would stop both long summaries of this measurement before they are complete. The job would then go to `deepseek-v4.1-flash`, which was not complete after 200 seconds. Its detailed answer was also much longer: 18,151 characters at 200 seconds, and 5,397 characters for the full answer of `gemma-4-31b`.
+- So the limit of 60 seconds is probably one cause of the failed summaries. The `429` answers of EVREN are another cause. A longer time-out does not remove them.
+
+Decision of the Product Owner (Burak, 23.12.2026): the time-out of one job request is 90 seconds. The job keeps its 2 minutes (NFR-18).
+
+- 90 seconds are enough for both long summaries of this measurement. They leave 30 seconds for the other steps ([summary-quiz.md](summary-quiz.md), section 1.1). A limit of 100 seconds leaves only 20 seconds, and the PDF compile alone can take 20 seconds.
+- After a time-out of the first model, the second model has less than 30 seconds. It will rarely complete a job in this time. Burak and Metin accept this. After a quick error, for example `429` or `5xx`, the second model still has most of the time.
+- The limit applies to all job requests, also to quizzes and to the steps of the study plan. The steps of one student have 90 seconds in total ([study-planner.md](study-planner.md)). So after a time-out of the first model, there is no time for the second model, and the student keeps the default steps.
+
+Limits: one run, one book, one request at a time for each model. EVREN possibly still counted a stopped request of `deepseek-v4.1-flash` during the next one. The measurement checked only that the answer is JSON with sections. It did not run the summary check of the application or the PDF compile. The slowest summary was only 6.8 seconds under the new limit, so a busy EVREN can still stop a long summary. The next run of the evaluation (#139) checks the result.
 
 ## 9. Changes for other activities
 
