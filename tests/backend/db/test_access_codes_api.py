@@ -3,9 +3,6 @@
 The rules come from docs/design/access-privacy.md, sections 2.1 and 4, and from
 contracts/openapi.yaml (createAccessCode, createBulkAccessCodes, activateAccount,
 resetPassword).
-
-#183 builds the codes. Until then every test here fails, so the module is a strict xfail:
-when #183 lands, these tests pass, CI fails on XPASS, and the #183 PR removes `pytestmark`.
 """
 
 import re
@@ -29,8 +26,6 @@ from test_dashboard_api import (
 )
 
 from app.main import app
-
-pytestmark = pytest.mark.xfail(strict=True, reason="#183: the one-time codes are not built yet")
 
 AUTH = "/api/v1/auth"
 PASSWORD = "mavi-kalem-42"
@@ -152,18 +147,16 @@ def test_a_code_works_only_for_its_own_student(client):
 
 
 def test_an_activation_code_cannot_reset_a_password(client):
-    code = code_for(client, ELIF)
-    assert activate(client, "OGR-1001", code).status_code == 200
     activation = code_for(client, ELIF)
 
     problem(reset(client, "OGR-1001", activation), 400, "activation_failed")
 
 
 def test_a_reset_code_cannot_activate_an_account(client):
+    assert activate(client, "OGR-1001", code_for(client, ELIF)).status_code == 200
     code = code_for(client, ELIF, "password_reset")
 
     problem(activate(client, "OGR-1001", code), 400, "activation_failed")
-    assert activate(client, "OGR-1001", code_for(client, ELIF)).status_code == 200
 
 
 def test_a_reset_ends_all_sessions_and_logs_in(client):

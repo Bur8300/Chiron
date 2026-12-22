@@ -19,6 +19,7 @@ type Role = "student" | "teacher";
 
 const chemistry: Schema["Subject"] = { id: "chem", name: "Kimya" };
 const elif: Schema["StudentRef"] = { id: "elif", full_name: "Elif Aksoy", class_name: "10-A" };
+const activationCode = "K7M2-QX9P";
 const people: Record<Role, Schema["User"]> = {
   student: { id: "elif", portal_id: "OGR-1001", full_name: "Elif Aksoy", role: "student" },
   teacher: {
@@ -116,6 +117,12 @@ async function fakeApi(page: Page) {
       state.role = portal_id.startsWith("OGT") ? "teacher" : "student";
       return json({ access_token: "t", refresh_token: "r", token_type: "bearer", expires_in: 900 });
     }
+    if (path === "/auth/activate") {
+      if (request.postDataJSON().activation_code !== activationCode)
+        return json({ status: 400, code: "activation_failed", title: "Activation failed" }, 400);
+      state.role = "student";
+      return json({ access_token: "t", refresh_token: "r", token_type: "bearer", expires_in: 900 });
+    }
     if (path === "/auth/logout") {
       state.role = null;
       return route.fulfill({ status: 204 });
@@ -188,9 +195,17 @@ for (const width of [1360, 360]) {
     await page.setViewportSize({ width, height: 900 });
     await fakeApi(page);
 
-    // Act 3: Elif studies.
-    await login(page, "OGR-1001");
+    // Act 1: Elif activates her account with the one-time code.
+    await page.goto("/hesap-etkinlestir");
+    await page.getByLabel("Portal kimliği").fill("OGR-1001");
+    await page.getByLabel(/aktivasyon kodu/i).fill(activationCode);
+    await page.locator("#password").fill("mavi-kalem-42");
+    await page.getByLabel("Şifreyi tekrar yaz").fill("mavi-kalem-42");
+    await fitsAndIsAccessible(page, width);
+    await page.getByRole("button", { name: "Hesabını etkinleştir", exact: true }).click();
     await expect(page).toHaveURL(/ogrenci\/dersler$/);
+
+    // Act 3: Elif studies.
 
     await page.goto("/ogrenci/soru-cevap");
     const question = page.getByRole("textbox", { name: "Sorun" });
@@ -240,12 +255,6 @@ for (const width of [1360, 360]) {
 
 test.describe("demo screens that are not built yet", () => {
   test.beforeEach(async ({ page }) => fakeApi(page));
-
-  test("act 1: the activation page asks for the one-time code (#193)", async ({ page }) => {
-    test.fail(true, "#193: the code field is not built yet");
-    await page.goto("/hesap-etkinlestir");
-    await expect(page.getByLabel(/aktivasyon kodu/i)).toBeVisible({ timeout: 3000 });
-  });
 
   test("act 2: the teacher can upload a source for the students (#195)", async ({ page }) => {
     test.fail(true, "#195: the teacher pages are not built yet");
