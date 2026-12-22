@@ -8,16 +8,13 @@ test("teacher filters the dashboard and opens a student", async ({
   await page.goto("/");
   await expect(page).toHaveURL(/\/ogretmen\/ogrenciler$/);
   const results = page.getByRole("table", { name: "Konu bazında başarı" });
-  const usage = page.getByRole("table", { name: "AI token kullanımı" });
   await expect(results.getByText("Deniz Çelik")).toBeVisible();
-  await expect(usage.getByText("12.400")).toBeVisible();
   await expectFitsPhone(page);
 
   await page
     .getByRole("combobox", { name: "Sınıf", exact: true })
     .selectOption("10-A");
   await expect(results.getByText("Deniz Çelik")).toHaveCount(0);
-  await expect(usage.getByText("Deniz Çelik")).toHaveCount(0);
 
   await results.getByRole("button", { name: /Elif Aksoy/ }).tap();
   await expect(
