@@ -114,13 +114,18 @@ The three PDFs took 88.1, 60.2 and 65.2 seconds. The limit of a job is 120 secon
 
 **Compared with other measurements.** Both summaries of the trial at 19:47 on the same day compiled (43.8 and 59.5 seconds). So the result depends on the load of EVREN.
 
-**The limit of 60 seconds.** A part of the cause is in Chiron. The gateway stops each job request after 60 seconds (`JOB_REQUEST_TIMEOUT`, [gateway design](../design/gateway.md), section 4.2). Burak measured the models without this limit:
+**The limit of 60 seconds.** A part of the cause is in Chiron. The gateway stops each job request after 60 seconds (`JOB_REQUEST_TIMEOUT`, [gateway design](../design/gateway.md), section 4.2). Burak measured both models without this limit:
 
-| Model | Summary | Time |
+| Style | `gemma-4-31b` | `deepseek-v4.1-flash` |
 |---|---|---|
-| `gemma-4-31b` | Detailed | 80 s |
-| `gemma-4-31b` | Exam preparation | 83 s |
-| `deepseek-v4.1-flash` | Not recorded here | Not complete after 200 s |
+| Quick review | 46.9 s | Not complete after 200 s |
+| Detailed | 79.7 s | Not complete after 200 s |
+| Exam preparation | 83.2 s | Not complete after 200 s |
+
+- **Conditions:** Tuesday, 22 December 2026, 23:11 to 23:21. One run with the summary prompt of `main`, `json_object` and no thinking mode.
+- **Source:** the MEB book Kimya 9, PDF pages 21 to 35 (15 pages, 11,575 tokens). This book is not in the evaluation set.
+- **Load:** one request at a time for each model, with the two models in parallel. The evaluation made two summaries at the same time, so the times are not directly comparable.
+- **Limits:** the three answers of `gemma-4-31b` were valid JSON. Burak did not compile them to PDF. Burak stopped the requests to `deepseek-v4.1-flash` after 200 seconds, so 200 seconds is not an answer time.
 
 So Chiron can stop `gemma-4-31b` before a long summary is complete. The job then goes to `deepseek-v4.1-flash`, which is slower or refuses the request with `429`. This agrees with the results: in the two runs, only 1 of 40 detailed and exam preparation summaries became a PDF, but 9 of 20 quick reviews did. The limit does not explain all failures. Some jobs ended after 10 to 16 seconds, probably because both models refused the request.
 
