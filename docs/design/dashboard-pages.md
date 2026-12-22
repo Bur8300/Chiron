@@ -39,7 +39,7 @@ The teacher view and the table view follow the HTML prototype of the same packag
 - **Charts:** daily tokens stacked by course, the purpose split in percent, and the average per class with the school average as a dashed line. The administrator also sees classes, not courses: a class average and the school average both cover all courses, so the line is a fair comparison (review of #210).
 - **Accessibility (NFR-15):** the charts are hidden from screen readers. "Tablo görünümü" gives the same data as tables. The quota badge shows the percentage and, at ≥80%, the text "Sınıra yakın". The student table scrolls inside its own keyboard-reachable region on small screens.
 - **CSV:** the page downloads the CSV with the current filters through the authenticated API client.
-- **With `role=teacher`:** the quota card and the quota column show the usage of the teachers, because a teacher has the same monthly limit as a student (#215, decision 3).
+- **With `role=teacher`:** the quota card and the quota column show the usage of the teachers, because a teacher has the same monthly limit as a student (#215, decision 3). The comparison chart is hidden, because it compares classes and teachers have no class.
 - The page is loaded on demand, because Recharts is large. Students do not load it.
 
 ## Limits

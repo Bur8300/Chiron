@@ -189,6 +189,8 @@ test("administrator role filter shows teachers with their quota and no class fil
   expect(within(cards).getByText("Kota uyarısı (≥%80)").parentElement?.textContent).toContain("1 öğretmen");
   // Teachers have no class, so the API ignores class_id.
   expect(screen.queryByRole("combobox", { name: "Sınıf" })).toBeNull();
+  // The comparison is by class, so it would be empty for teachers.
+  expect(screen.queryByRole("heading", { name: "Ortalama token karşılaştırması" })).toBeNull();
 });
 
 test("teacher has no role filter and sees the own subject", async () => {

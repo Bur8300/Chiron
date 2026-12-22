@@ -456,54 +456,57 @@ export function TokenAnalyticsPage() {
             </section>
           </div>
 
-          <section className={panel}>
-            <h2 className="text-xl font-bold">{copy.compare}</h2>
-            {tables ? (
-              <table className="mt-4 w-full text-left text-sm" aria-label={copy.compare}>
-                <thead className="text-(--muted)">
-                  <tr>
-                    <th scope="col" className="p-2">{copy.name}</th>
-                    <th scope="col" className="p-2 text-right">{copy.average}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-(--border)">
-                  {compare.map((row) => (
-                    <tr key={row.name}>
-                      <th scope="row" className="p-2 font-normal">{row.name}</th>
-                      <td className="p-2 text-right">{number.format(row.average)}</td>
-                    </tr>
-                  ))}
-                  {report.global_average_tokens != null && (
+          {/* The comparison is by class, and teachers have no class. */}
+          {!teachersShown && (
+            <section className={panel}>
+              <h2 className="text-xl font-bold">{copy.compare}</h2>
+              {tables ? (
+                <table className="mt-4 w-full text-left text-sm" aria-label={copy.compare}>
+                  <thead className="text-(--muted)">
                     <tr>
-                      <th scope="row" className="p-2 font-normal">{copy.schoolLine}</th>
-                      <td className="p-2 text-right">{number.format(report.global_average_tokens)}</td>
+                      <th scope="col" className="p-2">{copy.name}</th>
+                      <th scope="col" className="p-2 text-right">{copy.average}</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            ) : (
-              <div className="mt-4 h-64" aria-hidden="true">
-                <ResponsiveContainer>
-                  <BarChart data={compare} accessibilityLayer={false}>
-                    <CartesianGrid vertical={false} stroke="#e7e7e7" />
-                    <XAxis dataKey="name" tickLine={false} fontSize={12} />
-                    <YAxis tickFormatter={(v: number) => number.format(v)} width={64} fontSize={12} />
-                    <Tooltip formatter={(v) => number.format(Number(v))} />
-                    <Bar dataKey="average" name={copy.average} fill={COLORS[0]} maxBarSize={48} isAnimationActive={false} />
+                  </thead>
+                  <tbody className="divide-y divide-(--border)">
+                    {compare.map((row) => (
+                      <tr key={row.name}>
+                        <th scope="row" className="p-2 font-normal">{row.name}</th>
+                        <td className="p-2 text-right">{number.format(row.average)}</td>
+                      </tr>
+                    ))}
                     {report.global_average_tokens != null && (
-                      <ReferenceLine
-                        y={report.global_average_tokens}
-                        stroke="#565c69"
-                        strokeDasharray="6 4"
-                        ifOverflow="extendDomain"
-                        label={{ value: copy.schoolLine, position: "insideTopRight", fontSize: 12 }}
-                      />
+                      <tr>
+                        <th scope="row" className="p-2 font-normal">{copy.schoolLine}</th>
+                        <td className="p-2 text-right">{number.format(report.global_average_tokens)}</td>
+                      </tr>
                     )}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </section>
+                  </tbody>
+                </table>
+              ) : (
+                <div className="mt-4 h-64" aria-hidden="true">
+                  <ResponsiveContainer>
+                    <BarChart data={compare} accessibilityLayer={false}>
+                      <CartesianGrid vertical={false} stroke="#e7e7e7" />
+                      <XAxis dataKey="name" tickLine={false} fontSize={12} />
+                      <YAxis tickFormatter={(v: number) => number.format(v)} width={64} fontSize={12} />
+                      <Tooltip formatter={(v) => number.format(Number(v))} />
+                      <Bar dataKey="average" name={copy.average} fill={COLORS[0]} maxBarSize={48} isAnimationActive={false} />
+                      {report.global_average_tokens != null && (
+                        <ReferenceLine
+                          y={report.global_average_tokens}
+                          stroke="#565c69"
+                          strokeDasharray="6 4"
+                          ifOverflow="extendDomain"
+                          label={{ value: copy.schoolLine, position: "insideTopRight", fontSize: 12 }}
+                        />
+                      )}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* A small screen scrolls the table, not the page; the region is reachable by keyboard. */}
           <section
