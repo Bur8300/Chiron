@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.db.session import session_factory
 from app.main import app
 from app.services.portal import MockPortal, setup
+from code_factory import CODE, add_code
 
 AUTH = "/api/v1/auth"
 PASSWORD = "mavi-kalem-42"
@@ -37,6 +38,8 @@ def db(app_database, redis_url, sql):
 
     asyncio.run(go())
     session_factory.cache_clear()
+    for portal_id in ("OGR-1001", "OGR-1016", "OGT-2001"):
+        add_code(sql, portal_id)
     return sql
 
 
@@ -52,6 +55,8 @@ def use_portal(monkeypatch, **settings) -> None:
 
 def send(client, action: str, portal_id: str) -> None:
     body = {"portal_id": portal_id, "password": PASSWORD, "client": "mobile"}
+    if action == "activate":
+        body["activation_code"] = CODE
     response = client.post(f"{AUTH}/{action}", json=body)
     assert response.status_code == 200, response.text
 
