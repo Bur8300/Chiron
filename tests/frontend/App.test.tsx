@@ -560,10 +560,15 @@ test("password reset sends only the reset code and opens the account", async () 
         ? token()
         : account(),
   );
-  await userEvent.click(await screen.findByText("Şifremi unuttum"));
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("Şifremi unuttum"));
+  const code = screen.getByLabelText("Şifre sıfırlama kodu");
+  await user.click(code);
+  await user.paste("  ABCD-1234  ");
+  expect((code as HTMLInputElement).value).toBe("ABCD-1234");
   for (const [field, value] of [
     ["Portal kimliği", "OGR-1001"],
-    ["Şifre sıfırlama kodu", "ABCD-1234"],
+
     ["Yeni şifre", "test-password"],
     ["Şifreyi tekrar yaz", "test-password"],
   ] as const) {

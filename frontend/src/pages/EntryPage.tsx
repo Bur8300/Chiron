@@ -58,8 +58,10 @@ export function EntryPage({
     if (flight.current || remaining || logoutState !== "idle") return;
     const next: Errors = {};
     if (!portalId.trim()) next["portal-id"] = tr.auth.portalRequired;
-    if (activate && !reset && !code) next["activation-code"] = tr.auth.codeRequired;
-    else if (activate && !/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(code))
+    const trimmedCode = code.trim();
+    if (activate && !reset && !trimmedCode)
+      next["activation-code"] = tr.auth.codeRequired;
+    else if (activate && !/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(trimmedCode))
       next["activation-code"] = ui.invalidCode;
     if (!password) next.password = tr.auth.passwordRequired;
     else if (
@@ -80,7 +82,7 @@ export function EntryPage({
       const result = await authenticate(
         portalId.trim(),
         password,
-        activate ? code : undefined,
+        activate ? trimmedCode : undefined,
         reset,
       );
       if (!alive.current || result.data) return;
