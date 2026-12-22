@@ -108,7 +108,7 @@ The three PDFs took 88.1, 60.2 and 65.2 seconds. The limit of a job is 120 secon
 | `gemma-4-31b` | 15 | 13 | 2 |
 | `deepseek-v4.1-flash` | 15 | 10 | 0 |
 
-**Cause.** The models answered too slowly, so the first jobs ended with `timeout`. Later, EVREN refused most requests with `429`, and the jobs ended with `ai_unavailable`. After the end of the run, `GET /v1/quota` still counted 5 running requests of `deepseek-v4.1-flash`, with a limit of 2. The daily quota was not the reason (1.6 of 25 million tokens). So EVREN probably continues to count a request after Chiron stops waiting for it. A slow request then blocks the next requests. The [gateway design](../design/gateway.md) does not have this case.
+**Cause.** The models answered too slowly, so the first jobs ended with `timeout`. Later, EVREN refused most requests with `429`, and the jobs ended with `ai_unavailable`. After the end of the run, `GET /v1/quota` still counted 5 running requests of `deepseek-v4.1-flash`, with a limit of 2. The daily quota was not the reason (1.6 of 25 million tokens). So EVREN probably continues to count a request after Chiron stops waiting for it. A slow request then blocks the next requests. The [gateway design](../design/gateway.md), section 8.3, gives the same probable cause.
 
 **Clock error.** The clock of Docker on the test computer jumped 58 seconds forward one time, at about 20:05. Two running jobs then reached their limit too early: `tde9-exam_prep` after 113.0 seconds and `tarih9-1-quick_review` after 73.3 seconds. The second one had a complete answer from `gemma-4-31b`. If both had compiled, the result would be 5 of 30 (16.7%), so NFR-21 fails in both cases.
 
