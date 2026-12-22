@@ -26,6 +26,7 @@
 | 1.0 | 2026-11-29 | Hasan Yalçın Arıkanoğlu, Abdullah Faruk Özbek | 4, 5 | Added | User Interface Model (nine screens) and Flow Diagrams (ER, data exchanges, DFD levels 0-2). |
 | Working copy | 2026-12-16 | Abdullah Faruk Özbek | FR-13, FR-15, UI-03, source upload | Proposed update | Apply the [6 December team decision](design/rag.md#11-changes-needed-in-other-documents) of 32,000,000 bytes per file. Keep the limit of 20 sources per course. |
 | Working copy | 2026-12-20 | Burak Emre Polat, Metin Furkan Amarat | FR-02, FR-34, NFR-09, UC-01, UC-09, UC-10, US-05, UI-01, UI-10 | Updated | Single-use activation and password-reset codes (#183); course-level token analytics with the anonymous school average and CSV export (#189); 20-second answer start (team decision, #158). |
+| Working copy | 2026-12-20 | Burak Emre Polat | FR-34, UC-09 | Updated | Teachers also see the anonymous school average of their own subject on UI-10 (Product Owner decision). |
 
 ---
 
@@ -76,7 +77,7 @@ This document extends our Requirements Specification with screens (Section 4) an
 | FR-31 | T-06 | D-03 | The system should show why each topic is in the plan: its success rate and, for the class rule, the class average. | Should | Entries show their reason |
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in their subject. | Must | All and only assigned students (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | All and only assigned students (WBS-7.1) |
-| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators their assigned students' token usage for a chosen period with course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses and an anonymous school average when at least 15 students have data) and CSV export. | Must | Totals, course breakdowns and CSV exports match recorded usage and respect FR-07 |
+| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators their assigned students' token usage for a chosen period with course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses; both roles see an anonymous school average when at least 15 students have data in it; for a teacher, the average and the 15 students cover only the teacher's own subject) and CSV export. | Must | Totals, course breakdowns and CSV exports match recorded usage and respect FR-07 |
 | FR-35 | T-08 | D-02 | The system shall record the token usage of every AI request with the student who made it. | Must | Each test request is recorded (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when one fails, rate-limits or times out, without user action. | Must | A mocked failure is still answered (WBS-8.2) |
 | FR-37 | T-08 | D-02 | The system shall refuse AI requests of a student over the monthly token limit and say when the limit resets. | Must | No request is sent (WBS-8.2) |
@@ -744,7 +745,7 @@ The teacher has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows topic rates in the subject.
 3. **Actor:** Chooses a period.
-4. **System:** Shows own-subject token usage and each student's monthly quota percentage, with CSV export.
+4. **System:** Shows own-subject token usage, each student's monthly quota percentage and the anonymous school average of the own subject (at least 15 students with data), with CSV export.
 
 **Alternative flows:**
 

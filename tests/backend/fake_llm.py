@@ -6,6 +6,7 @@ the machine and no test costs money:
 
 - POST /v1/chat/completions (with and without "stream": true)
 - POST /v1/embeddings
+- POST /v1/ocr (multipart `model` and `file`, as EVREN `dots-ocr`, ocr.md section 5.4)
 
 The fake is a real HTTP server and not a mock of one HTTP library, because LiteLLM can use
 httpx or aiohttp. Each request is recorded, so a test can check what the code sent.
@@ -27,6 +28,8 @@ for a used-up daily quota is not known yet (section 5.5). When WBS-8.3 finds it,
 from __future__ import annotations
 
 import base64
+import email.parser
+import email.policy
 import hashlib
 import json
 import math
@@ -47,6 +50,9 @@ EMBEDDING_DIMENSIONS = 1024
 # A closed port on this machine. A request to it fails with a connection error.
 # conftest.py sends the requests without `api_base` here.
 UNREACHABLE_API_BASE = "http://127.0.0.1:1/v1"
+
+# The text of an OCR answer when the test queued none.
+DEFAULT_OCR_TEXT = "Fake OCR text."
 
 _WORD = re.compile(r"\w+", re.UNICODE)
 
@@ -241,6 +247,10 @@ class FakeLLMProvider:
     def embedding_requests(self) -> list[RecordedRequest]:
         return [r for r in self.requests if r.path.endswith("/embeddings")]
 
+    def ocr_requests(self) -> list[RecordedRequest]:
+        """The body of an OCR request is {"model": str, "file": bytes}."""
+        return [r for r in self.requests if r.path.endswith("/ocr")]
+
     # Used by the request handler
 
     def _record(self, request: RecordedRequest) -> threading.Event:
@@ -274,6 +284,19 @@ def _prompt_text(messages: list[dict[str, Any]]) -> str:
     return "\n".join(parts)
 
 
+def _form(content_type: str, raw: bytes) -> dict[str, Any]:
+    """The fields of a multipart body: text for a text field, bytes for a file."""
+    message = email.parser.BytesParser(policy=email.policy.default).parsebytes(
+        f"Content-Type: {content_type}\r\n\r\n".encode() + raw
+    )
+    fields: dict[str, Any] = {}
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        data = part.get_payload(decode=True)
+        fields[name] = data if part.get_filename() else data.decode()
+    return fields
+
+
 class _Cancelled(Exception):
     """The test ended while the fake waited for a `delay`."""
 
@@ -288,7 +311,12 @@ def _make_handler(provider: FakeLLMProvider) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(length) or b"{}")
+            raw = self.rfile.read(length)
+            content_type = self.headers.get("Content-Type", "")
+            if content_type.startswith("multipart/form-data"):
+                body = _form(content_type, raw)
+            else:
+                body = json.loads(raw or b"{}")
             self._cancel = provider._record(
                 RecordedRequest(
                     path=self.path,
@@ -301,6 +329,8 @@ def _make_handler(provider: FakeLLMProvider) -> type[BaseHTTPRequestHandler]:
                     self._chat(body)
                 elif self.path.endswith("/embeddings"):
                     self._embeddings(body)
+                elif self.path.endswith("/ocr"):
+                    self._ocr(body)
                 else:
                     self._json(404, {"error": {"message": f"Unknown path {self.path}"}})
             except (_Cancelled, *_CLIENT_GONE):
@@ -444,6 +474,21 @@ def _make_handler(provider: FakeLLMProvider) -> type[BaseHTTPRequestHandler]:
                     "usage": {"prompt_tokens": tokens, "total_tokens": tokens},
                 },
             )
+
+        # OCR
+
+        def _ocr(self, body: dict[str, Any]) -> None:
+            model = body.get("model", "")
+            response = provider._next_response(model) or Reply(DEFAULT_OCR_TEXT)
+            if isinstance(response, Failure):
+                self._failure(response)
+                return
+            if isinstance(response, Disconnect):
+                self._disconnect(response)
+                return
+            self._wait(response.delay)
+            page = {"page": 1, "width": 1000, "height": 1400, "text": response.text}
+            self._json(200, {"model": model, "text": response.text, "pages": [page]})
 
         # Shared
 

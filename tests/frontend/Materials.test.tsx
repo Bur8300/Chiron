@@ -135,6 +135,8 @@ test("submit once with blanks, display topic scores and open a passage", async (
   await userEvent.click(screen.getByText("Sınavı gönder"));
   await screen.findByText(/%20/);
   expect(body).toEqual({ answers: [{ question_id: "0", option_id: "x" }] });
+  expect(screen.getAllByText("Doğru")).toHaveLength(1);
+  expect(screen.getAllByText("Yanlış")).toHaveLength(4);
   expect(screen.queryByText("Sınavı gönder")).toBeNull();
   await screen.findByText(/Mol · 1\/5/);
   await userEvent.click(
@@ -221,4 +223,20 @@ test("a scoped summary sends the chosen topics, style and prompt", async () => {
       custom_prompt: "Örnek ver",
     }),
   );
+});
+
+test("assigned quizzes come first and count only outstanding assignments", async () => {
+  mount("sinavlar", () => [
+    { ...quiz, assignment_id: "a" },
+    { ...quiz, id: "j", assignment_id: "b", submitted: true },
+    { ...quiz, id: "k" },
+  ]);
+  const assigned = await screen.findByRole("button", {
+    name: /Öğretmenimin atadığı sınavlar.*1/,
+  });
+  expect(assigned.getAttribute("aria-pressed")).toBe("true");
+  expect(assigned.parentElement?.firstElementChild).toBe(assigned);
+  expect(screen.getAllByText("Sınavı çöz")).toHaveLength(1);
+  await userEvent.click(screen.getByText("Kendi pratik sınavlarım"));
+  expect(screen.queryByText("Sonucu gör")).toBeNull();
 });

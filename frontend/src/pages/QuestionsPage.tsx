@@ -98,6 +98,28 @@ function CourseQuestions({
   const [legacy, setLegacy] = useState(false);
   const rail = useRef<HTMLDialogElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState(0);
+  const thread = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const column = thread.current;
+    if (!opened || !column || !current || typeof ResizeObserver === "undefined")
+      return;
+    // Markdown and fonts can change the height after the conversation opens.
+    const observer = new ResizeObserver(() => {
+      if (column.getBoundingClientRect().bottom > window.innerHeight)
+        column.scrollIntoView({ block: "end" });
+    });
+    const stop = () => observer.disconnect();
+    observer.observe(column);
+    const events = ["wheel", "pointerdown", "touchstart", "keydown"];
+    events.forEach((event) =>
+      window.addEventListener(event, stop, { passive: true }),
+    );
+    return () => {
+      stop();
+      events.forEach((event) => window.removeEventListener(event, stop));
+    };
+  }, [opened, current]);
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
     if (mobileOpen)
@@ -177,6 +199,7 @@ function CourseQuestions({
       setAnswers(data.items);
       setCursor(data.next_cursor);
       setCurrent(id);
+      setOpened((n) => (id ? n + 1 : 0));
       setHistoryTab(false);
       setDraft("");
       setOlder("idle");
@@ -480,7 +503,7 @@ function CourseQuestions({
         </form>
         {mobileOpen && controls}
       </dialog>
-      <div className="min-w-0 grid gap-5 content-start">
+      <div ref={thread} className="min-w-0 grid gap-5 content-start">
         <button
           className="choice study-mobile"
           onClick={() => {

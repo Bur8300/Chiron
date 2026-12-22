@@ -12,6 +12,7 @@ dependencies = [
     "litellm==1.112.2",
     "pgvector>=0.5.1",
     "pyjwt>=2.15.1",
+    "pylatexenc>=2.11",
     "pypdf[crypto]>=7.4.0",
     "python-docx>=1.2.0",
     "python-pptx>=1.0.2",
@@ -33,6 +34,9 @@ dev = [
 # Tests live in the root tests/ folder (AGENTS.md section 2).
 testpaths = ["../tests/backend", "../tests/security"]
 pythonpath = ["."]
+# A test that runs longer than 120 s prints the stacks of all threads, so a hang shows where it
+# waits (#222). The test keeps running.
+faulthandler_timeout = 120
 
 [tool.ruff]
 line-length = 100

@@ -5,10 +5,10 @@ createSummary starts a `summary` job. The worker makes the PDF (app/ai/summary.p
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +16,16 @@ from app.ai.gateway import Gateway, get_gateway
 from app.api.deps import OwnCourse, Session, Student
 from app.api.jobs import JobOut
 from app.api.problems import ProblemError, check_token_limit
-from app.db.models import Job, Source, Summary, SummarySource, User
+from app.db.models import (
+    Job,
+    Source,
+    Summary,
+    SummarySource,
+    SummaryTopic,
+    Topic,
+    Unit,
+    User,
+)
 from app.services.storage import get_storage
 from app.worker import queue
 
@@ -29,12 +38,44 @@ class SourceSelection(BaseModel):
     source_ids: list[uuid.UUID] = Field(min_length=1)
 
 
+Style = Literal["quick_review", "detailed", "exam_prep"]
+
+
+class CreateSummaryRequest(SourceSelection):
+    """Contract schema `CreateSummaryRequest` (#184, summary-quiz.md section 3.3)."""
+
+    topic_ids: list[uuid.UUID] = []
+    style: Style = "detailed"
+    custom_prompt: str | None = Field(default=None, max_length=800)
+
+    @field_validator("topic_ids")
+    @classmethod
+    def unique(cls, topic_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(topic_ids)) != len(topic_ids):
+            raise ValueError("topic_ids must be unique")
+        return topic_ids
+
+    @field_validator("custom_prompt")
+    @classmethod
+    def plain_text(cls, value: str | None) -> str | None:
+        """PostgreSQL stores no NUL character and no half of a surrogate pair."""
+        if value is None:
+            return None
+        value.encode()  # UnicodeEncodeError is a ValueError, so the answer is 422.
+        if "\x00" in value:
+            raise ValueError("custom_prompt has a NUL character")
+        return value.strip() or None
+
+
 class SummaryOut(BaseModel):
     """Contract schema `Summary`."""
 
     id: uuid.UUID
     course_id: uuid.UUID
     source_ids: list[uuid.UUID]
+    topic_ids: list[uuid.UUID]
+    style: Style
+    custom_prompt: str | None
     job: JobOut
     created_at: datetime
 
@@ -75,6 +116,21 @@ async def check_selection(
         raise ProblemError(409, "source_not_ready", "Seçtiğin kaynaklardan biri hazır değil.")
 
 
+async def _check_topics(
+    session: AsyncSession, course_id: uuid.UUID, topic_ids: list[uuid.UUID]
+) -> None:
+    """The topics are of this course. The same answer for an unknown ID."""
+    if not topic_ids:
+        return
+    found = await session.scalars(
+        select(Topic.id)
+        .join(Unit, Unit.id == Topic.unit_id)
+        .where(Topic.id.in_(topic_ids), Unit.course_id == course_id)
+    )
+    if len(set(found)) != len(topic_ids):
+        raise ProblemError(404, "topic_not_found", "Konu bulunamadı.")
+
+
 async def _out(session: AsyncSession, summaries: list[Summary]) -> list[SummaryOut]:
     ids = [summary.id for summary in summaries]
     links = await session.execute(
@@ -85,6 +141,13 @@ async def _out(session: AsyncSession, summaries: list[Summary]) -> list[SummaryO
     sources: dict[uuid.UUID, list[uuid.UUID]] = {summary_id: [] for summary_id in ids}
     for summary_id, source_id in links:
         sources[summary_id].append(source_id)
+    topics: dict[uuid.UUID, list[uuid.UUID]] = {summary_id: [] for summary_id in ids}
+    for summary_id, topic_id in await session.execute(
+        select(SummaryTopic.summary_id, SummaryTopic.topic_id)
+        .where(SummaryTopic.summary_id.in_(ids))
+        .order_by(SummaryTopic.topic_id)
+    ):
+        topics[summary_id].append(topic_id)
     jobs = {
         job.id: job
         for job in await session.scalars(
@@ -96,6 +159,9 @@ async def _out(session: AsyncSession, summaries: list[Summary]) -> list[SummaryO
             id=summary.id,
             course_id=summary.course_id,
             source_ids=sources[summary.id],
+            topic_ids=topics[summary.id],
+            style=summary.style,
+            custom_prompt=summary.custom_prompt,
             job=JobOut.model_validate(jobs[summary.job_id]),
             created_at=summary.created_at,
         )
@@ -125,7 +191,7 @@ async def list_summaries(course: OwnCourse, user: Student, session: Session) -> 
 
 @router.post("/courses/{course_id}/summaries", response_model=SummaryOut, status_code=202)
 async def create_summary(
-    selection: SourceSelection,
+    selection: CreateSummaryRequest,
     course: OwnCourse,
     user: Student,
     session: Session,
@@ -140,6 +206,7 @@ async def create_summary(
     # so the two never wait for each other.
     await lock_user(session, user)
     await check_selection(session, user, course.id, selection.source_ids)
+    await _check_topics(session, course.id, selection.topic_ids)
     job = Job(user_id=user.id, type="summary", status="waiting")
     session.add(job)
     await session.flush()
@@ -148,12 +215,17 @@ async def create_summary(
         course_id=course.id,
         job_id=job.id,
         source_count=len(selection.source_ids),
+        style=selection.style,
+        custom_prompt=selection.custom_prompt,
     )
     session.add(summary)
     await session.flush()
     session.add_all(
         SummarySource(summary_id=summary.id, source_id=source_id)
         for source_id in selection.source_ids
+    )
+    session.add_all(
+        SummaryTopic(summary_id=summary.id, topic_id=topic_id) for topic_id in selection.topic_ids
     )
     await session.commit()
     async with queue.connect() as redis:

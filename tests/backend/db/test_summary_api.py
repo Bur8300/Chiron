@@ -7,7 +7,6 @@ most tests do not need the real one.
 
 import asyncio
 import json
-import os
 import uuid
 from pathlib import Path
 
@@ -15,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 
+import generation_fakes
 from app.main import app
 from app.worker import queue
 from fake_llm import server_error
@@ -53,15 +53,7 @@ def storage(monkeypatch, tmp_path) -> Path:
 @pytest.fixture
 def pdf_tectonic(tmp_path, monkeypatch):
     """A fake `tectonic` that writes a small PDF next to its input, like the real one."""
-    folder = tmp_path / "bin"
-    folder.mkdir()
-    script = folder / "tectonic"
-    script.write_text(
-        '#!/bin/sh\nfor last; do :; done\nprintf "%s" "%PDF-1.4 fake" > "${last%.tex}.pdf"\n',
-        encoding="utf-8",
-    )
-    script.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    generation_fakes.pdf_tectonic(tmp_path / "bin", monkeypatch)
 
 
 @pytest.fixture
@@ -356,7 +348,7 @@ def test_the_job_uses_the_turkish_date_and_course_in_the_header(client, fake_llm
     run_job(start(client).json()["job"]["id"])
 
     assert seen["course"] == "Kimya 10"
-    assert seen["file_names"] == ["kaynak-1.pdf", "kaynak-2.pdf"]
+    assert [name for _, name in seen["sources"]] == ["kaynak-1.pdf", "kaynak-2.pdf"]
 
 
 # ---------------------------------------------------------------- connections and locks

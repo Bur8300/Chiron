@@ -12,6 +12,9 @@ A second run adds only what is new, so it is safe to run again:
   date in Chiron (FR-08). A new user can only fill a place that has no user, for example the
   course of a deleted teacher who comes back.
 
+The command also prints an activation code for each administrator who is not active (#183).
+Administrators give the codes to the other users.
+
 The import reads all portal data first, then writes it in one transaction. If the portal is
 not reachable, `PortalUnavailableError` stops the import and nothing changes.
 
@@ -32,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models as m
 from app.db.session import session_factory
+from app.services.auth import codes
 from app.services.planner import generate_plans_for_missing_students
 from app.services.portal.adapter import (
     Grades,
@@ -409,7 +413,14 @@ HANDLERS["portal_import"] = run_import_job
 async def main() -> None:
     async with session_factory()() as session:
         new_users = await import_portal(session, get_portal())
+        issued = await codes.issue_for_new_administrators(session)
+        await session.commit()
     log.info("Portal import done: %d new users.", new_users)
+    if issued:
+        # Printed, not logged: the logs have no secrets (access and privacy design, 7.3).
+        print("Activation codes of the administrators. They work one time, for 14 days:")
+        for user, code, _ in issued:
+            print(f"{user.portal_id}  {code}")
 
 
 if __name__ == "__main__":

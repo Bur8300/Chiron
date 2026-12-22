@@ -14,7 +14,6 @@ if(path.endsWith("/refresh"))json={access_token:"token",token_type:"bearer",expi
 else if(path.endsWith("/me"))json={id:"user",portal_id:"OGR-1001",full_name:"Örnek Kullanıcı",role,subject:course.subject};
 else if(path.endsWith("/assignments"))json={administrators:[{id:"a",full_name:"Ayşe Tunç"}],teachers:[{id:"t",full_name:"Murat Ercan",subject:course.subject,students:[student]}],unassigned_students:[]};
 else if(path.endsWith("/students"))json=[{student,topics:[{topic:{id:"t",name:"Kimyasal bağlar"},subject:course.subject,success_rate:45},{topic:{id:"v",name:"Mol kavramı"},subject:course.subject,success_rate:82}]}];
-else if(path.endsWith("/token-usage"))json=[{student,total_tokens:12400,request_count:12}];
 else if(path.endsWith("/courses"))json=[course,{...course,id:"d",name:"Matematik 10"}];
 else if(path.endsWith("/courses/c"))json=course;
 else if(path.endsWith("/sources"))json=[source];
@@ -28,7 +27,7 @@ for(const width of [1360,390,360]){
 await page.setViewportSize({width,height:980});
 for(const [name,path,r] of [["login","/giris","student"],["courses","/ogrenci/dersler","student"],["sources","/ogrenci/kaynaklar","student"],["questions","/ogrenci/soru-cevap","student"],["summaries","/ogrenci/ozetler","student"],["quizzes","/ogrenci/sinavlar","student"],["plan","/ogrenci/calisma-plani","student"],["teacher","/ogretmen/ogrenciler","teacher"],["admin","/yonetici/ogrenciler","administrator"],["assignments","/yonetici/hesaplar","administrator"],["account","/hesabim","administrator"]]){
 nameLogin=name==="login"; role=r; await page.goto(path);await expect(page.locator("h1")).toBeVisible();await page.waitForTimeout(150);
-if(name==="admin"||name==="teacher"){await expect(page.getByRole("table",{name:"Konu bazında başarı"})).toBeVisible();await expect(page.getByText("12.400")).toBeVisible()}
+if(name==="admin"||name==="teacher"){await expect(page.getByRole("table",{name:"Konu bazında başarı"})).toBeVisible()}
 await page.screenshot({path:info.outputPath(name+"-"+width+".png"),fullPage:true,animations:"disabled"});
 expect(await page.evaluate(()=>document.documentElement.scrollWidth),name).toBeLessThanOrEqual(width);
 if(process.env.DESIGN_AUDIT==="1"){const a=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa"]).analyze();expect(a.violations,name).toEqual([])}

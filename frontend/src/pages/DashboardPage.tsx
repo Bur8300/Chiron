@@ -3,7 +3,6 @@ import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
 import { Icon } from "../components/Icon";
-import { TokenTable } from "./TokenTable";
 
 type Student = components["schemas"]["StudentPerformance"];
 const copy = tr.dashboard;
@@ -13,12 +12,14 @@ const control =
 const panel =
   "min-w-0 study-panel p-4 sm:p-6";
 
+const arrows = { up: "↑", down: "↓", flat: "→" } as const;
+
 function Topics({ topics }: { topics: Student["topics"] }) {
   if (!topics.length)
     return <span className="text-(--muted)">{copy.noGrades}</span>;
   return (
     <ul className="grid gap-4">
-      {topics.map(({ topic, subject, success_rate }) => (
+      {topics.map(({ topic, subject, success_rate, trend }) => (
         <li
           key={topic.id}
           className="grid gap-1 sm:grid-cols-[1fr_minmax(9rem,40%)] sm:items-center sm:gap-4"
@@ -40,6 +41,14 @@ function Topics({ topics }: { topics: Student["topics"] }) {
             <strong className="w-16 text-right tabular-nums">
               %{number.format(success_rate)}
             </strong>
+            <span className="w-4 text-center" title={trend && copy.trend[trend]}>
+              {trend && (
+                <>
+                  <span aria-hidden="true">{arrows[trend]}</span>
+                  <span className="sr-only">{copy.trend[trend]}</span>
+                </>
+              )}
+            </span>
           </span>
         </li>
       ))}
@@ -257,10 +266,13 @@ export function DashboardPage() {
                   <th scope="col" className="p-2 sm:p-3">
                     {copy.topic} · {copy.rate}
                   </th>
+                  <th scope="col" className="w-24 p-2 text-right sm:w-32 sm:p-3">
+                    {copy.assignedQuiz}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-(--border)">
-                {rows.map(({ student, topics }) => (
+                {rows.map(({ student, topics, assigned_quiz_average }) => (
                   <tr key={student.id}>
                     <th scope="row" className="py-3 pr-2 sm:p-3">
                       <button
@@ -287,6 +299,11 @@ export function DashboardPage() {
                     <td className="px-2 py-5 sm:px-3">
                       <Topics topics={topics} />
                     </td>
+                    <td className="p-2 text-right font-semibold tabular-nums sm:p-3">
+                      {assigned_quiz_average == null
+                        ? copy.none
+                        : "%" + number.format(assigned_quiz_average)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -296,9 +313,6 @@ export function DashboardPage() {
           )}
         </section>
       )}
-      <div className="usage-column min-w-0" hidden={!!active}>
-        <TokenTable members={members.map((r) => r.student)} />
-      </div>
     </div>
   );
 }

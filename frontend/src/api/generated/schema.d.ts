@@ -1042,6 +1042,7 @@ export interface paths {
          * Issue a single-use activation or password reset code for a user
          * @description Creates a 14-day single-use `XXXX-XXXX` code and returns the plaintext code once.
          *     Any previous active code of the same purpose for the user is invalidated.
+         *     `activation` is for an account that is not active, `password_reset` for an active account.
          */
         post: operations["createAccessCode"];
         delete?: never;
@@ -1059,7 +1060,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue single-use activation or password reset codes for a list of assigned users */
+        /**
+         * Issue single-use activation or password reset codes for a list of assigned users
+         * @description The answer has a code only for the users in the scope of the caller who can use it:
+         *     `activation` for accounts that are not active, `password_reset` for active accounts.
+         *     The API leaves out the other users without an error. The answer can be an empty list.
+         */
         post: operations["createBulkAccessCodes"];
         delete?: never;
         options?: never;
@@ -1240,10 +1246,10 @@ export interface components {
             portal_id: string;
             /**
              * @description Single-use 8-character activation code (`XXXX-XXXX`) issued by a teacher or administrator.
-             *     The team does not accept an activation with only a portal ID (FR-02, v1.1).
-             *     #183 makes this field required, together with the check in the backend and the field on the activation page (#193).
+             *     A portal ID alone does not activate an account (FR-02, v1.1).
+             *     Lower case letters, spaces and a missing hyphen are accepted.
              */
-            activation_code?: string;
+            activation_code: string;
             /**
              * Format: password
              * @description 8 to 128 characters. The API refuses a common password and a password that is the same as
@@ -1254,7 +1260,7 @@ export interface components {
         };
         ResetPasswordRequest: {
             portal_id: string;
-            /** @description Single-use 8-character password reset code (`XXXX-XXXX`). */
+            /** @description Single-use 8-character password reset code (`XXXX-XXXX`). Lower case letters, spaces and a missing hyphen are accepted. */
             reset_code: string;
             /**
              * Format: password
@@ -1508,14 +1514,23 @@ export interface components {
             updated_at: string;
         };
         CreateSummaryRequest: components["schemas"]["SourceSelection"] & {
-            /** @description Optional topic filter for scoped summaries. */
+            /**
+             * @description Topics of the course. The summary is only about these topics. An empty list means all topics.
+             *     For a topic of another course, the API returns `404` (`topic_not_found`).
+             *     If the sources have nothing about the topics, the job fails with `topics_not_found`.
+             */
             topic_ids?: string[];
             /**
+             * @description `quick_review`: at most 2 pages with short points. `detailed`: full explanations.
+             *     `exam_prep`: definitions, comparison tables, common mistakes and exam questions.
              * @default detailed
              * @enum {string}
              */
             style: "quick_review" | "detailed" | "exam_prep";
-            /** @description Optional student instruction (up to 800 characters). */
+            /**
+             * @description A wish of the student about the focus or the wording (up to 800 characters). It cannot change the rules of the summary (NFR-07).
+             *     The API removes spaces at both ends. An empty text is the same as `null`.
+             */
             custom_prompt?: string | null;
         };
         CreateTeacherSummaryRequest: components["schemas"]["CreateSummaryRequest"] & ({
@@ -1850,12 +1865,27 @@ export interface components {
                 request_count: number;
                 /** @description Can be more than 100, because the gateway checks the limit before a request and not during it. */
                 monthly_quota_percent: number;
+                /** @description The course with the most tokens in the period. Null when the student has no usage with a course. */
+                top_course_name: string | null;
+            }[];
+            /** @description The usage of each purpose with usage, in the order of the purpose enum. */
+            by_purpose: {
+                /** @enum {string} */
+                purpose: "question" | "summary" | "quiz" | "study_plan" | "teacher_quiz" | "teacher_summary";
+                total_tokens: number;
+                request_count: number;
             }[];
             daily_series: {
                 /** Format: date */
                 date: string;
                 total_tokens: number;
                 request_count: number;
+                /** @description The tokens of the day for each course, in the order of `by_course`. A null `course_id` is the usage without a course. */
+                by_course: {
+                    /** Format: uuid */
+                    course_id: string | null;
+                    total_tokens: number;
+                }[];
             }[];
         };
         AssignmentTree: {
@@ -1936,7 +1966,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The portal ID is unknown or the account is already active (`activation_failed`). The message is the same for both. */
+        /** @description The portal ID is unknown, the code is wrong, used or expired, or the account is not in the correct state (`activation_failed`). The message is the same for all cases of one operation. */
         ActivationFailed: {
             headers: {
                 [name: string]: unknown;
@@ -3636,6 +3666,19 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description The user cannot use a code of this purpose:
+             *     - `account_already_active`: an `activation` code for an active account.
+             *     - `account_not_active`: a `password_reset` code for an account that is not active.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             422: components["responses"]["ValidationError"];
         };
     };
