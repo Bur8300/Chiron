@@ -82,18 +82,20 @@ export function useSession(fetch?: RequestFetch) {
     };
   }, [restore, control]);
   async function authenticate(
-    activate: boolean,
     portal_id: string,
     password: string,
+    activation_code?: string,
   ) {
     const started = ++control.current.generation;
     control.current.request?.abort();
     const controller = new AbortController();
     control.current.request = controller;
-    const result = await (activate ? api.activate : api.login)(
-      { portal_id, password },
-      controller.signal,
-    );
+    const result = await (activation_code === undefined
+      ? api.login({ portal_id, password }, controller.signal)
+      : api.activate(
+          { portal_id, activation_code, password },
+          controller.signal,
+        ));
     if (started !== control.current.generation)
       throw new DOMException("Session changed", "AbortError");
     if (!result.data) return result;

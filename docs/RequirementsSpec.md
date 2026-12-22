@@ -17,7 +17,7 @@
 
 > Working copy update, 16 December 2026. The team changed the upload limit on 6 December. See [section 11 of the retrieval design](design/rag.md#11-changes-needed-in-other-documents). The published release keeps its original text.
 >
-> Working copy update, 20 December 2026. Aligned `FR-02` (single-use activation and password-reset codes, `#183`), `FR-34` (course-level token analytics `UI-10`, `#189`), and `NFR-09` (20-second first-token target, team decision, `#158`) with the v1.1 Product Owner decisions and Design Specification. UC-01, UC-09, UC-10, SC-01 and US-05 follow these changes. The published Deliverable 3 release keeps its original text.
+> Working copy update, 20 December 2026. Aligned `FR-02` (single-use activation and password-reset codes, `#183`), `FR-34` (course-level token analytics `UI-10`, `#189`), and `NFR-09` (20-second first-token target, team decision, `#158`) with the v1.1 Product Owner decisions and Design Specification. UC-01, UC-09, UC-10, SC-01 and US-05 follow these changes. Teachers also see the anonymous school average of their own subject (Product Owner decision, 20.12.2026). The published Deliverable 3 release keeps its original text.
 
 ## 1. Introduction
 
@@ -68,7 +68,7 @@ Section 2 lists the functional and non-functional requirements. Section 3 descri
 | FR-31 | T-06 | D-03 | The system should show, for each topic in the plan, the success rate that put it there and, when the class rule applies, the class average. | Should | Each plan entry shows the topic's success rate, and the class average for topics added by the class rule |
 | FR-32 | T-07 | D-01, D-03 | The system shall show a teacher the per-topic success rates of their assigned students in the subject they teach. | Must | A teacher sees all and only their assigned students, with the correct rates (WBS-7.1) |
 | FR-33 | T-07 | D-01, D-03 | The system shall show an administrator the per-topic success rates of their assigned students in all subjects. | Must | An administrator sees all and only their assigned students in every subject (WBS-7.1) |
-| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators the AI token usage of their assigned students for a chosen period, including course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses and an anonymous school average when at least 15 students have data). | Must | Shown token totals, course breakdowns and CSV exports match the recorded usage for the chosen dates and respect FR-07 |
+| FR-34 | T-07 | D-01, D-03 | The system shall show teachers and administrators the AI token usage of their assigned students for a chosen period, including course-level analytics (teachers see their own subject breakdown plus each student's overall monthly quota percentage; administrators see all assigned courses; both roles see an anonymous school average when at least 15 students have data in it; for a teacher, the average and the 15 students cover only the teacher's own subject). | Must | Shown token totals, course breakdowns and CSV exports match the recorded usage for the chosen dates and respect FR-07 |
 | FR-35 | T-08 | D-02 | The system shall record the AI token usage of every request together with the student who made it. | Must | Every AI request in the tests creates a usage record with the right student and token count (WBS-8.2) |
 | FR-36 | T-08 | D-02 | The system shall switch to another AI provider when the current one returns an error, rate-limits or does not answer in time, without the user having to do anything. | Must | With the first provider mocked as failing, the request is answered by the next one (WBS-8.2) |
 | FR-37 | T-08 | D-02 | The system shall refuse new AI requests from a student who has reached their monthly token limit, and shall tell the student when the limit resets. | Must | A student over the limit gets the limit message and no AI request is sent (WBS-8.2) |
@@ -897,7 +897,7 @@ The teacher is logged in and has assigned students.
 1. **Actor:** Opens the dashboard.
 2. **System:** Shows the assigned students with their success rates per topic in the teacher's subject.
 3. **Actor:** Chooses a period for the AI usage.
-4. **System:** Shows the AI usage of the assigned students for that period: the breakdown for the teacher's own subject and the overall monthly quota percentage of each student. The teacher can export the report as CSV.
+4. **System:** Shows the AI usage of the assigned students for that period: the breakdown for the teacher's own subject and the overall monthly quota percentage of each student. It shows the anonymous school average of the own subject only when at least 15 students have data. The teacher can export the report as CSV.
 
 **Alternative flows:**
 

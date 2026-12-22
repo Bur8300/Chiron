@@ -141,7 +141,7 @@ The access and privacy design (WBS-2.1) gives the access matrix and the KVKK dat
 
 - **Contract first.** Change `contracts/openapi.yaml` before you change an endpoint (`AGENTS.md` section 2).
 - **Prefix.** All endpoints start with `/api/v1`, except `/health`.
-- **Authorization.** All endpoints need `Authorization: Bearer <access token>`, except `/health`, activate, login, refresh and logout. The API checks the role and the assignments on every call (NFR-03). Hiding a page in the client is not an access control.
+- **Authorization.** All endpoints need `Authorization: Bearer <access token>`, except `/health`, activate, password reset, login, refresh and logout. The API checks the role and the assignments on every call (NFR-03). Hiding a page in the client is not an access control.
 - **Roles and access.** Each operation in the contract has `x-roles` (the roles that can call it) and `x-access` (the data check after the role check: `self`, `own`, `assigned` or `none`). The authorization tests (WBS-2.2) and the pages use these fields. The contract description defines the values.
 - **Errors.** All errors use `application/problem+json` (RFC 9457) with a stable `code` and a Turkish `detail` that the client can show.
 - **IDs.** All IDs are UUIDs, except the `portal_id` from the portal data.
@@ -214,7 +214,7 @@ The [access and privacy design](access-privacy.md) decides the points about pass
 - the contract is a valid OpenAPI 3.1 document,
 - all operation IDs are unique,
 - all protected operations document `401`,
-- only `/health`, activate, login, refresh and logout are public. A new public operation fails the test.
+- only `/health`, activate, password reset, login, refresh and logout are public. A new public operation fails the test.
 - all protected operations have `x-roles` and `x-access`, and document `403` when a role or data check can refuse the call,
 - all error responses use `application/problem+json`,
 - all paths use the `/api/v1` prefix,

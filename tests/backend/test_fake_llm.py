@@ -18,11 +18,13 @@ import litellm
 import pytest
 
 from fake_llm import (
+    DEFAULT_OCR_TEXT,
     EMBEDDING_DIMENSIONS,
     UNREACHABLE_API_BASE,
     FakeLLMProvider,
     Reply,
     default_reply_text,
+    rate_limited,
 )
 
 CHAT_MODEL = "glm-5.3"
@@ -360,3 +362,38 @@ def test_fake_is_empty_at_the_start_of_each_test(
     assert fake_llm.requests == []
     fake_llm.reply(CHAT_MODEL, "Left over.")
     post(fake_llm, "/chat/completions", {"model": CHAT_MODEL, "messages": []})
+
+
+# ---------------------------------------------------------------- OCR (#188, ocr.md section 5.4)
+
+
+def post_ocr(fake_llm: FakeLLMProvider, pdf: bytes = b"%PDF-1.7 page") -> httpx.Response:
+    return httpx.post(
+        f"{fake_llm.base_url}/ocr",
+        data={"model": "dots-ocr"},
+        files={"file": ("p.pdf", pdf, "application/pdf")},
+    )
+
+
+def test_ocr_answers_the_queued_text(fake_llm):
+    fake_llm.reply("dots-ocr", "$x^{2}$ ve metin")
+
+    response = post_ocr(fake_llm)
+
+    assert response.status_code == 200
+    assert response.json()["text"] == "$x^{2}$ ve metin"
+    [request] = fake_llm.ocr_requests()
+    assert request.body == {"model": "dots-ocr", "file": b"%PDF-1.7 page"}
+
+
+def test_ocr_without_a_queued_answer_gives_the_default_text(fake_llm):
+    response = post_ocr(fake_llm)
+
+    assert response.status_code == 200
+    assert response.json()["text"] == DEFAULT_OCR_TEXT
+
+
+def test_ocr_gives_a_queued_failure(fake_llm):
+    fake_llm.reply("dots-ocr", rate_limited())
+
+    assert post_ocr(fake_llm).status_code == 429

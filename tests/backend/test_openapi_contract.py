@@ -363,14 +363,10 @@ def target_choices(schema: dict) -> list[list[str]]:
     return [choice["required"] for choice in schema_part(schema)["oneOf"]]
 
 
-def test_activation_code_becomes_required_with_the_backend_check(contract: dict) -> None:
-    """FR-02 (v1.1): #183 makes the code required with the backend check and the page (#193).
-
-    Until then the field is optional, so the web client of today still builds.
-    """
+def test_activation_needs_the_one_time_code(contract: dict) -> None:
+    """FR-02 (v1.1): a portal ID alone does not activate an account (#183)."""
     request = contract["components"]["schemas"]["ActivateRequest"]
-    assert "activation_code" not in request["required"]
-    assert "#183" in request["properties"]["activation_code"]["description"]
+    assert set(request["required"]) == {"portal_id", "activation_code", "password"}
 
 
 def test_teacher_can_read_and_delete_own_material(contract: dict) -> None:

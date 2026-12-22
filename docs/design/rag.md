@@ -74,7 +74,8 @@ At upload, the API checks the file extension and the file signature. Chiron acce
    - Join a word that a line end split: a lowercase letter, `-`, a line end, a lowercase letter.
    - Collapse spaces.
 5. If no page has readable text, the source fails with `no_readable_text` (FR-15, UC-04 E2). The minimum number of characters is an open point.
-6. The page number of a passage is the PDF page index, starting at 1. It is not the printed page number.
+6. Send the formula pages and the skipped pages to EVREN `dots-ocr` ([OCR design](ocr.md), #188). The plain text of the OCR answer replaces the pypdf text of the page. A skipped page that OCR reads goes back to its place in the order of the pages. If OCR fails or the time is short, the page keeps its pypdf text. The table of contents uses the pypdf text (section 4). **Change of 21.12.2026** (Metin).
+7. The page number of a passage is the PDF page index, starting at 1. It is not the printed page number.
 
 ### 3.2 DOCX (FR-14)
 

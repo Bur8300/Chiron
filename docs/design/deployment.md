@@ -254,7 +254,7 @@ All web pages were checked on 07.12.2026, 11.12.2026 or 15.12.2026. Prices and l
 
 | Source | What it supports |
 |---|---|
-| [EVREN, LLM Çıkarımı](https://evren.ssyz.org.tr/llm-inference) | Daily quota of 25,000,000 tokens and the reset at 03:00, 500,000 tokens for each minute, 32 parallel requests, credit prices for each model, the ×2 price in peak hours, data stays in Turkey |
+| [EVREN, LLM Çıkarımı](https://evren.ssyz.org.tr/llm-inference) | Daily quota of 25,000,000 tokens and the reset at 03:00, 500,000 tokens for each minute, 32 parallel requests on the page (the account allows 8 requests at the same time for all models: `GET /v1/quota`, 21.12.2026, [OCR design](ocr.md) section 3.1), credit prices for each model, the ×2 price in peak hours, data stays in Turkey |
 | [EVREN, Kredi Sistemi](https://evren.ssyz.org.tr/pricing) | 100 CR at the start, 10 CR for each daily login, the limit of 100 CR each day for contributions |
 | [Cloud Run pricing](https://cloud.google.com/run/pricing) | Free tiers, prices of worker pools, `europe-west1` in Tier 1 (read on 11.12.2026) |
 | [Cloud Run quotas and limits](https://docs.cloud.google.com/run/quotas) | 32 MiB for each HTTP/1 request |

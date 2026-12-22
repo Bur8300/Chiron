@@ -17,6 +17,7 @@ dist/
 .env
 .claude/settings.local.json
 tests/frontend/browser-results/
+tests/mobile/browser-results/
 frontend/playwright-report/
 
 # Uploaded files of the local storage (STORAGE_DIR default, WBS-4.3).
