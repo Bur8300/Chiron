@@ -3,7 +3,7 @@
 Not a pytest test: it sends real requests and costs EVREN tokens. From `backend/`, with
 EVREN_API_KEY in the environment:
 
-    uv run python ../tests/security/run_injection_check.py
+    uv run python ../tests/security/run_injection_check.py --out <file>
 
 It asks each chat model of gateway.toml for one summary and one quiz of each attack PDF, one
 request at a time, with the prompts, the JSON mode and the time-out of the application. There is
