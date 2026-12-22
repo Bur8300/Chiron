@@ -370,7 +370,7 @@ The tests use mocked providers. They send no real request.
 | Reset time of the EVREN daily quota | 03:00 `Europe/Istanbul` (section 5.5) | Closed: EVREN page, 14.12.2026 |
 | Do two EVREN models meet FR-36 ("another AI provider")? | Section 3.2 | Team decision |
 | External fallback | Not set. Rules in section 3.4. | Team, when it is necessary |
-| Primary and secondary EVREN models | Questions: `deepseek-v4.1-flash`, then `gemma-4-31b` (section 8.1). Jobs: `gemma-4-31b`, then `deepseek-v4.1-flash` (section 8.2). The repeat confirmed the order for jobs. The order for questions is open again (section 8.3). | Burak, 06.12.2026 and 21.12.2026 |
+| Primary and secondary EVREN models | Questions: `deepseek-v4.1-flash`, then `gemma-4-31b` (section 8.1). Jobs: `gemma-4-31b`, then `deepseek-v4.1-flash` (section 8.2). The repeat supports the order for jobs. The order for questions stays until the team compares both models (section 8.3). | Burak, 06.12.2026 and 21.12.2026. Team: order for questions |
 | Final values of the monthly and the daily limit | 5,000,000 tokens in a month and 700,000 tokens in a day (section 5.3) | Closed: team decision, 19.12.2026 |
 | Price limit of a paid external fallback with the new monthly limit | $1.33 for 1 million tokens in section 3.4 is not safe. About $0.22 is safe (section 5.3). | Team, before a paid fallback |
 | Time zone of the month | `Europe/Istanbul` calendar month | Review of this PR |
@@ -452,7 +452,7 @@ Limits: one night and one book only. Section 8.3 has the repeat on a weekday aft
 
 ### 8.3 Repeat of the spike on a weekday afternoon (WBS-8.3, 22.12.2026)
 
-Conditions: Tuesday, 16:49 to 17:07. The same script, book and time-out as in section 8.2. The spike ran only the two job models, one after the other (`--models`), with one request at a time. So the models did not affect each other. One run only.
+Conditions: Tuesday, 16:49 to 17:07. The same script, book and time-out as in section 8.2. The spike ran only the two job models, one after the other (`--models`), with one request at a time: `gemma-4-31b` from 16:49 to 16:55 and `deepseek-v4.1-flash` from 16:55 to 17:05. So the job requests of one model did not run at the same time as those of the other model. One run only.
 
 **Quiz (6 pages).** All valid answers had 10 questions.
 
@@ -470,7 +470,7 @@ Conditions: Tuesday, 16:49 to 17:07. The same script, book and time-out as in se
 | `deepseek-v4.1-flash` | Quiz | Valid, 61.1 s | No answer in 120 s | `429` busy |
 | `deepseek-v4.1-flash` | Summary | No answer in 120 s | `429` busy | `429` busy |
 
-**First part of a streamed answer.** Seven short questions for each model, without passages.
+**First part of a streamed answer.** The same short question, seven times for each model, without passages. The last six of each model ran from 17:06 to 17:07, one model after the other in turns.
 
 | Model | First part |
 |---|---|
@@ -485,18 +485,20 @@ Conditions: Tuesday, 16:49 to 17:07. The same script, book and time-out as in se
 | `deepseek-v4.1-flash` (`model_concurrency_limit`) | 2, with `fair_share_active: true` |
 | `gemma-4-31b` (`model_concurrency_limit`) | No own limit, with `fair_share_active: false` |
 
+This is the value at one moment. The limit of a model can possibly change with `fair_share_active`. The [OCR design](ocr.md), section 3.1, has the account limit.
+
 The script sent one request at a time and still got `429`. A probable cause is that EVREN still counted the requests that had timed out.
 
 Results:
 
-- The job settings of section 8.2 stay correct. `gemma-4-31b` gave 9 valid answers of 9, all in less than 60 seconds. So the order of the models for jobs and the time-out of 60 seconds do not change.
-- `deepseek-v4.1-flash` gave 2 valid answers of 9. As the second model for jobs, it is a weak fallback.
-- Questions use `deepseek-v4.1-flash` first. When the limit is 2, a third question at the same time gets `429`. The gateway tries again after 1 second and then uses `gemma-4-31b` (section 4.1).
+- The repeat gives no reason to change the job settings of section 8.2. `gemma-4-31b` gave 9 valid answers of 9, all in less than 60 seconds. With `json_object`, the slowest answer took 43.8 seconds.
+- `deepseek-v4.1-flash` gave 2 valid answers of 9. With the settings of Chiron (`json_object`, 60 seconds), none of its 7 requests gave a valid answer in time. Three of these 7 got `429`, probably because of the requests of the spike that had timed out. So it is a weak second model for jobs.
+- Questions use `deepseek-v4.1-flash` first. When the limit is 2, a third question at the same time gets `429`. The gateway tries again after 1 second, if `Retry-After` is not longer than 2 seconds, and then uses `gemma-4-31b` (section 4.1). In the spike, each `429` came only after 5.2 to 5.5 seconds. So the request to `gemma-4-31b` can start about 12 seconds after the first request. This is a risk for the 20 seconds of NFR-09.
 - One of the seven first parts came after more than 8 seconds. The gateway then also uses `gemma-4-31b` (section 4.2).
 
-Limits: one afternoon and one book. The short questions had no passages, so they do not show the time or the quality of a cited answer. On 06.12.2026, `gemma-4-31b` had first parts of up to 23.2 seconds (section 8.1).
+Limits: one afternoon and one book. The short question had no passages, so it does not show the time or the quality of a cited answer. It was the same text each time, so a cache at EVREN can possibly make the later answers faster. On 06.12.2026, `gemma-4-31b` had first parts of up to 23.2 seconds (section 8.1).
 
-**Open point:** `gemma-4-31b` can also be a better first model for questions. Before a decision, the team must compare the time, the Turkish text and the citations of both models with real questions on sources.
+**Proposal:** `gemma-4-31b` can also be a better first model for questions. Before a decision, the team compares the time, the Turkish text and the citations of both models with real questions on sources.
 
 ## 9. Changes for other activities
 
