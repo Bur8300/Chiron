@@ -932,7 +932,7 @@ async def create_study_plan_note(
         )
     )
     if assigned is None:
-        raise ProblemError(403, "forbidden", "Bu öğrenci bu derste sana atanmış değil.")
+        raise ProblemError(404, "not_found", "Öğrenci bulunamadı.")
 
     plan = await session.scalar(
         select(StudyPlan).where(

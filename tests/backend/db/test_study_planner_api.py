@@ -1236,7 +1236,7 @@ def test_v2_hour_cap_maintenance_adherence_feedback_and_teacher_notes(
             ).status_code
             == 403
         )
-        # Unassigned student -> 403.
+        # Unassigned student -> 404 (avoid leaking student existence per access-privacy.md).
         assert (
             client.post(
                 f"/api/v1/teacher/students/{s_other}/study-plan-notes",
@@ -1247,7 +1247,7 @@ def test_v2_hour_cap_maintenance_adherence_feedback_and_teacher_notes(
                     "note_text": "Atanmamış öğrenci",
                 },
             ).status_code
-            == 403
+            == 404
         )
         # Missing week plan -> 404.
         assert (
