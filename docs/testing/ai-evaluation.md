@@ -6,7 +6,7 @@
 | Owners | Berkay Türk (question set, script), Metin Furkan Amarat (run, results) |
 | Requirements | NFR-20, NFR-21. Also information for FR-19 and NFR-09. |
 | Date | Tuesday, 22 December 2026, 19:55 to 20:21 (`Europe/Istanbul`). Second run of the summaries: section 3.1. Third run: section 3.2. |
-| Status | **DRAFT.** Metin read 10 answers (section 2.4). The review of the PR is pending. |
+| Status | Reviewed. Metin read 10 answers (section 2.4). Burak approved the first two runs (#139), and Berkay approved the third run (#242). A fourth run of the summaries follows after #244. |
 
 ## 1. Result
 
