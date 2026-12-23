@@ -142,8 +142,32 @@ export function createWebApi(options: Options = {}) {
         bodySerializer(body) { const form = new FormData(); form.append('file', body.file); return form },
       })
     },
+    uploadTeacherSource(
+      courseId: string,
+      file: File,
+      target: { class_id?: string; student_ids?: string[] },
+      signal?: AbortSignal,
+    ) {
+      return client.POST('/api/v1/teacher/courses/{course_id}/sources', {
+        params: { path: { course_id: courseId } },
+        body: { file, ...target },
+        signal,
+        bodySerializer() {
+          const form = new FormData()
+          form.append('file', file)
+          if (target.class_id) form.append('class_id', target.class_id)
+          else if (target.student_ids) {
+            for (const id of target.student_ids) form.append('student_ids', id)
+          }
+          return form
+        },
+      })
+    },
     downloadSummary(summaryId: string, signal?: AbortSignal) {
       return client.GET('/api/v1/summaries/{summary_id}/pdf', { params: { path: { summary_id: summaryId } }, parseAs: 'blob', signal })
+    },
+    downloadTeacherSummary(summaryId: string, signal?: AbortSignal) {
+      return client.GET('/api/v1/teacher/summaries/{summary_id}/pdf', { params: { path: { summary_id: summaryId } }, parseAs: 'blob', signal })
     },
     downloadSource(sourceId: string, signal?: AbortSignal) {
       return client.GET('/api/v1/sources/{source_id}/file', { params: { path: { source_id: sourceId } }, parseAs: 'blob', signal })

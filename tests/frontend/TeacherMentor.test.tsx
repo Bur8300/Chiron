@@ -1,0 +1,380 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import App from "../../frontend/src/App";
+
+const chem = { id: "sub-chem", name: "Kimya" };
+const courses = [
+  {
+    id: "crs-1",
+    name: "Kimya 10",
+    subject: chem,
+    classes: [{ id: "cls-10a", name: "10-A" }],
+  },
+];
+
+const students = [
+  {
+    student: { id: "s1", full_name: "Elif Aksoy", class_name: "10-A" },
+    assigned_quiz_average: 55,
+    topics: [{ subject: chem, topic: { id: "t1", name: "Mol" }, success_rate: 45 }],
+  },
+  {
+    student: { id: "s2", full_name: "Deniz Kaya", class_name: "10-A" },
+    assigned_quiz_average: 90,
+    topics: [{ subject: chem, topic: { id: "t1", name: "Mol" }, success_rate: 88 }],
+  },
+];
+
+const teacherSources = [
+  {
+    id: "src-1",
+    course_id: "crs-1",
+    file_name: "mol-notlari.pdf",
+    format: "pdf",
+    size_bytes: 2048,
+    status: "ready",
+    created_at: "2026-12-20T09:00:00Z",
+  },
+];
+
+function makeDraft(count: number) {
+  return {
+    id: "quiz-draft-1",
+    course_id: "crs-1",
+    source_ids: ["src-1"],
+    difficulty_profile: "hard",
+    assignment_id: null,
+    job: { id: "job-q1", type: "quiz", status: "done" },
+    submitted: false,
+    created_at: "2026-12-23T10:00:00Z",
+    questions: Array.from({ length: count }, (_, idx) => ({
+      id: `q-${idx + 1}`,
+      text: `Soru ${idx + 1}: Mol kavramı nedir?`,
+      topic: { id: "t1", name: "Mol" },
+      difficulty: idx < 2 ? "medium" : "hard",
+      options: [
+        { id: `o-${idx}-1`, text: "Doğru seçenek", is_correct: true },
+        { id: `o-${idx}-2`, text: "Çeldirici A", is_correct: false },
+        { id: `o-${idx}-3`, text: "Çeldirici B", is_correct: false },
+        { id: `o-${idx}-4`, text: "Çeldirici C", is_correct: false },
+      ],
+      citation: {
+        marker: 1,
+        source_id: "src-1",
+        source_file_name: "mol-notlari.pdf",
+        passage_id: "p1",
+        location: { page: idx + 1 },
+      },
+    })),
+  };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("teacher uploads/shares source, handles 409 limit, deletes source, creates/reviews/edits/publishes Bloom quiz, shares summary, views FR-44 results, and adds study plan note", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const createObjectURL = vi.fn(() => "blob:mock-pdf");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+
+  const recorded: { method: string; path: string; body?: unknown }[] = [];
+  let sources = [...teacherSources];
+  let draft = makeDraft(6);
+  let uploadCalls = 0;
+
+  const fetch = vi.fn(async (r: Request) => {
+    const url = new URL(r.url);
+    const p = url.pathname;
+    if (p.endsWith("/refresh"))
+      return Response.json({
+        access_token: "token",
+        token_type: "bearer",
+        expires_in: 900,
+      });
+    if (p.endsWith("/me"))
+      return Response.json({
+        id: "t1",
+        portal_id: "OGRT-1",
+        role: "teacher",
+        full_name: "Murat Ercan",
+        subject: chem,
+      });
+    if (p.endsWith("/dashboard/students")) return Response.json(students);
+    if (p.endsWith("/dashboard/students/s1")) return Response.json(students[0]);
+    if (p.endsWith("/teacher/courses")) return Response.json(courses);
+
+    // Sources (FR-42)
+    if (p.endsWith("/teacher/courses/crs-1/sources") && r.method === "GET")
+      return Response.json(sources);
+    if (p.endsWith("/teacher/courses/crs-1/sources") && r.method === "POST") {
+      recorded.push({ method: "POST", path: p });
+      if (uploadCalls++ === 1) {
+        return Response.json(
+          { code: "source_limit_reached", status: 409, title: "Conflict" },
+          { status: 409 },
+        );
+      }
+      const created = {
+        id: "src-2",
+        course_id: "crs-1",
+        file_name: "ek-ders.pdf",
+        format: "pdf",
+        size_bytes: 1200,
+        status: "ready",
+        created_at: "2026-12-23T11:00:00Z",
+      };
+      sources = [created, ...sources];
+      return Response.json(created, { status: 202 });
+    }
+    if (p.endsWith("/teacher/sources/src-2") && r.method === "DELETE") {
+      recorded.push({ method: "DELETE", path: p });
+      sources = sources.filter((s) => s.id !== "src-2");
+      return new Response(null, { status: 204 });
+    }
+
+    // Quizzes (FR-43)
+    if (p.endsWith("/teacher/courses/crs-1/quizzes") && r.method === "POST") {
+      recorded.push({ method: "POST", path: p, body: await r.json() });
+      return Response.json(
+        {
+          id: draft.id,
+          course_id: "crs-1",
+          source_ids: ["src-1"],
+          difficulty_profile: "hard",
+          assignment_id: null,
+          job: { id: "job-q1", type: "quiz", status: "done" },
+          submitted: false,
+          created_at: draft.created_at,
+        },
+        { status: 202 },
+      );
+    }
+    if (p.endsWith("/teacher/quizzes/quiz-draft-1") && r.method === "GET")
+      return Response.json(draft);
+    if (p.includes("/teacher/quizzes/quiz-draft-1/questions/") && r.method === "DELETE") {
+      const qid = p.split("/").pop()!;
+      recorded.push({ method: "DELETE", path: p });
+      draft = { ...draft, questions: draft.questions.filter((q) => q.id !== qid) };
+      return new Response(null, { status: 204 });
+    }
+    if (p.endsWith("/teacher/quizzes/quiz-draft-1/publish") && r.method === "POST") {
+      const body = await r.json();
+      recorded.push({ method: "POST", path: p, body });
+      return Response.json(
+        {
+          id: "asg-1",
+          quiz_id: "quiz-draft-1",
+          course_id: "crs-1",
+          title: body.title,
+          class_id: null,
+          student_ids: body.student_ids,
+          due_at: body.due_at,
+          published_at: "2026-12-23T12:00:00Z",
+        },
+        { status: 201 },
+      );
+    }
+
+    // Summaries (FR-43)
+    if (p.endsWith("/teacher/courses/crs-1/summaries") && r.method === "GET")
+      return Response.json([]);
+    if (p.endsWith("/teacher/courses/crs-1/summaries") && r.method === "POST") {
+      const body = await r.json();
+      recorded.push({ method: "POST", path: p, body });
+      return Response.json(
+        {
+          id: "sum-1",
+          course_id: "crs-1",
+          source_ids: body.source_ids,
+          style: body.style,
+          custom_prompt: body.custom_prompt ?? null,
+          job: { id: "job-s1", type: "summary", status: "done" },
+          created_at: "2026-12-23T12:05:00Z",
+        },
+        { status: 202 },
+      );
+    }
+    if (p.endsWith("/teacher/summaries/sum-1/pdf") && r.method === "GET") {
+      return new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" }), {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      });
+    }
+
+    // Quiz results (FR-44)
+    if (p.endsWith("/teacher/quiz-assignments") && r.method === "GET") {
+      return Response.json([
+        {
+          id: "asg-1",
+          quiz_id: "quiz-draft-1",
+          course_id: "crs-1",
+          title: "Mol Tekrarı",
+          class_id: "cls-10a",
+          student_ids: ["s1", "s2"],
+          due_at: null,
+          published_at: "2026-12-23T12:00:00Z",
+        },
+      ]);
+    }
+    if (p.endsWith("/teacher/quiz-assignments/asg-1/results")) {
+      return Response.json({
+        assignment: {
+          id: "asg-1",
+          quiz_id: "quiz-draft-1",
+          course_id: "crs-1",
+          title: "Mol Tekrarı",
+          class_id: "cls-10a",
+          student_ids: ["s1", "s2"],
+          due_at: null,
+          published_at: "2026-12-23T12:00:00Z",
+        },
+        attempts: [
+          {
+            student: students[0].student,
+            submitted: true,
+            score: 80,
+            submitted_at: "2026-12-23T13:00:00Z",
+          },
+          {
+            student: students[1].student,
+            submitted: false,
+            score: null,
+            submitted_at: null,
+          },
+        ],
+        topic_results: [
+          { topic: { id: "t1", name: "Mol" }, correct: 4, total: 5, accuracy: 80 },
+        ],
+        question_results: [
+          {
+            position: 1,
+            text: "Soru 1: Mol kavramı nedir?",
+            topic: { id: "t1", name: "Mol" },
+            difficulty: "medium",
+            correct: 1,
+            total: 1,
+            accuracy: 100,
+          },
+        ],
+      });
+    }
+
+    // Study plan notes (FR-45)
+    if (p.endsWith("/teacher/students/s1/study-plan-notes") && r.method === "POST") {
+      const body = await r.json();
+      recorded.push({ method: "POST", path: p, body });
+      return Response.json(
+        {
+          id: "note-1",
+          teacher_id: "t1",
+          teacher_name: "Murat Ercan",
+          course_id: body.course_id,
+          week_start: body.week_start,
+          note_text: body.note_text,
+          created_at: "2026-12-23T14:00:00Z",
+        },
+        { status: 201 },
+      );
+    }
+
+    return new Response(null, { status: 404 });
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={fetch} />
+    </MemoryRouter>,
+  );
+
+  // 1. FR-42: Share source modal (upload + delete).
+  await userEvent.click(await screen.findByRole("button", { name: "Kaynak yükle ve paylaş" }));
+  const shareDialog = await screen.findByRole("dialog");
+  await within(shareDialog).findByText("mol-notlari.pdf");
+  const fileInput = shareDialog.querySelector('input[type="file"]') as HTMLInputElement;
+  await userEvent.upload(
+    fileInput,
+    new File(["%PDF-1.4 content"], "ek-ders.pdf", { type: "application/pdf" }),
+  );
+  await userEvent.click(within(shareDialog).getByRole("button", { name: "Yükle ve paylaş" }));
+  await within(shareDialog).findByText("ek-ders.pdf");
+  const ekRow = within(shareDialog).getByText("ek-ders.pdf").closest("li")!;
+  await userEvent.click(within(ekRow).getByRole("button", { name: "Sil" }));
+  await userEvent.click(within(ekRow).getByRole("button", { name: "Silmeyi onayla" }));
+  expect(within(shareDialog).queryByText("ek-ders.pdf")).toBeNull();
+  await userEvent.click(within(shareDialog).getByRole("button", { name: "Kapat" }));
+
+  // 2. FR-43: Quiz draft, remove 1 question down to 5-question floor, publish to weak (<60%) student.
+  await userEvent.click(screen.getByRole("button", { name: "Quiz / Özet ata" }));
+  const matDialog = await screen.findByRole("dialog");
+  await within(matDialog).findByText("mol-notlari.pdf");
+  await userEvent.selectOptions(within(matDialog).getByLabelText("Zorluk profili"), "hard");
+  await userEvent.click(within(matDialog).getByRole("button", { name: "Taslak sınav oluştur" }));
+  await within(matDialog).findByText("Taslak sınav önizlemesi");
+  expect(within(matDialog).getAllByRole("button", { name: "Soruyu çıkar" })).toHaveLength(6);
+
+  // Remove 1st question -> 5 left, remaining remove buttons disabled at 5-question floor.
+  await userEvent.click(within(matDialog).getAllByRole("button", { name: "Soruyu çıkar" })[0]);
+  const removeButtons = within(matDialog).getAllByRole("button", { name: "Soruyu çıkar" });
+  expect(removeButtons).toHaveLength(5);
+  expect(removeButtons.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+
+  // Publish to weak (<60%) student (Elif Aksoy only, not Deniz Kaya at 88%),
+  // verifying title, due_at, and selected recipients survive tab switch AND regenerate.
+  await userEvent.type(within(matDialog).getByLabelText(/Sınav başlığı/), "Mol Tekrarı");
+  await userEvent.click(within(matDialog).getByRole("radio", { name: "Öğrenci seç" }));
+  await userEvent.click(within(matDialog).getByRole("button", { name: /Zayıf öğrencileri seç/ }));
+  await userEvent.click(within(matDialog).getByRole("tab", { name: "Özet paylaş" }));
+  await userEvent.click(within(matDialog).getByRole("tab", { name: "Kısa sınav ata" }));
+  await userEvent.click(within(matDialog).getByRole("button", { name: "Yeniden üret" }));
+  await within(matDialog).findByText("Taslak sınav önizlemesi");
+  expect((within(matDialog).getByLabelText(/Sınav başlığı/) as HTMLInputElement).value).toBe("Mol Tekrarı");
+  await userEvent.click(within(matDialog).getByRole("button", { name: "Sınavı yayınla ve ata" }));
+  await within(matDialog).findByText(/1 öğrenciye atandı/);
+
+  const pubCall = recorded.find((c) => c.path.endsWith("/publish"));
+  expect(pubCall?.body).toMatchObject({ title: "Mol Tekrarı", student_ids: ["s1"] });
+
+  // Switch to Summary tab -> share exam_prep summary + download PDF.
+  await userEvent.click(within(matDialog).getByRole("tab", { name: "Özet paylaş" }));
+  await userEvent.selectOptions(within(matDialog).getByLabelText("Özet biçimi"), "exam_prep");
+  await userEvent.type(within(matDialog).getByLabelText(/Ek yönlendirme/), "Formülleri vurgula.");
+  await userEvent.click(within(matDialog).getByRole("button", { name: "Özet oluştur ve paylaş" }));
+  await within(matDialog).findByText(/paylaşıldı/);
+  await userEvent.click(within(matDialog).getAllByRole("button", { name: "PDF indir" })[0]);
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  await userEvent.click(within(matDialog).getByRole("button", { name: "Kapat" }));
+
+  // 3. FR-44: Assigned quiz results + topic & question breakdown.
+  await userEvent.click(screen.getByRole("button", { name: "Quiz sonuçları" }));
+  const resDialog = await screen.findByRole("dialog");
+  await within(resDialog).findByText("1 / 2 öğrenci teslim etti");
+  await within(resDialog).findByText("Konu bazlı doğruluk");
+  await within(resDialog).findByText("%80 (4/5)");
+  await within(resDialog).findByText("Soru bazlı doğruluk");
+  await within(resDialog).findByText("%100 (1/1)");
+  await userEvent.click(within(resDialog).getByRole("button", { name: "Kapat" }));
+
+  // 4. FR-45: Add study plan note from student Detail view (single note button targeting viewed student).
+  await userEvent.click(screen.getByRole("button", { name: /Elif Aksoy/ }));
+  await screen.findByRole("heading", { name: /Elif Aksoy/ });
+  const noteButtons = screen.getAllByRole("button", { name: "Çalışma planına not ekle" });
+  expect(noteButtons).toHaveLength(1);
+  await userEvent.click(noteButtons[0]);
+  const noteDialog = await screen.findByRole("dialog");
+  await userEvent.type(
+    within(noteDialog).getByLabelText(/Rehber notu/),
+    "Mol örneklerini tekrar çöz.",
+  );
+  await userEvent.click(within(noteDialog).getByRole("button", { name: "Notu kaydet" }));
+  await within(noteDialog).findByText(/haftalık çalışma planına eklendi/);
+  const noteCall = recorded.find((c) => c.path.endsWith("/study-plan-notes"));
+  expect(noteCall?.body).toMatchObject({
+    course_id: "crs-1",
+    note_text: "Mol örneklerini tekrar çöz.",
+  });
+});

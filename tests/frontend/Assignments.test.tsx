@@ -94,4 +94,11 @@ test("teacher transfer warns that the students remain", async () => {
   await userEvent.click(screen.getByText("Kaydet"));
   await screen.findByText("Değişiklik kaydedildi.");
   expect(writes[0].url).toMatch(/teachers\/t\/administrator$/);
+
+  // access-privacy.md §7.4: deleting a teacher warns about shared sources & quiz assignments.
+  await userEvent.click(screen.getByRole("button", { name: "Örnek Öğretmen hesabını sil" }));
+  await screen.findByText(
+    /paylaştığı kaynaklar, özetler, sınav atamaları ve çalışma planı notları silinecek/,
+  );
+  await userEvent.click(screen.getByText("Vazgeç"));
 });

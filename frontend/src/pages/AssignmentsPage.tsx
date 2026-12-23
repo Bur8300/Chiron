@@ -245,7 +245,11 @@ export function AssignmentsPage() {
                     role="group"
                     aria-label={c.deleteLabel(person.full_name)}
                   >
-                    <p>{c.deleteNote(person.full_name)}</p>
+                    <p>
+                      {teachers
+                        ? c.deleteTeacherNote(person.full_name)
+                        : c.deleteNote(person.full_name)}
+                    </p>
                     <div className="mt-2 flex flex-wrap gap-5">
                       <button
                         className="text-button"
