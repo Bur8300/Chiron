@@ -66,7 +66,7 @@ export function AppShell({ role }: { role: Role }) {
       <a className="skip-link" href="#main-content">
         {tr.skip}
       </a>
-      <aside className="sidebar">
+      <header className="sidebar">
         <div className="sidebar-top">
           <Link className="brand-link" to={roleHome[role]}>
             <Brand />
@@ -114,7 +114,7 @@ export function AppShell({ role }: { role: Role }) {
             </NavLink>
           </nav>
         </div>
-      </aside>
+      </header>
       <div className="workspace-body min-w-0">
         <main id="main-content" tabIndex={-1}>
           <Outlet />
