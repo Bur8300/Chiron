@@ -1,0 +1,7 @@
+{
+  "extends": "../frontend/tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../frontend/node_modules/.tmp/tsconfig.e2e-tests.tsbuildinfo"
+  },
+  "include": ["./**/*.ts"]
+}

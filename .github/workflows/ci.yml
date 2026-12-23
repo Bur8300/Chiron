@@ -166,6 +166,26 @@ jobs:
       - run: >-
           docker run --rm --user root -e CI=true -v "$PWD/tests/backend:/tests"
           chiron sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
+      # The main flows in a browser on this image, with a real database and worker (WBS-10.5).
+      # Only EVREN is a fake, so the job needs no key.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      # Traces, screenshots and the logs of the containers. Keep them for 30 days.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-results
+          path: tests/e2e/results/
+          retention-days: 30
 
   # Deploy main to GCP after all checks pass (NFR-25, deployment design section 9).
   # It runs only when the repository variables of infra/README.md exist. Until the GCP project
