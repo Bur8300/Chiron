@@ -131,7 +131,7 @@ So Chiron can stop `gemma-4-31b` before a long summary is complete. The job then
 
 Burak increased the limit to 90 seconds in #239. Section 3.2 has the third run with this limit.
 
-**Decision of the team.** A time-out of EVREN counts for NFR-21 (Burak, 22.12.2026). So the result stays "failed" for now. No compile failed, but only 3 summaries came to the compile in this run. That is too few to show that the PDF step meets 95%.
+**Decision of the team.** A time-out of EVREN counts for NFR-21 (Burak, 22.12.2026). So the result of the first run stays "failed". No compile failed, but only 3 summaries came to the compile in this run. That is too few to show that the PDF step meets 95%.
 
 ### 3.1 Second run of the summaries
 
@@ -215,7 +215,7 @@ The fourth run started 30 new summaries on Wednesday, 23 December 2026, 15:54 to
 
 **The failed job.** `tarih9-1-detailed` failed after 120 seconds. `gemma-4-31b` and then `deepseek-v4.1-flash` had a time-out.
 
-**Cause of the better result.** EVREN sent no `429` in this run. In the third run, it sent 27. So the new rule of #244 did not start, and this run does not show its effect. The answers of `gemma-4-31b` were also faster: the median time from the start of the job to the answer was 37.0 seconds, and 67.4 seconds in the third run. The probable cause is a lower load of EVREN. We did not measure this load.
+**Cause of the better result.** EVREN sent no `429` in this run. In the third run, it sent 27. So the new rule of #244 did not start, and this run does not show its effect. The answers of `gemma-4-31b` were also faster: the median time from the start of the job to the answer was 37.0 seconds (29 answers), and 67.4 seconds in the third run (6 answers). The probable cause is a lower load of EVREN. We did not measure this load.
 
 **Effect of the 90 seconds.** Three answers came 65.0 to 86.3 seconds after the start of the job. The old limit of 60 seconds would stop these requests. Two more answers came after about 61 seconds, so they are near the old limit.
 
