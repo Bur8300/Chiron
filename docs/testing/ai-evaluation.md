@@ -5,18 +5,18 @@
 | Activity | WBS-10.2; issues #87 and #88 |
 | Owners | Berkay Türk (question set, script), Metin Furkan Amarat (run, results) |
 | Requirements | NFR-20, NFR-21. Also information for FR-19 and NFR-09. |
-| Date | Tuesday, 22 December 2026, 19:55 to 20:21 (`Europe/Istanbul`). Second run of the summaries: section 3.1. Third run: section 3.2. |
-| Status | Reviewed. Metin read 10 answers (section 2.4). Burak approved the first two runs (#139), and Berkay approved the third run (#242). A fourth run of the summaries follows after #244. |
+| Date | Tuesday, 22 December 2026, 19:55 to 20:21 (`Europe/Istanbul`). Second run of the summaries: section 3.1. Third run: section 3.2. Fourth run: section 3.3. |
+| Status | Reviewed. Metin read 10 answers (section 2.4). Burak approved the first two runs (#139), and Berkay approved the third run (#242). The fourth run is in section 3.3. |
 
 ## 1. Result
 
 | Requirement | Limit | Result | Status |
 |---|---|---|---|
 | NFR-20: answers that cite a correct source passage | At least 80% | 47 of 50 (94.0%) | **Passed** |
-| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%). Second run: 7 of 30 (23.3%), section 3.1. Third run, with 90 seconds for a request: 7 of 30 (23.3%), section 3.2 | **Failed** |
+| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%). Second run: 7 of 30 (23.3%), section 3.1. Third run, with 90 seconds for a request: 7 of 30 (23.3%), section 3.2. Fourth run: 29 of 30 (96.7%), section 3.3 | **Passed in run 4, failed in runs 1 to 3** |
 
 - The first four questions failed on the first try and were correct on the second try (section 2.3). Without the second try, the result of NFR-20 is 43 of 50 (86.0%). This also passes.
-- No summary failed in the PDF compile. 25 of the 27 failed summaries got no complete answer from EVREN in time. A clock error of the test computer stopped the other two (section 3).
+- No summary failed in the PDF compile in the four runs. In the first run, 25 of the 27 failed summaries got no complete answer from EVREN in time. A clock error of the test computer stopped the other two (section 3).
 - The application refused all 10 off-topic questions (FR-19).
 
 ### Conditions
@@ -24,7 +24,7 @@
 | Item | Value |
 |---|---|
 | Script | `tests/evaluation/run_evaluation.py`, commit `b89e0b2` |
-| Application | Production image (`infra/Dockerfile`) of commit `01588a3`. It does not have #230 and #234. The third run of the summaries used commit `e5ce61a` (section 3.2). |
+| Application | Production image (`infra/Dockerfile`) of commit `01588a3`. It does not have #230 and #234. The third run of the summaries used commit `e5ce61a` (section 3.2), and the fourth run used commit `9177388` (section 3.3). |
 | Computer | A local computer, not the deployed system |
 | Questions | `deepseek-v4.1-flash`, then `gemma-4-31b`. `deepseek-v4.1-flash` wrote all 49 answers. |
 | Summaries | `gemma-4-31b`, then `deepseek-v4.1-flash` |
@@ -193,6 +193,38 @@ A time-out comes after 90 seconds, or earlier when the job has less time left.
 
 **Limits.** The first two runs were in the evening, and this run was in the afternoon. So the load of EVREN can be different. We compared the clock of Docker with the clock of the computer about every 15 seconds. The difference was 1 second or less.
 
+### 3.3 Fourth run of the summaries, with new rounds for busy models
+
+The fourth run started 30 new summaries on Wednesday, 23 December 2026, 15:54 to 16:05. It did not repeat the questions.
+
+| Item | Value |
+|---|---|
+| Application | Production image of `main`, commit `9177388`. The only change after the third run is #244. |
+| New rule | A summary job asks the busy models again after a `429` ([gateway design](../design/gateway.md), section 4.5) |
+| Limits | 90 seconds for a request and 120 seconds for a job, not changed |
+| Script, sources, settings and load | The same as in the first three runs |
+
+| Style | PDF | `timeout` | `ai_unavailable` |
+|---|---|---|---|
+| Quick review | 10 | 0 | 0 |
+| Detailed | 9 | 1 | 0 |
+| Exam preparation | 10 | 0 | 0 |
+| **Total** | **29 (96.7%)** | **1** | **0** |
+
+**NFR-21 passed in this run.** The limit of 95% needs 29 of 30 summaries, so one more failure would fail NFR-21. The 29 PDFs took 17.5 to 87.5 seconds. No PDF compile failed. In the four runs together, 46 of 120 summaries became PDFs (38.3%).
+
+**The failed job.** `tarih9-1-detailed` failed after 120 seconds. `gemma-4-31b` and then `deepseek-v4.1-flash` had a time-out.
+
+**Cause of the better result.** EVREN sent no `429` in this run. In the third run, it sent 27. So the new rule of #244 did not start, and this run does not show its effect. The answers of `gemma-4-31b` were also faster: the median time from the start of the job to the answer was 37.0 seconds, and 67.4 seconds in the third run. The probable cause is a lower load of EVREN. We did not measure this load.
+
+**Effect of the 90 seconds.** Three answers came 65.0 to 86.3 seconds after the start of the job. The old limit of 60 seconds would stop these requests. Two more answers came after about 61 seconds, so they are near the old limit.
+
+| Model | Answers | Input tokens | Output tokens |
+|---|---|---|---|
+| `gemma-4-31b` | 29 | 346,874 | 41,867 |
+
+**Limits.** The difference between the clock of Docker and the clock of the computer was 1 second or less. The result can be different when EVREN is busy.
+
 ## 4. Tokens
 
 | Purpose | Model | Answers | Input tokens | Output tokens |
@@ -205,8 +237,10 @@ The table is for the first run. It has only the requests with a complete answer.
 
 ## 5. Limits and open points
 
-- NFR-21 failed in all three runs. The team must decide about the limit of a job (NFR-18) and about the `429` answers of EVREN (section 3.2).
-- One run of the questions and three runs of the summaries, on two days. The results change with the load of EVREN.
+- NFR-21 passed in the fourth run and failed in the first three runs. The result depends on the load of EVREN.
+- The effect of #244 is not measured, because EVREN sent no `429` in the fourth run (section 3.3).
+- The limit of a job stays 120 seconds (NFR-18; Burak, 23.12.2026).
+- One run of the questions and four runs of the summaries, on two days. The results change with the load of EVREN.
 - Three sources and 50 questions. The questions are short and ask for facts.
 - A team member read 10 of the 50 answers, not all of them.
 - One page of the first part of Tarih 9 (page 39 of the file) could not be read and was skipped. No question expects this page.
