@@ -42,6 +42,7 @@ Write "Passed", "Failed" or "Not run" for each step. Open an issue for each fail
 | Step | Android | iOS |
 |---|---|---|
 | Phone and system version | | |
+| Android System WebView version (NFR-16: Chrome 111 or later) | | Not applicable |
 | Commit and date | | |
 | 1 | Not run | Not run |
 | 2 | Not run | Not run |

@@ -71,6 +71,8 @@ def write_quiz(prompt: str) -> str:
                     "text": f"Test sorusu {number}?",
                     "topic_ref": "T1",
                     "passage_ref": "P1",
+                    # PR #233 needs each difficulty in a quiz. The parser before it ignores this.
+                    "difficulty": ("easy", "medium", "hard")[number % 3],
                     "options": [{"text": text, "is_correct": ok} for text, ok in options],
                 }
                 for number in range(1, count + 1)
