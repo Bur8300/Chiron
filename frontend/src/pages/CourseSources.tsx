@@ -3,6 +3,11 @@ import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
+import { registerBackHandler } from "../mobile/back-stack";
+import {
+  contentTypeForFileName,
+  NativeFileOpenError,
+} from "../mobile/files";
 
 type Source = components["schemas"]["Source"];
 const copy = tr.library;
@@ -21,7 +26,7 @@ export function CourseSources({
   courseId: string;
   manage: boolean;
 }) {
-  const { api } = useAuth();
+  const { api, mobile } = useAuth();
   const [sources, setSources] = useState<Source[]>();
   const [attempt, setAttempt] = useState(0);
   const [offline, setOffline] = useState(false);
@@ -51,6 +56,29 @@ export function CourseSources({
       });
     return () => current.abort();
   }, [api, courseId, attempt]);
+
+  useEffect(() => {
+    if (!confirm) return;
+    return registerBackHandler(() => {
+      setConfirm(undefined);
+      return true;
+    });
+  }, [confirm]);
+
+  useEffect(() => {
+    const onSync = () => {
+      if (offline || sources?.some((s) => s.status === "processing")) {
+        setOffline(false);
+        setAttempt((n) => n + 1);
+      }
+    };
+    window.addEventListener("chiron:reconnect", onSync);
+    window.addEventListener("chiron:resume", onSync);
+    return () => {
+      window.removeEventListener("chiron:reconnect", onSync);
+      window.removeEventListener("chiron:resume", onSync);
+    };
+  }, [offline, sources]);
 
   function reload() {
     setSources(undefined);
@@ -162,13 +190,25 @@ export function CourseSources({
         setMessage(copy.downloadError);
         return;
       }
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(data);
-      link.download = source.file_name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    } catch {
-      setMessage(copy.downloadError);
+      if (mobile.files) {
+        await mobile.files.openDownloadedFile(
+          source.file_name,
+          contentTypeForFileName(source.file_name),
+          data,
+        );
+      } else {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(data);
+        link.download = source.file_name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+    } catch (err) {
+      if (err instanceof NativeFileOpenError && err.code === "no_viewer") {
+        setMessage(tr.mobile.noPdfViewer);
+      } else {
+        setMessage(copy.downloadError);
+      }
     } finally {
       setBusy(undefined);
     }
