@@ -71,6 +71,8 @@ sequenceDiagram
 
 The gateway stops one request after 90 seconds ([gateway.md](gateway.md), section 8.5). The corrective request (section 3.2) needs 35 seconds, also for a quiz. So a job can make it only when the first answer comes in about 80 seconds or less. After that, an invalid answer fails with `invalid_ai_output`.
 
+If all models are busy (`429`), the gateway waits and asks them again while the job has time ([gateway.md](gateway.md), section 4.5). The job then has less time for the answer, the correction and the PDF.
+
 For a summary with selected topics, the search can take up to 20 seconds (section 3.3). Then less time is left for the other steps.
 
 ### 1.2 Standard error codes and retry (`FR-25`)
