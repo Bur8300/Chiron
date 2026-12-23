@@ -48,6 +48,7 @@ class StudyPlanNoteOut(BaseModel):
     teacher_id: uuid.UUID
     teacher_name: str
     course_id: uuid.UUID
+    topic_id: uuid.UUID | None = None
     week_start: date
     note_text: str
     created_at: datetime
@@ -80,6 +81,7 @@ class UpdateStudyStepRequest(BaseModel):
 
 class CreateStudyPlanNoteRequest(BaseModel):
     course_id: uuid.UUID
+    topic_id: uuid.UUID | None = None
     week_start: date
     note_text: str = Field(min_length=1, max_length=500)
 
@@ -145,6 +147,7 @@ async def create_study_plan_note(
         teacher,
         student_id,
         course_id=body.course_id,
+        topic_id=body.topic_id,
         week_start=body.week_start,
         note_text=body.note_text,
     )

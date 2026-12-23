@@ -1262,12 +1262,27 @@ def test_v2_hour_cap_maintenance_adherence_feedback_and_teacher_notes(
             ).status_code
             == 404
         )
-        # Assigned teacher & own subject -> 201 and visible on student plan.
+        # Topic from another course -> 404.
+        assert (
+            client.post(
+                f"/api/v1/teacher/students/{s_weak}/study-plan-notes",
+                headers=bearer(teacher_kim, "teacher"),
+                json={
+                    "course_id": str(crs_kim),
+                    "topic_id": str(t_f1),
+                    "week_start": "2026-11-16",
+                    "note_text": "Yanlış dersin konusu",
+                },
+            ).status_code
+            == 404
+        )
+        # Assigned teacher & own subject (+ valid optional topic_id) -> 201 and visible on plan.
         r_note = client.post(
             f"/api/v1/teacher/students/{s_weak}/study-plan-notes",
             headers=bearer(teacher_kim, "teacher"),
             json={
                 "course_id": str(crs_kim),
+                "topic_id": str(t_k1),
                 "week_start": "2026-11-16",
                 "note_text": "Kimya 1 sorularına öncelik verelim.",
             },
@@ -1276,11 +1291,13 @@ def test_v2_hour_cap_maintenance_adherence_feedback_and_teacher_notes(
         note_body = r_note.json()
         assert note_body["teacher_name"] == "Ayşe Yılmaz"
         assert note_body["course_id"] == str(crs_kim)
+        assert note_body["topic_id"] == str(t_k1)
         p1_with_note = client.get(
             "/api/v1/study-plans/current", headers=bearer(s_weak, "student")
         ).json()
         assert len(p1_with_note["notes"]) == 1
         assert p1_with_note["notes"][0]["note_text"] == "Kimya 1 sorularına öncelik verelim."
+        assert p1_with_note["notes"][0]["topic_id"] == str(t_k1)
 
         # 4. Run Week 2: unfinished topics from Week 1 (Fizik 1, Mat 1) jump ahead of Kimya 1.
         monkeypatch.setattr(planner_service, "_utcnow", lambda: w2)

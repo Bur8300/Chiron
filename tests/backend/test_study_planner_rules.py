@@ -740,13 +740,14 @@ def test_v2_study_plan_routes_auth_validation_and_responses(
         del session, sid
         return {"weekly_hour_cap": weekly_hour_cap}
 
-    async def fake_note(session, teacher, sid, *, course_id, week_start, note_text):
+    async def fake_note(session, teacher, sid, *, course_id, topic_id=None, week_start, note_text):
         del session, sid
         return {
             "id": note_id,
             "teacher_id": teacher.id,
             "teacher_name": f"{teacher.first_name} {teacher.last_name}",
             "course_id": course_id,
+            "topic_id": topic_id,
             "week_start": week_start,
             "note_text": note_text,
             "created_at": now,
@@ -837,6 +838,7 @@ def test_v2_study_plan_routes_auth_validation_and_responses(
                 f"/api/v1/teacher/students/{student_id}/study-plan-notes",
                 json={
                     "course_id": str(course_id),
+                    "topic_id": str(_uid(101)),
                     "week_start": "2026-11-16",
                     "note_text": "Mol konusundaki örnek soruları birlikte inceleyelim.",
                 },
@@ -845,6 +847,7 @@ def test_v2_study_plan_routes_auth_validation_and_responses(
             body = r_note.json()
             assert body["teacher_id"] == str(teacher_id)
             assert body["course_id"] == str(course_id)
+            assert body["topic_id"] == str(_uid(101))
             assert body["week_start"] == "2026-11-16"
             assert_matches_schema(body, "StudyPlanNote")
     finally:

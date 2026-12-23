@@ -33,6 +33,7 @@ from app.db.models import (
     StudyPlanNote,
     StudyPlanStep,
     Topic,
+    Unit,
     User,
 )
 from app.db.session import session_factory
@@ -728,6 +729,7 @@ async def _serialize_plans(
                 "teacher_id": teacher.id,
                 "teacher_name": f"{teacher.first_name} {teacher.last_name}",
                 "course_id": note.course_id,
+                "topic_id": note.topic_id,
                 "week_start": plan_by_id[note.plan_id].week_start,
                 "note_text": note.note_text,
                 "created_at": note.created_at,
@@ -910,6 +912,7 @@ async def create_study_plan_note(
     student_id: uuid.UUID,
     *,
     course_id: uuid.UUID,
+    topic_id: uuid.UUID | None = None,
     week_start: date,
     note_text: str,
 ) -> dict[str, Any]:
@@ -934,6 +937,15 @@ async def create_study_plan_note(
     if assigned is None:
         raise ProblemError(404, "not_found", "Öğrenci bulunamadı.")
 
+    if topic_id is not None:
+        valid_topic = await session.scalar(
+            select(Topic.id)
+            .join(Unit, Unit.id == Topic.unit_id)
+            .where(Topic.id == topic_id, Unit.course_id == course_id)
+        )
+        if valid_topic is None:
+            raise ProblemError(404, "not_found", "Konu bulunamadı.")
+
     plan = await session.scalar(
         select(StudyPlan).where(
             StudyPlan.student_id == student_id,
@@ -948,7 +960,7 @@ async def create_study_plan_note(
         plan_id=plan.id,
         teacher_id=teacher.id,
         course_id=course_id,
-        topic_id=None,
+        topic_id=topic_id,
         note_text=note_text.strip(),
     )
     session.add(note)
@@ -959,6 +971,7 @@ async def create_study_plan_note(
         "teacher_id": teacher.id,
         "teacher_name": f"{teacher.first_name} {teacher.last_name}",
         "course_id": note.course_id,
+        "topic_id": note.topic_id,
         "week_start": plan.week_start,
         "note_text": note.note_text,
         "created_at": note.created_at,
