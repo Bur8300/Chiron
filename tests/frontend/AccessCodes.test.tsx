@@ -1,0 +1,203 @@
+import "./dialog";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import App from "../../frontend/src/App";
+
+// One-time codes for students and teachers (FR-02, FR-07, UI-08, UI-09, #195).
+const chem = { id: "c", name: "Kimya" };
+const elif = { id: "s1", full_name: "Elif Aksoy", class_name: "10-A" };
+const can = { id: "s2", full_name: "Can Demir", class_name: "10-B" };
+const code = (id: string, name: string, value: string, purpose = "activation") => ({
+  user_id: id,
+  portal_id: "OGR-" + id,
+  full_name: name,
+  purpose,
+  code: value,
+  expires_at: "2027-01-06T09:00:00Z",
+});
+const tree = {
+  administrators: [],
+  teachers: [{ id: "t1", full_name: "Murat Ercan", subject: chem, students: [elif] }],
+  unassigned_students: [{ ...can, subjects: [] }],
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function mount(role: "teacher" | "administrator", path: string, answer: () => Response) {
+  const writes: Request[] = [];
+  vi.stubGlobal("scrollTo", vi.fn());
+  const fetch = vi.fn(async (r: Request) => {
+    const url = new URL(r.url);
+    if (url.pathname.endsWith("/refresh"))
+      return Response.json({ access_token: "test", token_type: "bearer", expires_in: 900 });
+    if (url.pathname.endsWith("/me"))
+      return Response.json({
+        id: "staff",
+        portal_id: "mock",
+        role,
+        full_name: "Test",
+        subject: role === "teacher" ? chem : undefined,
+      });
+    if (r.method === "POST") {
+      writes.push(r.clone());
+      return answer();
+    }
+    if (url.pathname.endsWith("/assignments")) return Response.json(tree);
+    return Response.json([elif, can].map((student) => ({ student, topics: [] })));
+  });
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App fetch={fetch} />
+    </MemoryRouter>,
+  );
+  return writes;
+}
+const students = "/ogretmen/ogrenciler";
+const accounts = "/yonetici/hesaplar";
+const problem = (status: number, error: string, detail: string) => () =>
+  new Response(JSON.stringify({ type: "about:blank", title: "x", status, code: error, detail }), {
+    status,
+    headers: { "Content-Type": "application/problem+json" },
+  });
+
+async function openFor(name: string) {
+  const row = (await screen.findByRole("button", { name: new RegExp(name) })).closest("tr")!;
+  await userEvent.click(within(row).getByRole("button", { name: "Kod üret" }));
+  return screen.getByRole("dialog", { name: "Tek kullanımlık kod" });
+}
+
+test("a teacher issues an activation code for one student", async () => {
+  const writes = mount("teacher", students, () =>
+    Response.json(code("s1", "Elif Aksoy", "K7M2-QX9P"), { status: 201 }),
+  );
+  const dialog = await openFor("Elif Aksoy");
+  within(dialog).getByText(/Elif Aksoy/);
+  // Nothing is sent before the teacher confirms: a new code stops the old one.
+  within(dialog).getByText(/kullanılmamış eski kodlar geçersiz olur/);
+  expect(writes).toHaveLength(0);
+
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  await within(dialog).findByText("K7M2-QX9P");
+  within(dialog).getByText("OGR-s1");
+  within(dialog).getByText(/yalnızca şimdi gösterilir/);
+  within(dialog).getByText(/6 Ocak 2027/);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].url).toMatch(/\/api\/v1\/users\/s1\/access-codes$/);
+  expect(await writes[0].json()).toEqual({ purpose: "activation" });
+});
+
+test("a teacher issues a password reset code", async () => {
+  const writes = mount("teacher", students, () =>
+    Response.json(code("s1", "Elif Aksoy", "AAAA-2222", "password_reset"), { status: 201 }),
+  );
+  const dialog = await openFor("Elif Aksoy");
+  await userEvent.click(within(dialog).getByRole("radio", { name: /Şifre sıfırlama/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  await within(dialog).findByText("AAAA-2222");
+  expect(await writes[0].json()).toEqual({ purpose: "password_reset" });
+});
+
+test("the wrong purpose shows the reason and the other purpose still works", async () => {
+  let first = true;
+  const writes = mount("teacher", students, () => {
+    if (!first)
+      return Response.json(code("s1", "Elif Aksoy", "BBBB-3333", "password_reset"), { status: 201 });
+    first = false;
+    return problem(409, "account_already_active", "Bu hesap zaten etkin.")();
+  });
+  const dialog = await openFor("Elif Aksoy");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("Bu hesap zaten etkin.");
+  await userEvent.click(within(dialog).getByRole("radio", { name: /Şifre sıfırlama/ }));
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  await within(dialog).findByText("BBBB-3333");
+  expect(writes).toHaveLength(2);
+});
+
+test("a lost answer tells that a code can exist", async () => {
+  mount("teacher", students, () => {
+    throw new TypeError("network");
+  });
+  const dialog = await openFor("Elif Aksoy");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toMatch(/Yanıt alınamadı/);
+});
+
+test("a teacher issues codes only for the selected class", async () => {
+  const writes = mount("teacher", students, () =>
+    Response.json([code("s2", "Can Demir", "CCCC-4444")], { status: 201 }),
+  );
+  await userEvent.selectOptions(await screen.findByLabelText("Sınıf"), "10-B");
+  await userEvent.click(screen.getByRole("button", { name: "Toplu aktivasyon kodu üret" }));
+  const dialog = screen.getByRole("dialog", { name: "Toplu aktivasyon kodu" });
+  within(dialog).getByText(/10-B/);
+  expect(within(dialog).queryByRole("radio")).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodları üret" }));
+  await within(dialog).findByText("CCCC-4444");
+  expect(writes[0].url).toMatch(/\/api\/v1\/users\/access-codes\/bulk$/);
+  expect(await writes[0].json()).toEqual({ purpose: "activation", user_ids: ["s2"] });
+});
+
+test("a class without inactive accounts gets a clear answer", async () => {
+  mount("teacher", students, () => Response.json([], { status: 201 }));
+  await userEvent.click(await screen.findByRole("button", { name: "Toplu aktivasyon kodu üret" }));
+  const dialog = screen.getByRole("dialog", { name: "Toplu aktivasyon kodu" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodları üret" }));
+  await within(dialog).findByText(/etkinleştirilmeyi bekleyen hesap yok/);
+  expect(within(dialog).queryByRole("table")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Yazdır" })).toBeNull();
+});
+
+test("the codes can be copied and printed, and closing removes them", async () => {
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const print = vi.fn();
+  vi.stubGlobal("print", print);
+  mount("teacher", students, () =>
+    Response.json(
+      [code("s1", "Elif Aksoy", "DDDD-5555"), code("s2", "Can Demir", "EEEE-6666")],
+      { status: 201 },
+    ),
+  );
+  await user.click(await screen.findByRole("button", { name: "Toplu aktivasyon kodu üret" }));
+  await user.click(screen.getByRole("button", { name: "Kodları üret" }));
+  await screen.findByText("DDDD-5555");
+  await user.click(screen.getByRole("button", { name: "Kopyala" }));
+  await screen.findByText("Kopyalandı");
+  expect(write).toHaveBeenCalledWith(
+    "Elif Aksoy\tOGR-s1\tDDDD-5555\nCan Demir\tOGR-s2\tEEEE-6666",
+  );
+  write.mockRejectedValueOnce(new Error("denied"));
+  await user.click(screen.getByRole("button", { name: "Kopyala" }));
+  await screen.findByText(/Kopyalanamadı/);
+  await user.click(screen.getByRole("button", { name: "Yazdır" }));
+  expect(print).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Kapat" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("DDDD-5555")).toBeNull();
+});
+
+test("an administrator issues codes for a teacher and for all students", async () => {
+  const writes = mount("administrator", accounts, () =>
+    Response.json([code("s1", "Elif Aksoy", "FFFF-7777")], { status: 201 }),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Toplu aktivasyon kodu üret" }));
+  await userEvent.click(screen.getByRole("button", { name: "Kodları üret" }));
+  await screen.findByText("FFFF-7777");
+  expect(await writes[0].json()).toEqual({ purpose: "activation", user_ids: ["s1", "s2"] });
+  await userEvent.click(screen.getByRole("button", { name: "Kapat" }));
+
+  await userEvent.click(screen.getByRole("tab", { name: "Öğretmenler" }));
+  await userEvent.click(screen.getByRole("button", { name: "Kod üret" }));
+  const dialog = screen.getByRole("dialog", { name: "Tek kullanımlık kod" });
+  within(dialog).getByText(/Murat Ercan/);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  expect(writes[1].url).toMatch(/\/users\/t1\/access-codes$/);
+});

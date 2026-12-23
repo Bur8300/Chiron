@@ -35,6 +35,6 @@ CI runs the tests in the `image` job.
 
 ## Not in these tests
 
-- **Pages that are not built:** the source upload and the plan note of the teacher, the one-time codes, the ticks of the plan steps (#195) and the conversations (#192). The test gets the one-time codes from the API. Add each flow in the PR of its page.
+- **Pages that are not built:** the source upload and the plan note of the teacher, the ticks of the plan steps (#195) and the conversations (#192). Add each flow in the PR of its page.
 - **The native application:** see the [phone check](../../docs/testing/native-app-check.md).
 - **Phone screens:** `tests/mobile/browser/` checks them with a mocked API.

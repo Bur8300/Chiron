@@ -46,3 +46,20 @@ The teacher view and the table view follow the HTML prototype of the same packag
 
 This issue covers the two read-only dashboards. Account and assignment changes use a separate route.
 See the [validation record](../testing/dashboard-pages.md) for integration checks.
+
+## One-time codes (FR-02, UI-08, UI-09, #195)
+
+Teachers and administrators issue one-time codes in a dialog (`AccessCodeDialog.tsx`).
+
+| Page | Button | Codes for |
+|---|---|---|
+| Student dashboard | `Kod üret` in each row | One student: activation or password reset |
+| Student dashboard | `Toplu aktivasyon kodu üret` | The students of the selected class. With no class filter, all students of the list |
+| Accounts | `Kod üret` for each person | One student or teacher: activation or password reset |
+| Accounts | `Toplu aktivasyon kodu üret` | All students or all teachers, as in the selected tab |
+
+- **Confirmation:** the dialog sends the request only after `Kodu üret`, because a new code stops the unused codes of the same purpose.
+- **Purpose:** the lists of the API do not show if an account is active. So the user selects the purpose. For the wrong purpose, the dialog shows the message of the API (`409`).
+- **Class:** the page sends `user_ids` and not `class_id`, because the student list has only the name of the class. The API leaves out active accounts and persons outside the scope of the caller (FR-07).
+- **Codes:** the API shows a code only once. The codes stay only in the memory of the dialog, and they are gone after `Kapat`. The user can copy or print them.
+- **Print:** the printed page has only the names, the portal IDs, the codes and the last day of use.
