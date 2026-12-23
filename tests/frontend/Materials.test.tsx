@@ -1,5 +1,5 @@
 import "./dialog";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -97,7 +97,7 @@ test("summary creation uses ready sources and polls to completion", async () => 
   await userEvent.click(screen.getByLabelText("Not.pdf"));
   await userEvent.click(send);
   await screen.findByText("Sırada");
-  expect(body).toEqual({ source_ids: ["a"] });
+  expect(body).toEqual({ source_ids: ["a"], style: "detailed" });
   await screen.findByText("PDF indir", {}, { timeout: 5000 });
 });
 test("retry targets the failed job", async () => {
@@ -194,6 +194,35 @@ test("a saved result keeps its score and remaining citations after deletion", as
   screen.getByText("Silinmiş kaynak");
   expect(screen.getAllByRole("button", { name: /Not.pdf.*4/ })).toHaveLength(4);
   expect(screen.queryByText("Sınavı gönder")).toBeNull();
+});
+
+test("a scoped summary sends the chosen topics, style and prompt", async () => {
+  let body: unknown;
+  mount("ozetler", async (r) => {
+    if (r.url.endsWith("/courses/c"))
+      return { units: [{ topics: [{ id: "t", name: "Mol" }] }] };
+    if (r.method === "POST") {
+      body = await r.json();
+      return item;
+    }
+    return [];
+  });
+  await userEvent.click(await screen.findByLabelText("Not.pdf"));
+  await userEvent.click(await screen.findByRole("button", { name: "Mol" }));
+  await userEvent.click(screen.getByRole("button", { name: "Hızlı tekrar" }));
+  await userEvent.type(
+    screen.getByRole("textbox", { name: /Ek yönerge/ }),
+    "Örnek ver",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Özet oluştur" }));
+  await waitFor(() =>
+    expect(body).toEqual({
+      source_ids: ["a"],
+      style: "quick_review",
+      topic_ids: ["t"],
+      custom_prompt: "Örnek ver",
+    }),
+  );
 });
 
 test("assigned quizzes come first and count only outstanding assignments", async () => {

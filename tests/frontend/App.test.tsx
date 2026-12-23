@@ -1,3 +1,4 @@
+import "./dialog";
 import { StrictMode } from "react";
 import {
   cleanup,
@@ -436,6 +437,8 @@ function questions(send: (r: Request) => Response, history = false) {
         text: "Kitaptan alıntı.",
       });
     if (r.method === "POST") return send(r);
+    if (path.endsWith("/conversations"))
+      return new Response(null, { status: 404 });
     const first = history && path.includes("/c/") && !url.search;
     return Response.json({
       items: first ? [reply] : [],
@@ -444,7 +447,7 @@ function questions(send: (r: Request) => Response, history = false) {
   });
 }
 async function submitQuestion() {
-  await screen.findByRole("button", { name: /Kimya.pdf/ });
+  await screen.findByRole("checkbox", { name: /Kimya.pdf/ });
   await userEvent.type(screen.getByLabelText("Sorun"), "Mol nedir?");
   await userEvent.click(screen.getByRole("button", { name: "Gönder" }));
 }
@@ -494,7 +497,10 @@ test("course changes clear history and selected passages", async () => {
     await screen.findByRole("button", { name: /Kimya.pdf.*4/ }),
   );
   await screen.findByText("Kitaptan alıntı.");
-  await userEvent.selectOptions(screen.getByLabelText("Ders"), "d");
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "Ders" }),
+    "d",
+  );
   expect(screen.queryByText("Kitaptan alıntı.")).toBeNull();
   expect(screen.queryByText("Mol nedir?")).toBeNull();
 });
@@ -544,4 +550,55 @@ test("older questions use the course cursor and retain the current page", async 
     fetch.mock.calls.some(([r]) => r.url.endsWith("/c/questions?cursor=older")),
   ).toBe(true);
   expect(screen.getByText("Mol nedir?")).toBeTruthy();
+});
+
+test("password reset sends only the reset code and opens the account", async () => {
+  const fetch = open("/giris", (r) =>
+    r.url.endsWith("/refresh")
+      ? problem()
+      : r.url.endsWith("/reset-password")
+        ? token()
+        : account(),
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("Şifremi unuttum"));
+  const code = screen.getByLabelText("Şifre sıfırlama kodu");
+  await user.click(code);
+  await user.paste("  ABCD-1234  ");
+  expect((code as HTMLInputElement).value).toBe("ABCD-1234");
+  for (const [field, value] of [
+    ["Portal kimliği", "OGR-1001"],
+
+    ["Yeni şifre", "test-password"],
+    ["Şifreyi tekrar yaz", "test-password"],
+  ] as const) {
+    await userEvent.type(screen.getByLabelText(field), value);
+  }
+  await userEvent.click(
+    screen.getByRole("button", { name: "Kod ile sıfırla" }),
+  );
+  await screen.findByRole("link", { name: "Hesabım" });
+  const request = fetch.mock.calls.find(([r]) =>
+    r.url.endsWith("/reset-password"),
+  )?.[0];
+  expect(await request?.clone().json()).toEqual({
+    portal_id: "OGR-1001",
+    client: "web",
+    reset_code: "ABCD-1234",
+    password: "test-password",
+  });
+});
+
+test("Android back dismisses the passage before leaving the conversation", async () => {
+  const { runBackHandlers } = await import(
+    "../../frontend/src/mobile/back-stack"
+  );
+  questions(() => problem(), true);
+  await userEvent.click(
+    await screen.findByRole("button", { name: /Kimya.pdf.*4/ }),
+  );
+  await screen.findByText("Kitaptan alıntı.");
+  expect(runBackHandlers()).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(runBackHandlers()).toBe(false);
 });

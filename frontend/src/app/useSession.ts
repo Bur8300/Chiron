@@ -101,6 +101,7 @@ export function useSession(
     portal_id: string,
     password: string,
     activation_code?: string,
+    reset = false,
   ) {
     const started = ++control.current.generation;
     control.current.request?.abort();
@@ -108,7 +109,9 @@ export function useSession(
     control.current.request = controller;
     const result = await (activation_code === undefined
       ? api.login({ portal_id, password }, controller.signal)
-      : api.activate(
+      : reset
+        ? api.resetPassword({ portal_id, password, reset_code: activation_code }, controller.signal)
+        : api.activate(
           { portal_id, activation_code, password },
           controller.signal,
         ));

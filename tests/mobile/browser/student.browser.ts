@@ -51,11 +51,15 @@ test("student asks a question and opens the cited passage", async ({
   api.signIn("student");
   await page.goto("/ogrenci/dersler");
   await openFromMenu(page, "Soru sor");
+  const rail = page.getByRole("button", { name: /^Kaynaklar ·/ });
+  await rail.tap();
   await page
     .getByRole("combobox", { name: "Ders", exact: true })
     .selectOption("chem-10");
-  // The page selects the ready sources of the course (#176).
-  await expect(page.getByLabel(bookName, { exact: true })).toBeChecked();
+  await rail.tap();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByTitle(bookName).getByRole("checkbox")).toBeChecked();
+  await sheet.getByRole("button", {name: "Tamam"}).tap();
   await page.getByLabel("Sorun", { exact: true }).fill("Mol nedir?");
   await page.getByRole("button", { name: "Gönder", exact: true }).tap();
 
@@ -64,7 +68,7 @@ test("student asks a question and opens the cited passage", async ({
   await citation.tap();
   await expect(page.getByText(passageText)).toBeVisible();
   await expectFitsPhone(page);
-  await citation.tap();
+  await page.getByRole("button", { name: "Kapat" }).tap();
   await expect(page.getByText(passageText)).toBeHidden();
 });
 

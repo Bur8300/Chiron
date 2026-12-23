@@ -449,3 +449,31 @@ test("MOB-04: clear-only secure storage failure still revokes server token, bloc
   expect(retry.response.status).toBe(204);
   expect(storedToken).toBeUndefined();
 });
+
+test("mobile password reset stores the refresh token without cookies", async () => {
+  const mem = memoryStore();
+  const body = {
+    portal_id: "OGR-1001",
+    reset_code: "ABCD-1234",
+    password: "test-password",
+  };
+  const api = createWebApi({
+    baseUrl: "https://api.chiron.example",
+    client: "mobile",
+    refreshTokenStore: mem.store,
+    fetch: async (req) => {
+      expect(new URL(req.url).pathname).toBe("/api/v1/auth/reset-password");
+      expect(req.credentials).toBe("omit");
+      expect(await req.json()).toEqual({ ...body, client: "mobile" });
+      return Response.json({
+        access_token: "access-reset",
+        refresh_token: "refresh-reset",
+        token_type: "bearer",
+        expires_in: 900,
+      });
+    },
+  });
+  const result = await api.resetPassword(body);
+  expect(result.data?.access_token).toBe("access-reset");
+  expect(mem.current()).toBe("refresh-reset");
+});

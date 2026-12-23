@@ -339,21 +339,25 @@ export const tr = {
   },
   auth: {
     loading: "Oturum kontrol ediliyor…",
-    unavailable: "Oturum bilgilerine ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
+    unavailable:
+      "Oturum bilgilerine ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
     retry: "Tekrar dene",
     denied: "Bu sayfaya erişimin yok.",
     home: "Çalışma alanıma dön",
     expired: "Oturumun sona erdi. Tekrar giriş yap.",
     logout: "Çıkış yap",
     loggingOut: "Oturum kapatılıyor…",
-    logoutFailed: "Bu ekrandaki oturum kapatıldı ancak sunucudaki oturum kapatılamadı. Sayfayı yenilemeden önce çıkışı tekrar dene.",
+    logoutFailed:
+      "Bu ekrandaki oturum kapatıldı ancak sunucudaki oturum kapatılamadı. Sayfayı yenilemeden önce çıkışı tekrar dene.",
     retryLogout: "Çıkışı tekrar dene",
     errorTitle: "Bilgilerini kontrol et",
     portalRequired: "Portal kimliğini yaz.",
     codeRequired: "Aktivasyon kodunu yaz.",
     passwordRequired: "Şifreni yaz.",
-    passwordRule: "Şifren 8–128 karakter olmalı ve portal kimliğinle aynı olmamalı.",
-    weakPassword: "Daha güçlü bir şifre seç. Sık kullanılan şifreleri kullanma.",
+    passwordRule:
+      "Şifren 8–128 karakter olmalı ve portal kimliğinle aynı olmamalı.",
+    weakPassword:
+      "Daha güçlü bir şifre seç. Sık kullanılan şifreleri kullanma.",
     confirm: "Şifreyi tekrar yaz",
     mismatch: "Şifreler aynı olmalı.",
     show: "Şifreyi göster",

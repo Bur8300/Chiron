@@ -101,6 +101,25 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
   const quiz = page === "quizzes";
   const ui = tr.studyUI;
   const [tab, setTab] = useState<boolean>();
+  const [style, setStyle] = useState<keyof typeof ui.styles>("detailed");
+  const [instructions, setInstructions] = useState("");
+  const [topics, setTopics] = useState<Schema["Topic"][]>([]);
+  const [topicIds, setTopicIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (quiz) return;
+    const c = new AbortController();
+    api.client
+      .GET("/api/v1/courses/{course_id}", {
+        params: { path: { course_id: courseId } },
+        signal: c.signal,
+      })
+      .then(({ data }) => {
+        if (!c.signal.aborted && data)
+          setTopics(data.units.flatMap((unit) => unit.topics));
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [api, courseId, quiz]);
   const [items, setItems] = useState<Item[]>();
   const [sources, setSources] = useState<Schema["Source"][]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -176,6 +195,15 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
         params: { path },
         body: {
           source_ids: selected,
+          ...(!quiz
+            ? {
+                style,
+                ...(topicIds.length ? { topic_ids: topicIds } : {}),
+                ...(instructions.trim()
+                  ? { custom_prompt: instructions.trim() }
+                  : {}),
+              }
+            : {}),
         },
         signal: startRequest(),
       });
@@ -246,6 +274,61 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
                 </label>
               ))}
             </fieldset>
+            {!quiz && (
+              <fieldset className="grid gap-3 min-w-0" disabled={busy}>
+                {topics.length > 0 && (
+                  <>
+                    <strong>{ui.topics}</strong>
+                    <div className="flex flex-wrap gap-2">
+                      {topics.map((t) => (
+                        <button
+                          className="choice"
+                          key={t.id}
+                          aria-pressed={topicIds.includes(t.id)}
+                          onClick={() =>
+                            setTopicIds(
+                              topicIds.includes(t.id)
+                                ? topicIds.filter((id) => id !== t.id)
+                                : [...topicIds, t.id],
+                            )
+                          }
+                        >
+                          {t.name}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                <strong>{ui.style}</strong>
+                {Object.entries(ui.styles).map(([id, label]) => (
+                  <button
+                    className="choice text-left"
+                    key={id}
+                    aria-pressed={style === id}
+                    onClick={() => setStyle(id as keyof typeof ui.styles)}
+                  >
+                    {style === id ? "✓ " : ""}
+                    {label}
+                  </button>
+                ))}
+                <label>
+                  {ui.instruction}
+                  <textarea
+                    rows={3}
+                    className="mt-2 w-full rounded-lg border bg-white p-3"
+                    value={instructions}
+                    onChange={(e) =>
+                      setInstructions(
+                        Array.from(e.target.value).slice(0, 800).join(""),
+                      )
+                    }
+                  />
+                </label>
+                <small className="text-right">
+                  {Array.from(instructions).length} / 800
+                </small>
+              </fieldset>
+            )}
             <button
               className="primary-button"
               onClick={create}
