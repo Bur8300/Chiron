@@ -73,6 +73,7 @@ function makeDraft(count: number) {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -80,7 +81,8 @@ test("teacher uploads/shares source, handles 409 limit, deletes source, creates/
   vi.stubGlobal("scrollTo", vi.fn());
   const createObjectURL = vi.fn(() => "blob:mock-pdf");
   const revokeObjectURL = vi.fn();
-  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+  Object.assign(URL, { createObjectURL, revokeObjectURL });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
   const recorded: { method: string; path: string; body?: unknown }[] = [];
   let sources = [...teacherSources];
@@ -200,7 +202,7 @@ test("teacher uploads/shares source, handles 409 limit, deletes source, creates/
       );
     }
     if (p.endsWith("/teacher/summaries/sum-1/pdf") && r.method === "GET") {
-      return new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" }), {
+      return new Response("%PDF-1.4", {
         status: 200,
         headers: { "Content-Type": "application/pdf" },
       });
