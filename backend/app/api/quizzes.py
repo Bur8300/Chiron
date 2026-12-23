@@ -17,15 +17,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.gateway import Gateway, get_gateway
+from app.ai.prompts.quiz import DifficultyProfile, QuestionDifficulty
 from app.api.deps import OwnCourse, Session, Student
 from app.api.jobs import JobOut
 from app.api.problems import ProblemError, check_token_limit
-from app.api.summaries import SourceSelection, check_selection
+from app.api.summaries import SourceSelection, check_selection, lock_user
 from app.db.models import (
     Job,
     Passage,
     Quiz,
     QuizAnswer,
+    QuizAssignment,
+    QuizAttempt,
     QuizOption,
     QuizQuestion,
     QuizSource,
@@ -81,6 +84,7 @@ class QuizQuestionOut(BaseModel):
     id: uuid.UUID
     text: str
     topic: TopicOut
+    difficulty: QuestionDifficulty | None = None
     options: list[QuizOptionOut]
 
 
@@ -116,6 +120,8 @@ class QuizSummaryOut(BaseModel):
     id: uuid.UUID
     course_id: uuid.UUID
     source_ids: list[uuid.UUID]
+    difficulty_profile: DifficultyProfile = "balanced"
+    assignment_id: uuid.UUID | None = None
     job: JobOut
     submitted: bool
     score: float | None
@@ -174,11 +180,26 @@ async def _summaries_out(session: AsyncSession, quizzes: list[Quiz]) -> list[Qui
             select(Job).where(Job.id.in_([quiz.job_id for quiz in quizzes]))
         )
     }
+    attempt_rows = await session.execute(
+        select(QuizAttempt.quiz_id, QuizAttempt.assignment_id).where(QuizAttempt.quiz_id.in_(ids))
+    )
+    assignment_by_quiz: dict[uuid.UUID, uuid.UUID] = {
+        quiz_id: assignment_id for quiz_id, assignment_id in attempt_rows
+    }
+    published_rows = await session.execute(
+        select(QuizAssignment.source_quiz_id, QuizAssignment.id).where(
+            QuizAssignment.source_quiz_id.in_(ids)
+        )
+    )
+    for source_quiz_id, assignment_id in published_rows:
+        assignment_by_quiz.setdefault(source_quiz_id, assignment_id)
     return [
         QuizSummaryOut(
             id=quiz.id,
             course_id=quiz.course_id,
             source_ids=sources[quiz.id],
+            difficulty_profile=quiz.difficulty_profile,  # type: ignore[arg-type]
+            assignment_id=assignment_by_quiz.get(quiz.id),
             job=JobOut.model_validate(jobs[quiz.job_id]),
             submitted=quiz.submitted_at is not None,
             score=float(quiz.score) if quiz.score is not None else None,
@@ -325,8 +346,10 @@ async def create_quiz(
     session: Session,
     gateway: Annotated[Gateway, Depends(get_gateway)],
 ) -> QuizSummaryOut:
-    await check_selection(session, user, course.id, selection.source_ids)
+    await session.commit()
     await check_token_limit(gateway, user)
+    await lock_user(session, user)
+    await check_selection(session, user, course.id, selection.source_ids)
     job = Job(user_id=user.id, type="quiz", status="waiting")
     session.add(job)
     await session.flush()
@@ -365,6 +388,7 @@ async def get_quiz(quiz_id: uuid.UUID, user: Student, session: Session) -> QuizO
             id=question.id,
             text=question.text,
             topic=topics_by_id[question.topic_id],
+            difficulty=question.difficulty,  # type: ignore[arg-type]
             options=[QuizOptionOut.model_validate(opt) for opt in options_by_q[question.id]],
         )
         for question in questions

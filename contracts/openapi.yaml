@@ -2885,7 +2885,7 @@ components:
         student_ids:
           type: array
           uniqueItems: true
-          description: The students that got a copy of the quiz (`quiz_attempts`). For a class, its students at the time of publication.
+          description: The students that got a copy of the quiz (`quiz_attempts`) and are still assigned to the teacher. For a class, its students at the time of publication.
           items:
             type: string
             format: uuid
@@ -2897,7 +2897,7 @@ components:
           format: date-time
     QuizAssignmentResults:
       type: object
-      required: [assignment, attempts]
+      required: [assignment, attempts, topic_results, question_results]
       properties:
         assignment:
           $ref: "#/components/schemas/QuizAssignmentSummary"
@@ -2918,6 +2918,53 @@ components:
               submitted_at:
                 type: [string, "null"]
                 format: date-time
+        topic_results:
+          type: array
+          description: Aggregated accuracy per topic across submitted attempts of currently assigned students (FR-44).
+          items:
+            type: object
+            required: [topic, correct, total, accuracy]
+            properties:
+              topic:
+                $ref: "#/components/schemas/Topic"
+              correct:
+                type: integer
+                minimum: 0
+              total:
+                type: integer
+                minimum: 0
+              accuracy:
+                type: [number, "null"]
+                minimum: 0
+                maximum: 100
+        question_results:
+          type: array
+          description: Per-question accuracy across submitted attempts of currently assigned students (FR-44).
+          items:
+            type: object
+            required: [position, text, topic, difficulty, correct, total, accuracy]
+            properties:
+              position:
+                type: integer
+                minimum: 1
+              text:
+                type: string
+              topic:
+                $ref: "#/components/schemas/Topic"
+              difficulty:
+                anyOf:
+                  - $ref: "#/components/schemas/QuestionDifficulty"
+                  - type: "null"
+              correct:
+                type: integer
+                minimum: 0
+              total:
+                type: integer
+                minimum: 0
+              accuracy:
+                type: [number, "null"]
+                minimum: 0
+                maximum: 100
     QuizSummary:
       type: object
       required: [id, course_id, source_ids, job, submitted, created_at]

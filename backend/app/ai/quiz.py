@@ -4,23 +4,28 @@ The worker runs `run_quiz` for a `quiz` job:
 
 1. Verify all originally selected sources are still ready and load their passages
    (`app.ai.generation`) together with the course curriculum topics.
-2. Ask the model for 5 to 10 grounded multiple-choice questions via the gateway. Make one
-   corrective request if the JSON or grounding is invalid and at least 35 seconds remain.
-3. Validate every question (4 distinct options, 1 correct, valid topic and passage refs),
-   shuffle the option order, and save questions/options atomically if this attempt still
-   owns the job.
+2. Ask the model for 5 to 10 grounded multiple-choice questions calibrated to the quiz's
+   Bloom difficulty profile via the gateway (`response_format={"type": "json_object"}`).
+   Retry up to 2 times with concise Pydantic validation feedback if at least 35 seconds remain.
+3. Validate every question (4 distinct options, 1 correct, valid topic and passage refs,
+   valid Bloom difficulty distribution), shuffle the option order, and save questions/options
+   atomically if this attempt still owns the job.
 
 Each known failure raises `JobError` with the standard code and Turkish message of section 1.2.
 """
 
 import json
 import logging
+import math
 import random
 import re
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
+from redis.exceptions import RedisError
 from sqlalchemy import delete, select
 
 from app.ai import gateway as ai_gateway
@@ -30,7 +35,9 @@ from app.ai.generation import PromptPassage, load_passages
 from app.ai.prompts.quiz import (
     MAX_QUESTIONS,
     MIN_QUESTIONS,
+    DifficultyProfile,
     PromptTopic,
+    QuestionDifficulty,
     correction_message,
     quiz_messages,
     target_question_count,
@@ -45,14 +52,20 @@ from app.db.models import (
     Source,
     Topic,
     Unit,
+    User,
 )
 from app.db.session import session_factory
 from app.services.sources.access import usable_by
+from app.worker import queue
 from app.worker.runner import HANDLERS, MESSAGES, JobError
 
-# One corrective request if invalid JSON arrives with enough budget left (section 1.1 & 3.2).
+# Corrective retries if invalid JSON/schema/grounding arrives with enough budget left.
 CORRECTION_MIN_LEFT = 35.0
+MAX_CORRECTION_RETRIES = 2
 OPTION_COUNT = 4
+QUIZ_COUNT_KEY_PREFIX = "chiron:quiz_count:"
+QUIZ_COUNT_TTL_SECONDS = 3600
+JSON_RESPONSE_FORMAT = {"type": "json_object"}
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
 _PASSAGE_REF = re.compile(r"^\[?P(\d+)\]?$")
@@ -72,7 +85,7 @@ log = logging.getLogger(__name__)
 
 
 class InvalidQuiz(Exception):
-    """The model answer failed schema, option, or grounding validation (`invalid_ai_output`)."""
+    """The model answer failed schema, option, difficulty, or grounding validation."""
 
 
 @dataclass(frozen=True)
@@ -87,6 +100,74 @@ class ValidatedQuestion:
     topic_id: uuid.UUID
     passage_id: uuid.UUID
     options: tuple[ValidatedOption, ...]
+    difficulty: QuestionDifficulty | None = None
+
+
+class _OptionDraft(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    text: str
+    is_correct: StrictBool
+
+    @field_validator("text")
+    @classmethod
+    def _non_empty_text(cls, value: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("option text must be a non-empty string")
+        return value.strip()
+
+
+class _QuestionDraft(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    text: str
+    topic_ref: str
+    passage_ref: str
+    difficulty: QuestionDifficulty | None = None
+    options: list[_OptionDraft] = Field(min_length=OPTION_COUNT, max_length=OPTION_COUNT)
+
+    @field_validator("text")
+    @classmethod
+    def _non_empty_text(cls, value: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("question text must be a non-empty string")
+        return value.strip()
+
+    @field_validator("topic_ref")
+    @classmethod
+    def _valid_topic_ref(cls, value: str) -> str:
+        if not isinstance(value, str) or not _TOPIC_REF.match(value.strip()):
+            raise ValueError(f"invalid topic_ref {value!r}; expected T#")
+        return value.strip()
+
+    @field_validator("passage_ref")
+    @classmethod
+    def _valid_passage_ref(cls, value: str) -> str:
+        if not isinstance(value, str) or not _PASSAGE_REF.match(value.strip()):
+            raise ValueError(f"invalid passage_ref {value!r}; expected P#")
+        return value.strip()
+
+    @field_validator("options")
+    @classmethod
+    def _distinct_and_single_correct(cls, options: list[_OptionDraft]) -> list[_OptionDraft]:
+        seen: set[str] = set()
+        correct = 0
+        for option in options:
+            normalized = option.text.casefold()
+            if normalized in seen:
+                raise ValueError("duplicate option text")
+            seen.add(normalized)
+            if option.is_correct:
+                correct += 1
+        if correct != 1:
+            raise ValueError(f"must have exactly 1 correct option, got {correct}")
+        return options
+
+
+class _QuizDraftPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    questions: list[_QuestionDraft] = Field(min_length=MIN_QUESTIONS)
 
 
 def _error(code: str) -> JobError:
@@ -97,13 +178,62 @@ def _seconds_left(deadline: datetime) -> float:
     return (deadline - datetime.now(UTC)).total_seconds()
 
 
-def _parse_ref(raw: object, pattern: re.Pattern[str], label: str) -> int:
-    if not isinstance(raw, str):
-        raise InvalidQuiz(f"{label} must be a string.")
-    match = pattern.match(raw.strip())
-    if not match:
-        raise InvalidQuiz(f"Invalid {label}: {raw!r}.")
+def _format_validation_error(error: ValidationError) -> str:
+    parts: list[str] = []
+    for item in error.errors()[:5]:
+        loc = ".".join(str(segment) for segment in item.get("loc", ()))
+        msg = item.get("msg", "invalid value")
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    return "; ".join(parts) or "invalid quiz schema"
+
+
+def _parse_ref_index(ref: str, pattern: re.Pattern[str]) -> int:
+    match = pattern.match(ref)
+    assert match is not None
     return int(match.group(1))
+
+
+def _check_difficulty_distribution(
+    difficulties: list[QuestionDifficulty],
+    profile: DifficultyProfile,
+) -> None:
+    total = len(difficulties)
+    counts = Counter(difficulties)
+    easy = counts["easy"]
+    medium = counts["medium"]
+    hard = counts["hard"]
+    majority = math.ceil(total * 0.5)
+
+    if profile == "balanced":
+        max_single = math.ceil(total * 0.6)
+        if easy < 1 or medium < 1 or hard < 1:
+            raise InvalidQuiz(
+                "Difficulty profile 'balanced' requires at least 1 easy, 1 medium, and 1 hard "
+                f"question; got easy={easy}, medium={medium}, hard={hard}."
+            )
+        if max(easy, medium, hard) > max_single:
+            raise InvalidQuiz(
+                f"Difficulty profile 'balanced' allows at most {max_single} questions in one tier; "
+                f"got easy={easy}, medium={medium}, hard={hard}."
+            )
+    elif profile == "easy":
+        if hard > 0 or easy < majority:
+            raise InvalidQuiz(
+                f"Difficulty profile 'easy' requires 0 hard and at least {majority} easy "
+                f"questions; got easy={easy}, medium={medium}, hard={hard}."
+            )
+    elif profile == "medium":
+        if medium < majority:
+            raise InvalidQuiz(
+                f"Difficulty profile 'medium' requires at least {majority} medium questions; "
+                f"got easy={easy}, medium={medium}, hard={hard}."
+            )
+    elif profile == "hard":
+        if easy > 0 or hard < majority:
+            raise InvalidQuiz(
+                f"Difficulty profile 'hard' requires 0 easy and at least {majority} hard "
+                f"questions; got easy={easy}, medium={medium}, hard={hard}."
+            )
 
 
 def parse_quiz(
@@ -112,83 +242,81 @@ def parse_quiz(
     topics: dict[int, PromptTopic],
     *,
     rng: random.Random | None = None,
+    difficulty_profile: DifficultyProfile | None = None,
 ) -> list[ValidatedQuestion]:
-    """Validate model JSON against section 4.1/4.2 rules and shuffle each question's options."""
+    """Validate model JSON with Pydantic v2, check grounding and Bloom profile, and shuffle."""
     fenced = _FENCE.match(text)
     try:
-        payload = json.loads(fenced.group(1) if fenced else text)
+        raw_payload = json.loads(fenced.group(1) if fenced else text)
     except ValueError as error:
         raise InvalidQuiz(f"The answer is not valid JSON: {error}") from error
-    if not isinstance(payload, dict) or not isinstance(payload.get("questions"), list):
+    if not isinstance(raw_payload, dict) or not isinstance(raw_payload.get("questions"), list):
         raise InvalidQuiz('The JSON object must contain a "questions" list.')
 
-    raw_questions = payload["questions"]
-    if len(raw_questions) < MIN_QUESTIONS:
-        raise InvalidQuiz(f"Expected at least {MIN_QUESTIONS} questions, got {len(raw_questions)}.")
+    # Cap to MAX_QUESTIONS before validating so extra trailing items do not reject a valid 10-item
+    # prefix, while still rejecting payloads with fewer than MIN_QUESTIONS items.
+    trimmed_payload = {**raw_payload, "questions": raw_payload["questions"][:MAX_QUESTIONS]}
+    try:
+        draft = _QuizDraftPayload.model_validate(trimmed_payload)
+    except ValidationError as error:
+        raise InvalidQuiz(_format_validation_error(error)) from error
 
     shuffler = rng if rng is not None else random.Random()
     validated: list[ValidatedQuestion] = []
-    # Keep at most MAX_QUESTIONS valid items, rejecting any invalid citation/topic/options.
-    for index, item in enumerate(raw_questions[:MAX_QUESTIONS], start=1):
-        if not isinstance(item, dict):
-            raise InvalidQuiz(f"Question {index} must be an object.")
-        q_text = item.get("text")
-        if not isinstance(q_text, str) or not q_text.strip():
-            raise InvalidQuiz(f"Question {index} has empty text.")
+    difficulties: list[QuestionDifficulty] = []
 
-        topic_num = _parse_ref(item.get("topic_ref"), _TOPIC_REF, "topic_ref")
+    for index, item in enumerate(draft.questions, start=1):
+        topic_num = _parse_ref_index(item.topic_ref, _TOPIC_REF)
         topic = topics.get(topic_num)
         if topic is None:
             raise InvalidQuiz(f"Question {index} references unknown topic T{topic_num}.")
 
-        passage_num = _parse_ref(item.get("passage_ref"), _PASSAGE_REF, "passage_ref")
+        passage_num = _parse_ref_index(item.passage_ref, _PASSAGE_REF)
         passage = passages.get(passage_num)
         if passage is None:
             raise InvalidQuiz(f"Question {index} references unknown passage P{passage_num}.")
 
-        raw_options = item.get("options")
-        if not isinstance(raw_options, list) or len(raw_options) != OPTION_COUNT:
-            raise InvalidQuiz(f"Question {index} must have exactly {OPTION_COUNT} options.")
-
-        options: list[ValidatedOption] = []
-        seen_texts: set[str] = set()
-        correct_count = 0
-        for opt_index, raw_opt in enumerate(raw_options, start=1):
-            if not isinstance(raw_opt, dict):
-                raise InvalidQuiz(f"Question {index} option {opt_index} must be an object.")
-            opt_text = raw_opt.get("text")
-            is_correct = raw_opt.get("is_correct")
-            if not isinstance(opt_text, str) or not opt_text.strip():
-                raise InvalidQuiz(f"Question {index} option {opt_index} has empty text.")
-            if type(is_correct) is not bool:
+        if difficulty_profile is not None:
+            if item.difficulty is None:
                 raise InvalidQuiz(
-                    f"Question {index} option {opt_index} is_correct must be a boolean."
+                    f"Question {index} is missing 'difficulty' ('easy', 'medium', or 'hard')."
                 )
-            cleaned = opt_text.strip()
-            normalized = cleaned.casefold()
-            if normalized in seen_texts:
-                raise InvalidQuiz(f"Question {index} has duplicate option text.")
-            seen_texts.add(normalized)
-            if is_correct:
-                correct_count += 1
-            options.append(ValidatedOption(text=cleaned, is_correct=is_correct))
+            difficulties.append(item.difficulty)
 
-        if correct_count != 1:
-            raise InvalidQuiz(
-                f"Question {index} must have exactly 1 correct option, got {correct_count}."
-            )
-
+        options = [
+            ValidatedOption(text=opt.text, is_correct=opt.is_correct) for opt in item.options
+        ]
         shuffler.shuffle(options)
         validated.append(
             ValidatedQuestion(
-                text=q_text.strip(),
+                text=item.text,
                 topic_id=topic.id,
                 passage_id=passage.id,
                 options=tuple(options),
+                difficulty=item.difficulty,
             )
         )
 
+    if difficulty_profile is not None:
+        _check_difficulty_distribution(difficulties, difficulty_profile)
+
     return validated
+
+
+async def _load_requested_count(quiz_id: uuid.UUID) -> int | None:
+    """Read the optional teacher-requested question count hint stored in Redis."""
+    try:
+        async with queue.connect() as redis:
+            raw = await redis.get(f"{QUIZ_COUNT_KEY_PREFIX}{quiz_id}")
+    except (KeyError, RedisError):
+        return None
+    if raw is None:
+        return None
+    try:
+        count = int(raw)
+    except ValueError:
+        return None
+    return min(MAX_QUESTIONS, max(MIN_QUESTIONS, count))
 
 
 async def run_quiz(job: Job, deadline: datetime | None) -> None:
@@ -196,10 +324,11 @@ async def run_quiz(job: Job, deadline: datetime | None) -> None:
     async with session_factory()() as session:
         quiz = await session.scalar(select(Quiz).where(Quiz.job_id == job.id))
         if quiz is None:
-            return  # The student deleted the account while the job waited.
+            return  # The owner deleted the account while the job waited.
         course = await session.get(Course, quiz.course_id)
         if course is None:
             return
+        owner_role = await session.scalar(select(User.role).where(User.id == job.user_id))
         sources = list(
             await session.scalars(
                 select(Source)
@@ -238,29 +367,63 @@ async def run_quiz(job: Job, deadline: datetime | None) -> None:
     ]
     by_topic = {topic.index: topic for topic in prompt_topics}
 
-    target_count = target_question_count(len(passages))
-    messages = quiz_messages(course.name, passages, prompt_topics, target_count=target_count)
-    answer = await _ask(job, course.id, messages, deadline)
-    try:
-        questions = parse_quiz(answer.text, by_passage, by_topic)
-    except InvalidQuiz as error:
-        if _seconds_left(deadline) < CORRECTION_MIN_LEFT:
-            raise _error("invalid_ai_output") from error
-        log.warning("Quiz job %s: invalid answer, one corrective request.", job.id)
-        messages += correction_message(answer.text, str(error)[:500])
-        answer = await _ask(job, course.id, messages, deadline)
-        try:
-            questions = parse_quiz(answer.text, by_passage, by_topic)
-        except InvalidQuiz as second:
-            raise _error("invalid_ai_output") from second
+    requested_count = await _load_requested_count(quiz.id)
+    target_count = (
+        requested_count if requested_count is not None else target_question_count(len(passages))
+    )
+    profile: DifficultyProfile = quiz.difficulty_profile  # type: ignore[assignment]
+    purpose = "teacher_quiz" if owner_role == "teacher" else "quiz"
 
+    messages = quiz_messages(
+        course.name,
+        passages,
+        prompt_topics,
+        target_count=target_count,
+        difficulty_profile=profile,
+    )
+    answer = await _ask(job, purpose, quiz.course_id, messages, deadline)
+    questions: list[ValidatedQuestion] | None = None
+    for attempt in range(MAX_CORRECTION_RETRIES + 1):
+        try:
+            questions = parse_quiz(
+                answer.text,
+                by_passage,
+                by_topic,
+                difficulty_profile=profile,
+            )
+            break
+        except InvalidQuiz as error:
+            if attempt >= MAX_CORRECTION_RETRIES or _seconds_left(deadline) < CORRECTION_MIN_LEFT:
+                raise _error("invalid_ai_output") from error
+            log.warning(
+                "Quiz job %s: invalid answer (retry %d/%d), sending corrective request.",
+                job.id,
+                attempt + 1,
+                MAX_CORRECTION_RETRIES,
+            )
+            messages += correction_message(answer.text, str(error)[:500])
+            answer = await _ask(job, purpose, quiz.course_id, messages, deadline)
+
+    assert questions is not None
     await _save(job, quiz.id, questions)
 
 
-async def _ask(job: Job, course_id: uuid.UUID, messages: list[dict], deadline: datetime) -> Answer:
+async def _ask(
+    job: Job,
+    purpose: str,
+    course_id: uuid.UUID,
+    messages: list[dict],
+    deadline: datetime,
+) -> Answer:
     try:
         return await ai_gateway.get_gateway().complete(
-            job.user_id, "quiz", messages, deadline, job.id, course_id
+            job.user_id,
+            purpose,
+            messages,
+            deadline,
+            job.id,
+            course_id,
+            response_format=JSON_RESPONSE_FORMAT,
         )
     except TokenLimitReached as error:
         raise _error("token_limit_reached") from error
@@ -293,6 +456,7 @@ async def _save(job: Job, quiz_id: uuid.UUID, questions: list[ValidatedQuestion]
                 text=item.text,
                 topic_id=item.topic_id,
                 passage_id=item.passage_id,
+                difficulty=item.difficulty,
             )
             session.add(question)
             await session.flush()
