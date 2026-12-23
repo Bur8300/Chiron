@@ -5,7 +5,7 @@
 | Activity | WBS-10.2; issues #87 and #88 |
 | Owners | Berkay Türk (question set, script), Metin Furkan Amarat (run, results) |
 | Requirements | NFR-20, NFR-21. Also information for FR-19 and NFR-09. |
-| Date | Tuesday, 22 December 2026, 19:55 to 20:21 (`Europe/Istanbul`) |
+| Date | Tuesday, 22 December 2026, 19:55 to 20:21 (`Europe/Istanbul`). Second run of the summaries: section 3.1. Third run: section 3.2. |
 | Status | **DRAFT.** Metin read 10 answers (section 2.4). The review of the PR is pending. |
 
 ## 1. Result
@@ -13,7 +13,7 @@
 | Requirement | Limit | Result | Status |
 |---|---|---|---|
 | NFR-20: answers that cite a correct source passage | At least 80% | 47 of 50 (94.0%) | **Passed** |
-| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%). Second run: 7 of 30 (23.3%), section 3.1 | **Failed** |
+| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%). Second run: 7 of 30 (23.3%), section 3.1. Third run, with 90 seconds for a request: 7 of 30 (23.3%), section 3.2 | **Failed** |
 
 - The first four questions failed on the first try and were correct on the second try (section 2.3). Without the second try, the result of NFR-20 is 43 of 50 (86.0%). This also passes.
 - No summary failed in the PDF compile. 25 of the 27 failed summaries got no complete answer from EVREN in time. A clock error of the test computer stopped the other two (section 3).
@@ -24,7 +24,7 @@
 | Item | Value |
 |---|---|
 | Script | `tests/evaluation/run_evaluation.py`, commit `b89e0b2` |
-| Application | Production image (`infra/Dockerfile`) of commit `01588a3`. It does not have #230 and #234. |
+| Application | Production image (`infra/Dockerfile`) of commit `01588a3`. It does not have #230 and #234. The third run of the summaries used commit `e5ce61a` (section 3.2). |
 | Computer | A local computer, not the deployed system |
 | Questions | `deepseek-v4.1-flash`, then `gemma-4-31b`. `deepseek-v4.1-flash` wrote all 49 answers. |
 | Summaries | `gemma-4-31b`, then `deepseek-v4.1-flash` |
@@ -129,7 +129,7 @@ The three PDFs took 88.1, 60.2 and 65.2 seconds. The limit of a job is 120 secon
 
 So Chiron can stop `gemma-4-31b` before a long summary is complete. The job then goes to `deepseek-v4.1-flash`, which is slower or refuses the request with `429`. This agrees with the results: in the two runs, only 1 of 40 detailed and exam preparation summaries became a PDF, but 9 of 20 quick reviews did. The limit does not explain all failures. Some jobs ended after 10 to 16 seconds, probably because both models refused the request.
 
-Burak will increase the limit to 90 seconds in a separate PR. Then the summaries need a third run. If the long summaries still stop too early, the team discusses the limit of 2 minutes for a job (NFR-18).
+Burak increased the limit to 90 seconds in #239. Section 3.2 has the third run with this limit.
 
 **Decision of the team.** A time-out of EVREN counts for NFR-21 (Burak, 22.12.2026). So the result stays "failed" for now. No compile failed, but only 3 summaries came to the compile in this run. That is too few to show that the PDF step meets 95%.
 
@@ -153,6 +153,46 @@ The seven PDFs took 26.0 to 62.9 seconds. EVREN had 30 time-outs and refused 19 
 | `gemma-4-31b` | 4 | 48,377 | 3,403 |
 | `deepseek-v4.1-flash` | 3 | 43,111 | 5,125 |
 
+### 3.2 Third run of the summaries, with 90 seconds for a request
+
+The third run started 30 new summaries on Wednesday, 23 December 2026, 14:31 to 14:48. It did not repeat the questions.
+
+| Item | Value |
+|---|---|
+| Application | Production image of `main`, commit `e5ce61a`. It has #239. |
+| Limit of a job request | 90 seconds. We read the value from the image before the run. |
+| Limit of a job | 120 seconds (NFR-18), not changed |
+| Script, sources, settings and load | The same as in the first two runs |
+
+| Style | PDF | `timeout` | `ai_unavailable` |
+|---|---|---|---|
+| Quick review | 5 | 0 | 5 |
+| Detailed | 1 | 3 | 6 |
+| Exam preparation | 1 | 4 | 5 |
+| **Total** | **7 (23.3%)** | **7** | **16** |
+
+**NFR-21 failed again.** The seven PDFs took 20.3 to 80.0 seconds. No PDF compile failed. In the three runs together, 17 of 90 summaries became PDFs (18.9%).
+
+**Failed requests to EVREN in the summary jobs**
+
+| Model | Time-out | `429` |
+|---|---|---|
+| `gemma-4-31b` | 10 | 14 |
+| `deepseek-v4.1-flash` | 10 | 13 |
+
+A time-out comes after 90 seconds, or earlier when the job has less time left.
+
+**Effect of the 90 seconds.** Three of the seven PDFs came from answers of `gemma-4-31b` that took more than 60 seconds. The old limit would stop these requests. One of them is the first detailed summary that became a PDF in the three runs. But the total did not increase, because EVREN refused more requests.
+
+**What a longer job limit can change.** Ten of the 23 failed jobs ended after about 11 seconds, because both models refused the request with `429`. A longer job limit does not give these jobs more time with a model. If all other jobs of this run had become PDFs, the result would be 20 of 30 (66.7%). So a longer job limit alone would not pass NFR-21 in this run. A longer limit can also change the number of `429` answers. This run did not measure that.
+
+| Model | Answers | Input tokens | Output tokens |
+|---|---|---|---|
+| `gemma-4-31b` | 6 | 66,857 | 5,493 |
+| `deepseek-v4.1-flash` | 1 | 13,960 | 1,931 |
+
+**Limits.** The first two runs were in the evening, and this run was in the afternoon. So the load of EVREN can be different. We compared the clock of Docker with the clock of the computer about every 15 seconds. The difference was 1 second or less.
+
 ## 4. Tokens
 
 | Purpose | Model | Answers | Input tokens | Output tokens |
@@ -161,12 +201,12 @@ The seven PDFs took 26.0 to 62.9 seconds. EVREN had 30 time-outs and refused 19 
 | Summary | `gemma-4-31b` | 2 | 21,662 | 2,090 |
 | Summary | `deepseek-v4.1-flash` | 2 | 28,782 | 2,602 |
 
-The table has only the requests with a complete answer. It does not have the trial, the embeddings, the reranker or the requests that timed out.
+The table is for the first run. It has only the requests with a complete answer. It does not have the trial, the embeddings, the reranker or the requests that timed out.
 
 ## 5. Limits and open points
 
-- The summaries need a third run after the limit of a job request changes to 90 seconds (section 3).
-- One run of the questions and two runs of the summaries, on one evening. The results change with the load of EVREN.
+- NFR-21 failed in all three runs. The team must decide about the limit of a job (NFR-18) and about the `429` answers of EVREN (section 3.2).
+- One run of the questions and three runs of the summaries, on two days. The results change with the load of EVREN.
 - Three sources and 50 questions. The questions are short and ask for facts.
 - A team member read 10 of the 50 answers, not all of them.
 - One page of the first part of Tarih 9 (page 39 of the file) could not be read and was skipped. No question expects this page.
