@@ -5,6 +5,7 @@ import type { components } from "../api/generated/schema";
 const StudyMarkdown = lazy(() => import("./StudyMarkdown"));
 export function RichText(props: {
   text: string;
+  ownedSourceIds?: string[];
   citations?: components["schemas"]["Citation"][];
 }) {
   return (

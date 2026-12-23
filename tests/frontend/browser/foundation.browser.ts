@@ -609,6 +609,9 @@ for (const width of [360, 1360]) {
         },
       }),
     );
+    await page.route("**/sources/s/file", (r) =>
+      r.fulfill({ contentType: "application/octet-stream", body: "%PDF-1.7" }),
+    );
     await page.route("**/passages/p", (r) =>
       r.fulfill({
         json: {
@@ -659,6 +662,7 @@ for (const width of [360, 1360]) {
       await expect(
         page.getByText("Kinetik enerji hareketten kaynaklanır."),
       ).toBeVisible();
+      await expect(page.getByRole("link", { name: "PDF sayfasını aç" })).toHaveAttribute("href", /^blob:.*#page=4$/);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
