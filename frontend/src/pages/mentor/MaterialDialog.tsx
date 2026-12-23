@@ -3,6 +3,8 @@ import type { components } from "../../api/generated/schema";
 import { useAuth } from "../../app/auth-context";
 import { Dialog } from "../../components/Dialog";
 import { tr } from "../../i18n/tr";
+import { NativeFileOpenError } from "../../mobile/files";
+import { useMaterialRequest } from "../useMaterialRequest";
 import { QuizPreview } from "./QuizPreview";
 import { TargetPicker } from "./TargetPicker";
 import { resolveTarget, type StudentRow, type TargetValue } from "./target";
@@ -35,7 +37,8 @@ function MaterialDialogContent({
   students,
   onClose,
 }: MaterialDialogProps) {
-  const { api } = useAuth();
+  const { api, mobile } = useAuth();
+  const startPdfRequest = useMaterialRequest();
   const [tab, setTab] = useState<"quiz" | "summary">("quiz");
   const [courseId, setCourseId] = useState(courses[0]?.id ?? "");
   const [sources, setSources] = useState<Source[] | null>(null);
@@ -412,21 +415,32 @@ function MaterialDialogContent({
   }
 
   async function handleDownloadPdf(summaryId: string) {
+    const signal = startPdfRequest();
     setError("");
     try {
-      const { data } = await api.downloadTeacherSummary(summaryId);
+      const { data } = await api.downloadTeacherSummary(summaryId, signal);
+      if (signal.aborted) return;
       if (!data) {
         setError(copy.pdfError);
         return;
       }
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "ogretmen-ozeti.pdf";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setError(copy.pdfError);
+      if (mobile.files) {
+        await mobile.files.openSummaryPdf(summaryId, data);
+      } else {
+        const url = URL.createObjectURL(data);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "ogretmen-ozeti.pdf";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      if (err instanceof NativeFileOpenError && err.code === "no_viewer") {
+        setError(tr.mobile.noPdfViewer);
+      } else {
+        setError(copy.pdfError);
+      }
     }
   }
 

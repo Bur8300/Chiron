@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { registerBackHandler } from "../mobile/back-stack";
 
 type DialogProps = {
   open: boolean;
@@ -64,8 +65,14 @@ export function Dialog({
       }
     }
 
+    const unregisterBack = registerBackHandler(() => {
+      onCloseRef.current();
+      return true;
+    });
+
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      unregisterBack();
       window.removeEventListener("keydown", onKeyDown);
       previousFocus.current?.focus();
     };

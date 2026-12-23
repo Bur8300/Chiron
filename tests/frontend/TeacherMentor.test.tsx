@@ -1,8 +1,14 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../frontend/src/App";
+import {
+  NativeFileOpenError,
+  type NativeFileBridge,
+} from "../../frontend/src/mobile/files";
+import type { MobileRuntime } from "../../frontend/src/mobile/runtime";
+import type { RefreshTokenStore } from "../../frontend/src/mobile/secure-storage";
 
 const chem = { id: "sub-chem", name: "Kimya" };
 const courses = [
@@ -379,4 +385,205 @@ test("teacher uploads/shares source, handles 409 limit, deletes source, creates/
     course_id: "crs-1",
     note_text: "Mol örneklerini tekrar çöz.",
   });
+});
+
+function createNativeTeacherRuntime(files?: NativeFileBridge) {
+  let token: string | undefined = "rt-teacher";
+  const backListeners = new Set<() => void>();
+  const minimizeApp = vi.fn(async () => {});
+  const refreshTokenStore: RefreshTokenStore = {
+    async read() {
+      return token;
+    },
+    async write(next) {
+      token = next;
+    },
+    async clear() {
+      token = undefined;
+    },
+  };
+  const runtime: MobileRuntime = {
+    native: true,
+    platform: "android",
+    apiBaseUrl: "https://api.chiron.example",
+    refreshTokenStore,
+    files,
+    userAgent: "Chrome/124.0.0.0",
+    minimizeApp,
+    onBackButton(listener) {
+      backListeners.add(listener);
+      return () => backListeners.delete(listener);
+    },
+    onResume: () => () => {},
+    async getNetworkConnected() {
+      return true;
+    },
+    onNetworkChange: () => () => {},
+  };
+  return {
+    runtime,
+    minimizeApp,
+    pressBack() {
+      act(() => {
+        for (const listener of backListeners) listener();
+      });
+    },
+  };
+}
+
+function createNativeTeacherFetch() {
+  return vi.fn(async (r: Request) => {
+    const p = new URL(r.url).pathname;
+    if (p.endsWith("/refresh"))
+      return Response.json({
+        access_token: "token",
+        refresh_token: "rt-teacher-2",
+        token_type: "bearer",
+        expires_in: 900,
+      });
+    if (p.endsWith("/me"))
+      return Response.json({
+        id: "t1",
+        portal_id: "OGRT-1",
+        role: "teacher",
+        full_name: "Murat Ercan",
+        subject: chem,
+      });
+    if (p.endsWith("/dashboard/students")) return Response.json(students);
+    if (p.endsWith("/teacher/courses")) return Response.json(courses);
+    if (p.endsWith("/teacher/courses/crs-1/sources")) return Response.json(teacherSources);
+    if (p.endsWith("/teacher/courses/crs-1/summaries")) {
+      return Response.json([
+        {
+          id: "sum-native-1",
+          course_id: "crs-1",
+          source_ids: ["src-1"],
+          style: "detailed",
+          custom_prompt: null,
+          job: { id: "job-s1", type: "summary", status: "done" },
+          created_at: "2026-12-23T12:05:00Z",
+        },
+      ]);
+    }
+    if (p.endsWith("/teacher/summaries/sum-native-1/pdf")) {
+      return new Response("%PDF-1.4 native", {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+}
+
+test("Android Back closes an open mentor Dialog without changing route or minimizing (mobile.md M4)", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const harness = createNativeTeacherRuntime();
+
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={createNativeTeacherFetch()} mobile={harness.runtime} />
+    </MemoryRouter>,
+  );
+
+  await screen.findByRole("heading", { name: "Öğrenci takibi" });
+  await userEvent.click(await screen.findByRole("button", { name: "Quiz / Özet ata" }));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+
+  // Back consumes the open modal without navigating away or minimizing.
+  harness.pressBack();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Öğrenci takibi" })).toBeTruthy();
+  expect(harness.minimizeApp).not.toHaveBeenCalled();
+
+  // After dialog cleanup unregisters the handler, Back on start page minimizes normally.
+  harness.pressBack();
+  expect(harness.minimizeApp).toHaveBeenCalledTimes(1);
+});
+
+test("native teacher summary PDF download uses mobile.files.openSummaryPdf and surfaces missing-viewer error", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const createObjectURL = vi.fn(() => "blob:should-not-be-used");
+  Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+
+  const openSummaryPdf = vi
+    .fn<NativeFileBridge["openSummaryPdf"]>()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new NativeFileOpenError("no_viewer"));
+  const harness = createNativeTeacherRuntime({
+    openSummaryPdf,
+    openDownloadedFile: vi.fn(async () => {}),
+    clearSummaryCache: vi.fn(async () => {}),
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={createNativeTeacherFetch()} mobile={harness.runtime} />
+    </MemoryRouter>,
+  );
+
+  await userEvent.click(await screen.findByRole("button", { name: "Quiz / Özet ata" }));
+  const matDialog = await screen.findByRole("dialog");
+  await userEvent.click(within(matDialog).getByRole("tab", { name: "Özet paylaş" }));
+  const pdfBtn = await within(matDialog).findByRole("button", { name: "PDF indir" });
+
+  await userEvent.click(pdfBtn);
+  await vi.waitFor(() => expect(openSummaryPdf).toHaveBeenCalledTimes(1));
+  expect(openSummaryPdf.mock.calls[0][0]).toBe("sum-native-1");
+  expect(createObjectURL).not.toHaveBeenCalled();
+
+  await userEvent.click(pdfBtn);
+  expect(
+    await within(matDialog).findByText("Cihazında PDF açabilen bir uygulama bulunamadı."),
+  ).toBeTruthy();
+});
+
+test("closing MaterialDialog aborts an in-flight native PDF download so it never opens after close/logout", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  let resolvePdf!: (res: Response) => void;
+  let capturedSignal: AbortSignal | undefined;
+  const openSummaryPdf = vi.fn<NativeFileBridge["openSummaryPdf"]>(async () => {});
+  const harness = createNativeTeacherRuntime({
+    openSummaryPdf,
+    openDownloadedFile: vi.fn(async () => {}),
+    clearSummaryCache: vi.fn(async () => {}),
+  });
+
+  const baseFetch = createNativeTeacherFetch();
+  const delayedFetch = vi.fn(async (r: Request) => {
+    if (new URL(r.url).pathname.endsWith("/teacher/summaries/sum-native-1/pdf")) {
+      capturedSignal = r.signal;
+      return await new Promise<Response>((resolve) => {
+        resolvePdf = resolve;
+      });
+    }
+    return baseFetch(r);
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={delayedFetch} mobile={harness.runtime} />
+    </MemoryRouter>,
+  );
+
+  await userEvent.click(await screen.findByRole("button", { name: "Quiz / Özet ata" }));
+  const matDialog = await screen.findByRole("dialog");
+  await userEvent.click(within(matDialog).getByRole("tab", { name: "Özet paylaş" }));
+  await userEvent.click(await within(matDialog).findByRole("button", { name: "PDF indir" }));
+  await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+
+  // Close the dialog via Android Back before the PDF response returns.
+  harness.pressBack();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(capturedSignal?.aborted).toBe(true);
+
+  resolvePdf(
+    new Response("%PDF-1.4 delayed", {
+      status: 200,
+      headers: { "Content-Type": "application/pdf" },
+    }),
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  });
+  expect(openSummaryPdf).not.toHaveBeenCalled();
 });
