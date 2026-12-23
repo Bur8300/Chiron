@@ -351,9 +351,9 @@ The acceptance tests check the requirements that only people or real AI output c
 
 **Build:** `main` at `646f0b1` (CI run 51145580425).  
 **Test environment:** CI on Ubuntu (GitHub Actions) with Python 3.12.16, PostgreSQL 17 with pgvector 0.8.1, Redis 8.12 and the real `tectonic`. Data: mock portal data only. The AI evaluation used the production image on a local computer, public textbooks, one paper and the real EVREN models.  
-**Execution period and tester(s):** 14 to 22 December 2026. CI ran RUN-11 to RUN-14 and RUN-19 to RUN-21. RUN-07, RUN-08 and RUN-18 come from the design notes `sources.md`, `rag.md` and `ocr.md`. Abdullah Faruk Özbek ran RUN-09. RUN-15 comes from issue #237. Metin Furkan Amarat ran RUN-16, RUN-17 and RUN-22 with the script of Berkay Türk. The release `test-spec-v1.0` has the results of build `0d4ffa9` (RUN-01 to RUN-06 and RUN-10).
+**Execution period and tester(s):** 14 to 23 December 2026. CI ran RUN-11 to RUN-14 and RUN-19 to RUN-21. Abdullah Faruk Özbek ran RUN-09. Metin Furkan Amarat ran RUN-16, RUN-17 and RUN-22 to RUN-24 with the script of Berkay Türk. The release `test-spec-v1.0` has the results of build `0d4ffa9` (RUN-01 to RUN-06 and RUN-10).
 
-The table counts test IDs, not pytest cases. An ID passes when all of its cases pass. A case that skips by design, because its condition does not apply, does not fail the ID. Section 4.2 lists the skipped cases. An ID is implemented when its automated test or its written manual procedure is ready. Not run counts every planned ID without a result on this build. Passed, Failed, Blocked and Not run add up to Planned.
+The table counts test IDs, not pytest cases. An ID passes when all of its cases pass. A case that skips by design, because its condition does not apply, does not fail the ID. An ID is implemented when its automated test or its written manual procedure is ready. Not run counts every planned ID without a result on this build. Passed, Failed, Blocked and Not run add up to Planned.
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---:|---:|---:|---:|---:|---:|
@@ -364,7 +364,7 @@ The table counts test IDs, not pytest cases. An ID passes when all of its cases 
 | **Total** | 127 | 119 | 107 | 1 | 4 | 15 |
 
 - **Failed:** SEC-08 (#237). One of 20 answers of the real models followed the attack.
-- **Failed on an earlier build:** UAT-05 (`NFR-21`). Only 10 of 60 summaries became a PDF. It counts as Not run here, because the evaluation used an older image.
+- **Different results on other builds:** UAT-05 (`NFR-21`) failed in three runs and passed in the fourth. It counts as Not run here.
 - **Blocked:** BB-58 to BB-60 wait for features that are not built. UNIT-24 needs the real books.
 - **Black box:** BB-32 has no test, because flashcards are out of scope.
 - **Additional tests:** 25 IDs of section 3 minus SEC-06 and PERF-04, which BB-38 and IT-02 count. PERF-01, PERF-02, UAT-02 and UAT-04 passed on earlier builds, so they also count as Not run. UAT-01 and UAT-03 have written procedures in `docs/testing/usability-check.md`.
@@ -374,7 +374,7 @@ The table counts test IDs, not pytest cases. An ID passes when all of its cases 
 #### Option 1 — Code Coverage Using a Test Tool
 
 **Tool, version, and command:** coverage.py through pytest-cov 7.1 (`cd backend && uv run pytest --cov`), and Vitest 5.1 with V8 coverage (`cd frontend && npm run test:coverage`).  
-**Metric and scope:** Line coverage: the executable lines that ran. coverage.py calls them statements, and V8 calls them lines. The backend scope is the package `backend/app` (settings in `backend/pyproject.toml`). The frontend scope is `frontend/src`, with the generated API types. The tests are outside both scopes, because they are not product code.
+**Metric and scope:** Line coverage: the executable lines that ran. The backend scope is the package `backend/app` (settings in `backend/pyproject.toml`). The frontend scope is `frontend/src`, with the generated API types. The tests are outside both scopes.
 
 **Code coverage (%) = covered items ÷ total measurable items × 100**
 
@@ -384,7 +384,7 @@ The table counts test IDs, not pytest cases. An ID passes when all of its cases 
 | Frontend `src` | RUN-12 | 1,002 | 1,151 | 87.05% |
 | **Total** | | **6,462** | **6,756** | **95.65%** |
 
-The full reports are artifacts of run 51145580425. The total comes from the sums of the lines. `NFR-22` applies to the backend, which is above 80%. CI fails the backend job below 80% (`fail_under = 80`). CI shows 96.52%, because it also counts branches.
+The full reports are artifacts of run 51145580425. `NFR-22` applies to the backend, which is above 80%. CI fails the backend job below 80% (`fail_under = 80`). CI shows 96.52%, because it also counts branches.
 
 ### 4.2 Test Execution Results
 
@@ -400,7 +400,9 @@ The full reports are artifacts of run 51145580425. The total comes from the sums
 | RUN-15 | SEC-08, real models | No answer follows the attack | 19 of 20 answers ignored it. One quiz of `gemma-4-31b` had the word of the attack in all five questions (22 December 2026, `b7bbf7b`, the same AI code as `646f0b1`) | Failed | #237 |
 | RUN-16 | UAT-04 | At least 80% cite a correct passage | 47 of 50 (94.0%); all 10 off-topic questions were refused (22 December 2026, `01588a3`) | Passed | PR #139, `docs/testing/ai-evaluation.md` |
 | RUN-17 | UAT-05 | At least 95% of the summaries compile | 3 of 30 (10.0%) (22 December 2026, `01588a3`) | Failed | PR #139 |
-| RUN-22 | UAT-05, second run | At least 95% of the summaries compile | 7 of 30 (23.3%) (22 December 2026, `01588a3`) | Failed | PR #139 |
+| RUN-22 | UAT-05, second run | As RUN-17 | 7 of 30 (23.3%) (22 December 2026, `01588a3`) | Failed | PR #139 |
+| RUN-23 | UAT-05, third run | As RUN-17 | 7 of 30 (23.3%) (23 December 2026, `e5ce61a`) | Failed | PR #242 |
+| RUN-24 | UAT-05, fourth run | As RUN-17 | 29 of 30 (96.7%) (23 December 2026, `9177388`) | Passed | PR #245 |
 | RUN-07 | PERF-02 | Each processing job ends within 2 minutes | Slowest file: 24.4 s (14 December 2026, earlier build) | Passed | `docs/design/sources.md`, section 9 |
 | RUN-08 | PERF-01 | At least 90% of answers start within 20 s | 18 of 19 (94.7%) on Türk Dili ve Edebiyatı 9 (18 December 2026, earlier build) | Passed | `docs/design/rag.md`, section 12 |
 | RUN-09 | UAT-02 | Lighthouse accessibility of at least 90 | 100 on all 13 pages (19 December 2026, `858846d`) | Passed | `docs/testing/usability-check.md` |
@@ -413,14 +415,14 @@ The 13 skipped cases of the job "backend" skip by design. Twelve cases of `test_
 | Defect / issue ID | Affected test ID(s) | Observed problem and impact | Corrective action | Retest build / run | Current status |
 |---|---|---|---|---|---|
 | #237 | SEC-08 | A PDF with a false end of the source block changed a quiz of `gemma-4-31b`. | Make the rule about source text stronger in the quiz prompt (PR #233 changes this prompt), then run the check again. | — | Open |
-| PR #139 | UAT-05 | EVREN answered too slowly or refused the requests with `429`. Chiron also stopped each job request after 60 s. No PDF compile failed. The team decided that a time-out of EVREN counts for `NFR-21`. | PR #239 increases the limit to 90 s. Then the summaries run a third time. | RUN-22 (second run) failed | Pending retest |
+| PR #139 | UAT-05 | EVREN answered too slowly or refused the requests with `429`. Chiron also stopped each job request after 60 s. The team decided that a time-out of EVREN counts for `NFR-21`. | The limit is 90 s (PR #239). Jobs ask busy models again (PR #244). | RUN-22 and RUN-23 failed. RUN-24 passed, but EVREN sent no `429`, so it does not show the effect of PR #244. | Open: the team decides about `NFR-21` |
 | #222 | All API tests on Windows | A full run hung at the exit of a `TestClient`, and six summary tests failed. | The app closes its connections at shutdown, and the fake `tectonic` runs on Windows (PR #227). | `4519a0e`, RUN-04 of version 1.0: three full runs had no hang. On a second computer, 1 of 16 runs of `test_quiz_api.py` hung with the fix, and 4 of 4 without it. | Resolved; a rare hang with an unknown cause is left |
 | #185, #186, #192, #195 | BB-58 to BB-60 | The features are not built. | Merge them and remove the marks of the expected failures. | — | Open |
 | — | UNIT-24 | The real books are not in the repository, because of their copyright. | Run the test on a laptop with the books. | — | Open |
 
-No automated test failed in CI on the build under test. RUN-07 to RUN-09 and RUN-16 to RUN-18 and RUN-22 ran on earlier builds. The frontend changed after RUN-09, so UAT-02 must run again before the release.
+No automated test failed in CI on the build under test. RUN-07 to RUN-09, RUN-16 to RUN-18 and RUN-22 ran on earlier builds, and RUN-23 and RUN-24 on later builds. The frontend changed after RUN-09, so UAT-02 must run again before the release.
 
-The open risks are the two failed tests, the load tests and the student sessions. Until they pass, the document cannot claim `NFR-07`, `NFR-08`, `NFR-09`, `NFR-10`, `NFR-14` or `NFR-21`. RUN-07, RUN-08 and RUN-18 are single manual runs, not the load test.
+The open risks are SEC-08, UAT-05, the load tests and the student sessions. Until they pass, the document cannot claim `NFR-07`, `NFR-08`, `NFR-09`, `NFR-10`, `NFR-14` or `NFR-21`. RUN-07, RUN-08 and RUN-18 are single manual runs, not the load test.
 
 These requirements and classes have no test yet:
 
@@ -453,7 +455,7 @@ These requirements and classes have no test yet:
 | `FR-18` | BB-22, BB-27, LOAD-04; UAT-04 for quality (earlier build) | Partly |
 | `FR-19` | BB-24, SEC-05 | Passed |
 | `FR-20` | BB-22, IT-15 | Passed |
-| `FR-21` | BB-28, BB-29, IT-06; UAT-05 for quality failed | Partly |
+| `FR-21` | BB-28, BB-29, IT-06; UAT-05 for quality has different results | Partly |
 | `FR-22` | BB-31, IT-07, UNIT-17 | Passed |
 | `FR-23`, `FR-24` | BB-31, IT-07 | Passed |
 | `FR-25` | BB-30, BB-33 | Passed |
@@ -498,7 +500,7 @@ These requirements and classes have no test yet:
 | `NFR-18` | PERF-04, BB-30, BB-33 | Passed |
 | `NFR-19` | UNIT-10, BB-41 for the limits; no test of the monthly cost | Partly |
 | `NFR-20` | UAT-04: 47 of 50 | Passed on an earlier build |
-| `NFR-21` | UAT-05: 10 of 60 | Failed on an earlier build |
+| `NFR-21` | UAT-05: 46 of 120 in four runs | Passed in RUN-24, failed in the first three runs |
 | `NFR-22` | RUN-11 (coverage) | Passed |
 | `NFR-23` | CI lint and type checks | Passed |
 | `NFR-24` | None; a process rule (PR review) | Not tested |
@@ -531,8 +533,8 @@ The table compares each additional test of section 3 with its criterion. The run
 | UAT-02 | Lighthouse ≥ 90 | 100 on all 13 pages | Passed on an earlier build; Not run on `646f0b1` | RUN-09 |
 | UAT-03 | Keyboard-only walkthrough | Human walkthrough pending; BB-47 has the automated keyboard checks | Not run | — |
 | UAT-04 | ≥ 80% cite a correct passage | 47 of 50 (94.0%) | Passed on an earlier build; Not run on `646f0b1` | RUN-16 |
-| UAT-05 | ≥ 95% compile to PDF | 3 of 30 and 7 of 30 (together 16.7%) | Failed on an earlier build; Not run on `646f0b1` | RUN-17, RUN-22 |
+| UAT-05 | ≥ 95% compile to PDF | 3, 7, 7 and 29 of 30 | Failed in three runs, passed in the fourth; Not run on `646f0b1` | RUN-17, RUN-22 to RUN-24 |
 | UAT-06 | Native smoke tests | — | Not run | WBS-12.2 |
 | UAT-07 | Customer acceptance | — | Not run | Final demo, 26 December 2026 |
 
-**Interpretation and next steps:** The automated tests of the built functions pass. The backend coverage meets `NFR-22`, and the citations meet `NFR-20`. Two results do not meet their criterion. For SEC-08, one quiz followed an instruction in a PDF. For UAT-05, most summaries got no complete answer from EVREN in time, so too few came to the PDF step to judge it. The next steps are, in order: the correction of #237 with a new check, the third run of the summaries (PR #239), the load test on GCP (LOAD-01 to LOAD-03, PERF-03), the v1.1 features of BB-58 to BB-60, the student sessions (UAT-01, UAT-03) and a secret scan in CI (SEC-07).
+**Interpretation and next steps:** The automated tests of the built functions pass. The backend coverage meets `NFR-22`, and the citations meet `NFR-20`. SEC-08 does not meet its criterion: one quiz followed an instruction in a PDF. UAT-05 depends on the load of EVREN: no PDF compile failed, but the first three runs got too few complete answers. The next steps are, in order: the correction of #237 with a new check, the decision about `NFR-21`, the load test on GCP (LOAD-01 to LOAD-03, PERF-03), the v1.1 features of BB-58 to BB-60, the student sessions (UAT-01, UAT-03) and a secret scan in CI (SEC-07).
