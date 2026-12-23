@@ -173,14 +173,14 @@ def test_fallback_after_the_question_deadline_uses_the_30_second_limit(harness):
     assert harness.time.timeouts == [8, 8]
 
 
-def test_job_request_does_not_answer_in_60_seconds_the_next_provider_is_called(harness):
+def test_job_request_does_not_answer_in_90_seconds_the_next_provider_is_called(harness):
     harness.client.script["primary"] = [hang()]
 
     result = job(harness)
 
     assert result.model == SECONDARY.model
-    # WBS-8.3 spike (#181): 60 seconds leave the next provider about 60 seconds of the job.
-    assert harness.time.timeouts[0] == 60
+    # gateway.md 8.5: a long summary took about 80 seconds. The next provider gets the rest.
+    assert harness.time.timeouts == [90, 30]
     assert harness.client.called() == ["primary", "secondary"]
 
 
@@ -195,7 +195,7 @@ def test_job_with_less_than_10_seconds_left_starts_no_new_attempt(harness):
     harness.client.script["primary"] = [hang()]
 
     with pytest.raises(AiUnavailable):
-        job(harness, seconds_left=67)  # 60 s time-out of the primary leaves 7 s
+        job(harness, seconds_left=97)  # 90 s time-out of the primary leaves 7 s
 
     assert harness.client.called() == ["primary"]
 
@@ -266,7 +266,7 @@ def test_a_job_falls_back_to_the_primary_when_the_first_job_model_fails(make_har
 
     assert result.model == PRIMARY.model
     assert h.client.called() == ["secondary", "primary"]
-    assert h.time.timeouts == [60, 60]
+    assert h.time.timeouts == [90, 30]
 
 
 def test_a_json_purpose_asks_for_a_json_object(make_harness):

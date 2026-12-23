@@ -42,7 +42,7 @@ RETRY_WAIT = 1.0  # seconds before the one retry of the same provider
 MAX_RETRY_AFTER = 2.0  # a longer Retry-After goes to the next provider at once
 FIRST_PART_TIMEOUT = 8.0  # question: the first part of the answer (NFR-09)
 QUESTION_TOTAL = 30.0  # question: no provider started the answer after this time
-JOB_REQUEST_TIMEOUT = 60.0  # job: one request (WBS-8.3 spike, #181)
+JOB_REQUEST_TIMEOUT = 90.0  # job: one request (section 8.5)
 JOB_MIN_LEFT = 10.0  # job: no new attempt with less time left (NFR-18)
 QUOTA_WARNING = 0.8  # section 5.5
 
