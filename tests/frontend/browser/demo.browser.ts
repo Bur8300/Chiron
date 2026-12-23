@@ -101,6 +101,31 @@ const plan = {
 const performance: Schema["StudentPerformance"][] = [
   { student: elif, topics: [{ subject: chemistry, topic, success_rate: 45 }] },
 ];
+const analytics: Schema["TokenAnalyticsReport"] = {
+  from: "2026-12-01",
+  to: "2026-12-21",
+  total_tokens: 1200,
+  request_count: 3,
+  global_average_tokens: null,
+  by_course: [
+    { course_id: "c", course_name: "Kimya 10", total_tokens: 1200, average_tokens: 1200, request_count: 3 },
+  ],
+  by_class: [
+    { class_id: "10a", class_name: "10-A", total_tokens: 1200, average_tokens: 1200, student_count: 1 },
+  ],
+  by_student: [
+    { student: elif, total_tokens: 1200, request_count: 3, monthly_quota_percent: 0.02, top_course_name: "Kimya 10" },
+  ],
+  by_purpose: [{ purpose: "question", total_tokens: 1200, request_count: 3 }],
+  daily_series: [
+    {
+      date: "2026-12-21",
+      total_tokens: 1200,
+      request_count: 3,
+      by_course: [{ course_id: "c", total_tokens: 1200 }],
+    },
+  ],
+};
 
 /** A fake API with a session. The answers follow contracts/openapi.yaml. */
 async function fakeApi(page: Page) {
@@ -133,7 +158,7 @@ async function fakeApi(page: Page) {
       return json({ access_token: "t", token_type: "bearer", expires_in: 900 });
     if (path === "/me") return json(people[state.role]);
     if (path === "/me/token-usage")
-      return json({ used_tokens: 1200, limit_tokens: 200000, resets_at: "2027-01-01T00:00:00Z" });
+      return json({ used_tokens: 1200, limit_tokens: 5_000_000, resets_at: "2027-01-01T00:00:00Z" });
     if (path === "/courses") return json([{ id: "c", name: "Kimya 10", class_name: "10-A" }]);
     if (path === "/courses/c/sources") return json([source]);
     // Without this answer the page of #219 hides the "Yeni sohbet" button (the #192 probe).
@@ -169,8 +194,7 @@ async function fakeApi(page: Page) {
     if (path === "/study-plans/current") return json(plan);
     if (path === "/dashboard/students") return json(performance);
     if (path === "/dashboard/students/elif") return json(performance[0]);
-    if (path === "/dashboard/token-usage")
-      return json([{ student: elif, total_tokens: 1200, request_count: 3 }]);
+    if (path === "/dashboard/token-analytics") return json(analytics);
     return json({ status: 404, code: "not_found", title: "Not found" }, 404);
   });
 }
@@ -241,7 +265,7 @@ for (const width of [1360, 360]) {
     await page.goto("/ogrenci/calisma-plani");
     await expect(page.getByText("Mol ve Avogadro sayısını tekrar et.")).toBeVisible();
 
-    // Act 4: Murat sees the result of his student.
+    // Act 4: Murat sees the result and the token usage of his student.
     await page.goto("/hesabim");
     await page.getByRole("button", { name: "Çıkış yap", exact: true }).click();
     await login(page, "OGT-2001");
@@ -249,6 +273,18 @@ for (const width of [1360, 360]) {
     const table = page.getByRole("table", { name: "Konu bazında başarı" });
     await expect(table.getByText("Elif Aksoy")).toBeVisible();
     await expect(table.getByText("%45")).toBeVisible();
+    await fitsAndIsAccessible(page, width);
+
+    if (width === 360) await page.getByRole("button", { name: "Menüyü aç" }).click();
+    await page
+      .getByRole("navigation")
+      .getByRole("link", { name: "AI Token Analitiği", exact: true })
+      .click();
+    await expect(page).toHaveURL(/ogretmen\/token-analitigi$/);
+    const tokens = page
+      .getByRole("table", { name: "Öğrenci token tablosu" })
+      .getByRole("row", { name: /Elif Aksoy/ });
+    await expect(tokens.getByText("1.200")).toBeVisible();
     await fitsAndIsAccessible(page, width);
   });
 }

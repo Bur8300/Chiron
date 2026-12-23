@@ -62,6 +62,7 @@ def test_date_range_window_rejects_inverted_range() -> None:
 def test_compute_success_rate_rounds_weighted_percentage() -> None:
     assert dashboard_service.compute_success_rate(45, 100) == 45.0
     assert dashboard_service.compute_success_rate(Decimal("2"), Decimal("3")) == 66.67
+    assert dashboard_service.compute_success_rate(1, 32) == 3.13
     assert dashboard_service.compute_success_rate(0, 50) == 0.0
     assert dashboard_service.compute_success_rate(80, 80) == 100.0
 

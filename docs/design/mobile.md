@@ -29,7 +29,7 @@
 The mobile application packages the React + Vite web frontend with Capacitor for Android and iOS (T-12, D-08).
 It offers the same functions, roles and accounts as the web application (FR-38).
 It calls the same REST API (`contracts/openapi.yaml`, NFR-26).
-It runs on Android 10 or later and iOS 15 or later (NFR-16). **Change proposed on 19.12.2026:** Android 10 or later with an updated Android System WebView (Chrome 111 or later) and iOS 16.4 or later (Section 4.1).
+It runs on Android 10 or later with an updated Android System WebView (Chrome 111 or later) and iOS 16.4 or later (NFR-16, Section 4.1).
 
 The mobile application adds no extra business screens.
 Five interaction flows need phone-specific handling (Section 2.2).
@@ -291,7 +291,7 @@ It answers Q1 to Q3 of Section 2.5.
 
 | Decision | Reason | Decided by |
 |---|---|---|
-| Minimum versions: Android 10 or later with an updated Android System WebView (Chrome 111 or later), and iOS 16.4 or later. This changes NFR-16 (iOS 15 or later). | The web build does not run on older WebViews. Vite 8 builds for Safari 16.4 and Chrome 111 by default. Tailwind CSS 4 needs Safari 16.4 and Chrome 111. `client.ts` uses `AbortSignal.throwIfAborted` (Safari 15.4, Chrome 100). On iOS 15 the pages lose most of their styles and the API calls fail. Support for iOS 15 needs a lower build target, polyfills and CSS fallbacks or Tailwind CSS 3: a large change to the frontend just before the code freeze. Phones that stay on iOS 15 (iPhone 6s, iPhone 7, iPhone SE of the first generation) are not supported. Metin found this in the review of PR #163. | Burak, 19.12.2026. The Requirements Specification and the Project Plan need the same change (section 4.10). |
+| Minimum versions: Android 10 or later with an updated Android System WebView (Chrome 111 or later), and iOS 16.4 or later. This changed NFR-16 from iOS 15 or later. | The web build does not run on older WebViews. Vite 8 builds for Safari 16.4 and Chrome 111 by default. Tailwind CSS 4 needs Safari 16.4 and Chrome 111. `client.ts` uses `AbortSignal.throwIfAborted` (Safari 15.4, Chrome 100). On iOS 15 the pages lose most of their styles and the API calls fail. Support for iOS 15 needs a lower build target, polyfills and CSS fallbacks or Tailwind CSS 3: a large change to the frontend just before the code freeze. Phones that stay on iOS 15 (iPhone 6s, iPhone 7, iPhone SE of the first generation) are not supported. Metin found this in the review of PR #163. | Burak, 19.12.2026. Updated in Requirements Specification, Project Plan, and Requirements Analysis in PR #167 (section 4.10). |
 | Capacitor **8** (8.7.1), not Capacitor 9 | Capacitor 8 supports iOS 15 and Android 7 (API 24) and later. Capacitor 9 needs iOS 16, which the new minimum allows, but the secure storage and PDF opener plugins support only Capacitor 8 today. | Burak, 19.12.2026 |
 | iOS signing with a free Apple ID (personal team in Xcode) | No cost. Store publishing is out of scope. The install on the demo iPhone expires after 7 days, so the team installs it in the week of the demo (section 4.9). | Burak, 19.12.2026 |
 | Android back button on the role start page and on `Giriş yap`: the app goes to the background (Q3) | This is the standard Android behavior. The session stays. The user cannot close the app by mistake. | Burak, 19.12.2026 |
@@ -409,6 +409,6 @@ iOS has no back button. The swipe-back gesture of the iOS WebView stays off (the
 | macOS runner for the iOS simulator job | The repository is public, so GitHub-hosted macOS runners are free. A macOS job is slower than a Linux job, so it can run only on `main` and not on every PR. | Berkay (CI), WBS-12.2 |
 | `appId` | Proposal `com.chiron.app` (section 4.2) | Review of this section |
 | Streamed answers on the Android 10 emulator | Checked by MOB-09 (section 4.5) | WBS-12.2 |
-| New minimum versions in NFR-16 (Requirements Specification, section 3.2) and in the Portability row of the Project Plan | Decided by Burak on 19.12.2026 (section 4.1). The two documents still say iOS 15. | Team; owners of the two documents |
+| New minimum versions in NFR-16 (Requirements Specification, section 3.2), Project Plan Portability row, and Requirements Analysis | Updated in PR #167 to Android 10 with Chrome 111+ WebView and iOS 16.4+. | Done (PR #167) |
 | The demo iPhone runs iOS 16.4 or later | Not checked yet | Hasan, before the install (section 4.9) |
 

@@ -30,6 +30,7 @@ from app.db.models import (
     Unit,
     User,
 )
+from app.services.planner.rules import round_rate
 
 ISTANBUL = ZoneInfo("Europe/Istanbul")
 # A change of less than this many points between the last two assessments is "flat" (decision
@@ -54,8 +55,8 @@ def date_range_window(from_date: date, to_date: date) -> tuple[datetime, datetim
 
 
 def compute_success_rate(earned: int | Decimal, maximum: int | Decimal) -> float:
-    """Weighted per-topic percentage rounded to 2 decimal places (FR-27)."""
-    return float(round((Decimal(earned) * Decimal(100)) / Decimal(maximum), 2))
+    """Weighted per-topic percentage rounded to 2 decimal places (FR-27, ROUND_HALF_UP)."""
+    return float(round_rate((Decimal(earned) * Decimal(100)) / Decimal(maximum)))
 
 
 def _student_ref(student: User, class_name: str | None) -> dict[str, Any]:

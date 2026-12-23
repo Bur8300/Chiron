@@ -320,6 +320,33 @@ def test_deleting_a_teacher_leaves_the_students_without_a_teacher(client) -> Non
     assert missing(tree(client))[ELIF] == {"Kimya": None}
 
 
+def test_deleting_a_teacher_deletes_the_shared_sources(client, db) -> None:
+    """The answer of the student stays without the citation (#187, sources.md 5.6)."""
+    source, passage, question = uid(901), uid(902), uid(903)
+    db(
+        "INSERT INTO sources (id, student_id, course_id, file_name, format, size_bytes, "
+        f"storage_key, status) VALUES ('{source}', '{MURAT}', '{KIM10}', 'ders.pdf', 'pdf', 1, "
+        "'murat-source', 'ready')",
+        "INSERT INTO source_shares (source_id, course_id, shared_by, student_id) "
+        f"VALUES ('{source}', '{KIM10}', '{MURAT}', '{ELIF}')",
+        "INSERT INTO passages (id, source_id, position, text, page) "
+        f"VALUES ('{passage}', '{source}', 1, 'Mol', 1)",
+        "INSERT INTO questions (id, student_id, course_id, question, answer, has_answer) "
+        f"VALUES ('{question}', '{ELIF}', '{KIM10}', 'Mol nedir?', 'Bir birimdir [1].', true)",
+        "INSERT INTO question_citations (question_id, marker, passage_id) "
+        f"VALUES ('{question}', 1, '{passage}')",
+    )
+
+    assert delete_user(client, MURAT).status_code == 204
+
+    for table in ("sources", "source_shares", "passages", "question_citations"):
+        assert count(db, table) == 0, table
+    assert count(db, "questions", f"id = '{question}'") == 1
+    assert [r["storage_key"] for r in db("SELECT storage_key FROM storage_deletions")] == [
+        "murat-source"
+    ]
+
+
 @pytest.mark.parametrize("user", [AYSE, KEMAL])
 def test_administrator_accounts_cannot_be_deleted(client, db, user) -> None:
     assert_problem(delete_user(client, user), 403, "forbidden")

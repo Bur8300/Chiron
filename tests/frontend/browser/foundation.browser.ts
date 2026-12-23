@@ -532,3 +532,24 @@ for (const [role, path, label] of [
     await expect(page.locator("h1")).toBeFocused();
   });
 }
+
+test("retired preview links and history cannot cross roles", async ({ page }) => {
+  const session = await mockSession(page, null);
+  for (const path of ["ogrenci/dersler", "ogretmen/ogrenciler", "yonetici/hesaplar"]) {
+    await page.goto("/onizleme/" + path);
+    await expect(page).toHaveURL(/\/giris$/);
+    await expect(page.getByRole("button", { name: "Giriş yap" })).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  }
+  session.role = "student";
+  for (const path of ["/ogretmen/ogrenciler", "/yonetici/hesaplar"]) {
+    await page.goto(path);
+    const denied = page.getByRole("heading", { name: "Bu sayfaya erişimin yok." });
+    await expect(denied).toBeVisible();
+    await page.goto("/hesabim");
+    await expect(page.getByText("Örnek Kullanıcı")).toBeVisible();
+    await page.goBack();
+    await expect(denied).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  }
+});
