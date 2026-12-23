@@ -1,7 +1,7 @@
 # Frontend foundation
 
-> Historical foundation note. The WBS-2.4 local draft replaces the public entry and preview flow.
-> See [login and account pages](login-account.md) for the current draft and its integration limits.
+> Historical foundation note. PR #122 retired the public preview flow.
+> See [login and account pages](login-account.md) for the current entry flow and its integration limits.
 
 | Field | Value |
 |---|---|
