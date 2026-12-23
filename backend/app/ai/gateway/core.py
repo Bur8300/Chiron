@@ -42,8 +42,12 @@ RETRY_WAIT = 1.0  # seconds before the one retry of the same provider
 MAX_RETRY_AFTER = 2.0  # a longer Retry-After goes to the next provider at once
 FIRST_PART_TIMEOUT = 8.0  # question: the first part of the answer (NFR-09)
 QUESTION_TOTAL = 30.0  # question: no provider started the answer after this time
-JOB_REQUEST_TIMEOUT = 60.0  # job: one request (WBS-8.3 spike, #181)
+JOB_REQUEST_TIMEOUT = 90.0  # job: one request (section 8.5)
 JOB_MIN_LEFT = 10.0  # job: no new attempt with less time left (NFR-18)
+# Section 4.5: a job asks the busy models again while it has time.
+BUSY_PURPOSES = frozenset({"summary", "quiz", "teacher_quiz", "teacher_summary"})
+BUSY_WAIT = 5.0  # seconds before a new round, or the shortest Retry-After if it is longer
+BUSY_MIN_LEFT = 35.0  # no new round with less time left (like the corrective request)
 QUOTA_WARNING = 0.8  # section 5.5
 
 
@@ -262,7 +266,9 @@ class Gateway:
         models = (
             self.settings.models if self.settings.job_models is None else self.settings.job_models
         )
-        model, completion = await self._run_chain(purpose, budget, attempt, models)
+        model, completion = await self._run_chain(
+            purpose, budget, attempt, models, deadline if purpose in BUSY_PURPOSES else None
+        )
         if completion.usage:
             prompt = completion.usage.prompt_tokens
             output = completion.usage.completion_tokens
@@ -274,11 +280,38 @@ class Gateway:
 
     # ------------------------------------------------------------ provider chain
 
-    async def _run_chain(self, purpose: str, budget, attempt, models=None):
-        """Try the models in order with the rules of section 4.1. Default: the chain order."""
+    async def _run_chain(
+        self, purpose: str, budget, attempt, models=None, busy_deadline: datetime | None = None
+    ):
+        """Try the models in order with the rules of section 4.1. Default: the chain order.
+
+        With `busy_deadline`, the models that answered 429 are asked again (section 4.5).
+        """
+        models = self.settings.models if models is None else models
+        while True:
+            busy: list[tuple[ModelConfig, float]] = []
+            result = await self._run_round(purpose, budget, attempt, models, busy)
+            if result is not None:
+                return result
+            # A used-up daily quota does not end during the job (section 5.5).
+            busy = [b for b in busy if b[0].provider != EVREN or self._evren_unblocked()]
+            if busy_deadline is None or not busy:
+                break
+            wait = max(BUSY_WAIT, min(retry_after for _, retry_after in busy))
+            left = (busy_deadline - self._clock()).total_seconds()
+            if left - wait < BUSY_MIN_LEFT:
+                break
+            log.warning("models busy, new round in %.0f s: purpose=%s", wait, purpose)
+            await self._sleep(wait)
+            models = [model for model, _ in busy]
+        log.error("all providers failed: purpose=%s", purpose)
+        raise AiUnavailable()
+
+    async def _run_round(self, purpose: str, budget, attempt, models, busy: list):
+        """Ask each model in order. Return None if all failed, and add the busy ones to `busy`."""
         evren_ok = await self._evren_available()
         first_provider = True
-        for model in self.settings.models if models is None else models:
+        for model in models:
             if model.provider == EVREN and not (evren_ok and self._evren_unblocked()):
                 continue
             retried = False
@@ -297,16 +330,17 @@ class Gateway:
                     if failure is _Failure.QUOTA:
                         self._block_evren()
                         break
-                    if failure is not _Failure.TRANSIENT or retried:
+                    if failure is not _Failure.TRANSIENT:
                         break
                     retry_after = _retry_after(error)
-                    if retry_after is not None and retry_after > MAX_RETRY_AFTER:
+                    if retried or (retry_after is not None and retry_after > MAX_RETRY_AFTER):
+                        if isinstance(error, litellm.RateLimitError):
+                            busy.append((model, retry_after or 0.0))
                         break
                     retried = True
                     await self._sleep(max(RETRY_WAIT, retry_after or 0.0))
             first_provider = False
-        log.error("all providers failed: purpose=%s", purpose)
-        raise AiUnavailable()
+        return None
 
     def _log_failure(self, model, purpose, failure: _Failure, error: BaseException) -> None:
         level = logging.ERROR if failure is _Failure.AUTH else logging.WARNING

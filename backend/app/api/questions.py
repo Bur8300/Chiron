@@ -47,6 +47,7 @@ from app.db.models import (
 )
 from app.db.session import session_factory
 from app.services.conversations import conversation_title, own_conversation, recent_turns
+from app.services.sources.access import usable_by
 
 router = APIRouter(prefix="/api/v1/courses/{course_id}/questions", tags=["questions"])
 
@@ -108,12 +109,12 @@ class QuestionAnswer(BaseModel):
 async def _check_sources(
     session: AsyncSession, user: User, course_id: uuid.UUID, source_ids: list[uuid.UUID]
 ) -> None:
-    """SourceSelection: all sources belong to the student and the course, and are `ready`."""
+    """SourceSelection: the student can use all sources, and they are `ready` and of the course."""
     statuses = list(
         await session.scalars(
             select(Source.status).where(
                 Source.id.in_(source_ids),
-                Source.student_id == user.id,
+                usable_by(user.id),
                 Source.course_id == course_id,
             )
         )

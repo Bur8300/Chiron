@@ -25,6 +25,7 @@ from app.api import (
     sources,
     study_plans,
     summaries,
+    teacher_sources,
 )
 from app.api.problems import ProblemError, http_problem, problem_response, validation_problem
 from app.db.session import close_engine
@@ -92,6 +93,8 @@ app.include_router(passages.router)
 app.include_router(summaries.router)
 app.include_router(quizzes.router)
 app.include_router(study_plans.router)
+app.include_router(study_plans.teacher_router)
+app.include_router(teacher_sources.router)
 
 
 @app.get("/health")

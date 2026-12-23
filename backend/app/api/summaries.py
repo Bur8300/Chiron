@@ -26,6 +26,7 @@ from app.db.models import (
     Unit,
     User,
 )
+from app.services.sources.access import usable_by
 from app.services.storage import get_storage
 from app.worker import queue
 
@@ -92,7 +93,7 @@ async def lock_user(session: AsyncSession, user: User) -> None:
 async def check_selection(
     session: AsyncSession, user: User, course_id: uuid.UUID, source_ids: list[uuid.UUID]
 ) -> None:
-    """`SourceSelection`: own sources of the course (404) that are all `ready` (409, FR-16).
+    """`SourceSelection`: own or shared sources of the course (404), all `ready` (409, FR-16).
 
     The quiz endpoint (WBS-5.4) uses the same check.
     """
@@ -103,10 +104,12 @@ async def check_selection(
             select(Source.status)
             .where(
                 Source.id.in_(source_ids),
-                Source.student_id == user.id,
+                usable_by(user.id),
                 Source.course_id == course_id,
             )
-            # The source cannot be deleted before the job and its links are saved.
+            # The source cannot be deleted before the job and its links are saved. The deletion
+            # of a teacher locks shared sources in the same order (deletion.py).
+            .order_by(Source.id)
             .with_for_update(read=True)
         )
     )

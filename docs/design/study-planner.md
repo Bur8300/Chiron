@@ -170,7 +170,7 @@ Sort weak topics for a student from most urgent to least urgent, assigning `posi
 
 For a student with at least one weak topic, the planner calls the LLM gateway once per student (`docs/design/gateway.md` section 2):
 
-- **Entry point:** `complete(student_id=student.id, purpose="study_plan", messages=messages, deadline=now + 90s, job_id=weekly_job.id)` — 90 seconds leaves room for a 45-second primary attempt plus fallback to the secondary model (`gateway.md` §4.2).
+- **Entry point:** `complete(student_id=student.id, purpose="study_plan", messages=messages, deadline=now + 90s, job_id=weekly_job.id)` — one request can use all 90 seconds (gateway.md, section 8.5). After a time-out of the first model, no time is left for the second model, and the student keeps the default steps. After a quick error, the second model still runs (`gateway.md` §4.2).
 - **Parallelism and DB connections:** Phase 2 runs multiple students concurrently with bounded parallelism (Proposal: up to 5 students at a time) so batches finish well under `LOST_WORKER_MINUTES` (30 minutes). Do not hold a database session open while awaiting `complete()` (`deployment.md` §4); open a short transaction only to replace the student's `study_plan_steps` after the LLM response validates.
 - **Inputs in prompt:** course name, topic name, `reason`, `success_rate`, `class_average` (only if `below_class_average`), and `hours` for each weak topic. Do not send student name, portal ID or other students' grades (KVKK minimization, NFR-04).
 - **Output format:** strict JSON mapping each `topic_id` to an array of **two Turkish steps** matching `StudyStep.kind`:

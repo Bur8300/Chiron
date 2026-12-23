@@ -9,17 +9,19 @@ from app.ai.rag.answer import location
 from app.api.deps import Session, Student
 from app.api.problems import ProblemError
 from app.db.models import Passage, Source
+from app.services.sources.access import usable_by
 
 router = APIRouter(prefix="/api/v1/passages", tags=["sources"])
 
 
 @router.get("/{passage_id}")
 async def get_passage(passage_id: uuid.UUID, user: Student, session: Session) -> dict:
-    # A passage of another student is "not found", so the API does not tell which ids exist.
+    # A passage of a source that the student cannot use is "not found", so the API does not
+    # tell which ids exist.
     passage = await session.scalar(
         select(Passage)
         .join(Source, Passage.source_id == Source.id)
-        .where(Passage.id == passage_id, Source.student_id == user.id)
+        .where(Passage.id == passage_id, usable_by(user.id))
     )
     if passage is None:
         raise ProblemError(404, "not_found", "Parça bulunamadı.")
