@@ -11,7 +11,7 @@
 | **Group members** | Burak Emre Polat — 150230328, Metin Furkan Amarat — 150230301, Hasan Yalçın Arıkanoğlu — 150220341, Berkay Türk — 150220320, Abdullah Faruk Özbek — 150220327 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun |
 | **Submission date** | 2026-12-22 |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 (draft) |
 
 ---
 
@@ -20,6 +20,7 @@
 | Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
 |---|---|---|---|---|---|
 | 1.0 | 2026-12-22 | Metin Furkan Amarat | Whole document | Added | First version. It plans the tests and reports the results of build `0d4ffa9` and of the Windows fix of issue #222. |
+| 1.1 | 2026-12-23 | Berkay Türk | 2 Test Plan, 3 Additional Tests, 4 Test Results | Updated | Added the tests of the v1.1 features (`FR-42` to `FR-50`), SEC-08 to SEC-10 and the AI evaluation, because these features and results are new. Section 4 reports build `646f0b1`. The IDs of version 1.0 do not change. |
 
 ---
 
@@ -49,36 +50,39 @@ The tests use only the mock portal data and made-up users (`NFR-05`). No automat
 | Integration | Database schema, worker jobs, retrieval, import, rate limits, storage cleanup | Real PostgreSQL 17 with pgvector 0.8.1 and Redis 8.12; fake AI server | All unit tests pass | All tests pass on a new, migrated database |
 | System | The REST API of the whole backend, and the web and mobile client in a browser | FastAPI `TestClient`; Playwright with Chromium (Galaxy S24) and WebKit (iPhone) | All integration tests pass | All black box cases of section 2.3.2 pass |
 
-**Execution order and test data.** CI runs four jobs in parallel: `backend` (lint, then all pytest tests with coverage), `frontend` (lint, type check, Vitest with coverage, build), `mobile-browser` (Playwright) and `image` (Docker build). The `deploy` job needs `backend`, `frontend` and `image`. It runs only for a push to `main`.
+**Execution order and test data.** CI runs five jobs in parallel: `backend` (lint, then all pytest tests with coverage), `frontend` (lint, type check, Vitest with coverage, build), `browser` and `mobile-browser` (Playwright) and `image` (Docker build). The `deploy` job needs `backend`, `frontend` and `image`. It runs only for a push to `main`.
 
 Each database test creates a new, empty database and applies all migrations. It then inserts its own rows of the mock portal data. A fixture clears the Redis database before each test. Thus no test depends on another test or on the order of the tests.
 
 **Regression.** CI runs the full suite again after every change and every defect fix. A defect fix starts with a test that fails without the fix (for example, #222 in section 4.2).
 
+**Tests of features that are not built.** Some tests exist before their feature. They are strict expected failures: when the feature is merged, CI fails until the author removes the mark. This document counts these tests as **Blocked**, not Passed.
+
 ### 2.2 Test Subjects
 
-The build under test is commit `0d4ffa9` of `main` (21 December 2026). The table lists the subjects of each component and the test groups that cover them.
+The build under test is commit `646f0b1` of `main` (22 December 2026). The table lists the subjects of each component and the test groups that cover them.
 
 | Component | Test subjects | Tests |
 |---|---|---|
-| CMP-01 Auth and Access Service | One-time codes, activation, reset, login, logout, refresh tokens, password rules, rate limits, role and data checks | UNIT-11 to UNIT-13, IT-11, IT-16, BB-01 to BB-08, BB-38 |
+| CMP-01 Auth and Access Service | One-time codes, activation, reset, login, logout, refresh tokens, password rules, rate limits, role and data checks | UNIT-11 to UNIT-13, IT-11, IT-16, BB-01 to BB-08, BB-38, SEC-09, SEC-10 |
 | CMP-02 Assignment and Account Service | Assignment tree, moves, account deletion | IT-12, IT-17, BB-09 to BB-13, SEC-04 |
 | CMP-03 Portal Service | Portal adapter, setup and later imports, grade reads | UNIT-14, IT-09, IT-10, BB-07, BB-11, BB-14, BB-15 |
-| CMP-04 Source Service | Upload checks, PDF, DOCX and PPTX parsing, passages, embeddings, storage | UNIT-01 to UNIT-04, UNIT-15, UNIT-24, IT-03, BB-16 to BB-21 |
-| CMP-05 Question Service | Retrieval, reranking, cited answer stream, no-answer rule, history, conversations | UNIT-05, UNIT-06, UNIT-16, IT-04, IT-15, BB-22 to BB-27 |
-| CMP-06 Summary and Quiz Service | Summary JSON to LaTeX to PDF, quiz validation and scoring, corrective retry | UNIT-17, UNIT-18, IT-05 to IT-07, BB-28 to BB-33 |
-| CMP-07 Study Planner Service | Success rates, weak-topic rules, weekly job, plan page | UNIT-19, IT-08, BB-34, BB-35, BB-42 to BB-44 |
-| CMP-08 Dashboard Service | Performance tables, token usage periods | UNIT-20, BB-36, BB-37, BB-39, BB-40 |
+| CMP-04 Source Service | Upload checks, PDF, DOCX and PPTX parsing, OCR of formula pages, passages, embeddings, storage, teacher sharing | UNIT-01 to UNIT-04, UNIT-15, UNIT-24, UNIT-27, IT-03, BB-16 to BB-21, BB-48 to BB-50 |
+| CMP-05 Question Service | Retrieval, reranking, cited answer stream, no-answer rule, history, conversations | UNIT-05, UNIT-06, UNIT-16, IT-04, IT-15, BB-22 to BB-27, BB-51 |
+| CMP-06 Summary and Quiz Service | Summary JSON to LaTeX to PDF, summary options, quiz validation and scoring, corrective retry, assigned quizzes | UNIT-17, UNIT-18, IT-05 to IT-07, BB-28 to BB-33, BB-52, BB-59, SEC-08 |
+| CMP-07 Study Planner Service | Success rates, weak-topic rules, weekly job, plan page, teacher notes | UNIT-19, IT-08, BB-34, BB-35, BB-42 to BB-44, BB-60 |
+| CMP-08 Dashboard Service | Performance tables, trends, token usage periods, token analytics | UNIT-20, BB-36, BB-37, BB-39, BB-40, BB-53 to BB-56 |
 | CMP-09 LLM Gateway | Provider chain, fallback, usage records, monthly limits, privacy | UNIT-07 to UNIT-10, IT-13, BB-25, BB-41 |
 | CMP-10 Job Queue and Worker | Queue, time limits, retries, job API | IT-02, IT-14 |
-| CMP-11 Client Application | Pages, API client, answer stream, phone layouts | UNIT-25, UNIT-26, BB-45 to BB-47 |
+| CMP-11 Client Application | Pages, API client, answer stream, phone layouts | UNIT-25, UNIT-26, BB-45 to BB-47, BB-57, BB-58 |
 
 The REST contract `contracts/openapi.yaml` is a test subject of its own (`NFR-26`). UNIT-21 checks that each route of the backend matches it. IT-01 (schema) and UNIT-22 (deployment) cover all components. UNIT-23 tests the fake AI server itself.
 
 This version does not test these parts:
 
 - Flashcards (`FR-26`, "Could"). They are out of scope.
-- The parts that the Design Specification marks as Planned and that are not in `0d4ffa9`: teacher source sharing, teacher assignments of quizzes and summaries, the weekly hour cap of the planner, and the CSV export and school average of `FR-34`.
+- The v1.1 parts that are not in `646f0b1`: quizzes and summaries that a teacher assigns (`FR-43`, `FR-44`), notes in the study plan (`FR-45`), completed steps and past weeks (`FR-47`), and the hour cap and the maintenance plan (`FR-49`). BB-58 to BB-60 are ready for a part of them.
+- The pages of these v1.1 functions, which have only an API: teacher sources, conversations, summary options, the password reset and the issue of codes.
 
 ### 2.3 Black Box Testing
 
@@ -101,8 +105,13 @@ The classes come from the rules of the Requirements Specification and the API co
 | Class rule (`FR-28`, 15 points, 5 students) | V12: 15 or more points below, 5 or more students (weak); V13: fewer than 15 points below (not weak); V17: fewer than 5 graded students (rule not used) | — | 4 / 5 students; 70% with average 90% / 80% | BB-34 |
 | Monthly token usage (`FR-37`) | V14: under the limit | I18: limit reached | limit − 1 / limit | BB-25, BB-41 |
 | Token usage period (contract, ISO dates) | V15: valid ISO dates, start ≤ end | I19: non-ISO date; I27: start after end | the last possible date | BB-40 |
+| Own instruction of a summary (`FR-46`, 800 characters) | V18: empty or 1 to 800 characters | I29: more than 800 | 800 / 801 | BB-52 |
+| Target of a teacher source (`FR-42`) | V19: one class of the teacher; V20: one or more assigned students | I30: no target, both targets, or the same student twice; I31: a class or a student outside the assignments | — | BB-48, BB-49 |
+| Students with usage (`FR-34`, 15) | V21: 15 or more (average shown); V22: 0 to 14 (average hidden) | — | 14 / 15 | BB-54 |
+| Change between the last two assessments of a topic (`FR-50`, 5 points) | V23: 5 or more up; V24: 5 or more down; V25: less than 5 (no change); V26: only one assessment (no trend) | — | 4 / 5 points up and down | BB-56 |
+| Note in a study plan (`FR-45`, 500 characters) | V27: 1 to 500 characters | I32: empty or more than 500 | 0 and 500 / 501 | BB-60 |
 
-The classes of one rule do not overlap, and together they cover all values of the input. For example, the file size has V3 for 1 to 32,000,000 bytes, I7 for all larger sizes and I8 for a request without a file. A 0-byte file is in I10, because its content is not a PDF. The rate and the class rule of `FR-28` are separate inputs, because a topic is weak when either rule applies.
+The 5 points of the trend are a team decision of 21 December 2026. The classes of one rule do not overlap, and together they cover all values of the input. For example, the file size has V3 for 1 to 32,000,000 bytes, I7 for all larger sizes and I8 for a request without a file. A 0-byte file is in I10, because its content is not a PDF. The rate and the class rule of `FR-28` are separate inputs, because a topic is weak when either rule applies.
 
 #### 2.3.2 Black Box Test Cases
 
@@ -125,13 +134,13 @@ Each case tests one flow of a use case in section 3.4 of the Requirements Specif
 | BB-13 | UC-02 E1 | Target teacher outside the group | Refused with a reason | `test_admin_api.py::test_teacher_outside_the_group_is_refused` |
 | BB-14 | UC-03 Main | Student with a class | Courses of the current class, curriculum in order | `test_sources_api.py::test_courses_only_show_current_class_and_ordered_curriculum` |
 | BB-15 | UC-03 A1 | Student without a class | Empty list | `test_sources_api.py::test_courses_require_student_and_handle_no_class` |
-| BB-16 | UC-04 Main | Readable PDF (V3, V4); DOCX and PPTX (V5) | `202`, file stored, processing job queued; status "ready" after the job | `test_sources_api.py::test_upload_stores_the_file_and_starts_the_job`, `test_upload_of_a_docx_or_a_pptx_is_accepted`, `test_source_processing.py::test_ready_with_passages` |
+| BB-16 | UC-04 Main | Readable PDF (V3, V4, V6, V7); DOCX and PPTX (V5) | `202`, file stored, processing job queued; status "ready" after the job | `test_sources_api.py::test_upload_stores_the_file_and_starts_the_job`, `test_upload_of_a_docx_or_a_pptx_is_accepted`, `test_source_processing.py::test_ready_with_passages` |
 | BB-17 | UC-04 E1 | 32,000,000 and 32,000,001 bytes (V3, I7) | `202`; `413 file_too_large` | `test_sources_api.py::test_upload_of_exactly_the_limit_is_accepted`, `test_upload_one_byte_over_the_limit_is_refused` |
 | BB-18 | UC-04 E1 | 21st source of a course (I13) | `409 source_limit_reached` | `test_sources_api.py::test_upload_to_a_course_with_20_sources_is_refused` |
 | BB-19 | UC-04 E1 | Wrong extension (I9), wrong content (I10), other ZIP (I11), no file (I8) | `415 unsupported_format`, each with its reason | `test_sources_api.py::test_upload_that_is_not_a_pdf_is_refused` and three tests of the same file |
 | BB-20 | UC-04 E2 | File without text (I12) | Source "failed" with `no_readable_text` | `test_source_processing.py::test_text_without_a_passage_is_no_readable_text`, `test_sources_api.py::test_get_shows_why_a_source_failed` |
 | BB-21 | UC-04 A1 | Delete an own source | Source gone; file queued for deletion | `test_sources_api.py::test_delete_removes_the_source_and_gives_its_file_to_the_cleanup` |
-| BB-22 | UC-05 Main | Question on a ready source (V8, V9) | Turkish answer stream with citations; passage opens; saved in history | `test_question_api.py::test_answer_with_a_valid_marker_streams_the_events_of_the_contract`, `test_passage_of_a_citation`, `test_answer_is_saved_with_its_citations` |
+| BB-22 | UC-05 Main | Question on a ready source (V8, V9, V14) | Turkish answer stream with citations; passage opens; saved in history | `test_question_api.py::test_answer_with_a_valid_marker_streams_the_events_of_the_contract`, `test_passage_of_a_citation`, `test_answer_is_saved_with_its_citations` |
 | BB-23 | UC-05 Main, step 1 | 2,000, 2,001 and 0 characters (V8, I14, I26) | Accepted; `422`; `422` | `test_question_api.py::test_a_question_of_2000_characters_is_accepted`, `test_a_question_of_2001_characters_gives_422`, `test_invalid_request_gives_422` |
 | BB-24 | UC-05 A1 | No fitting passage; answer without a valid citation | "No answer" event; no AI request when no passage fits | `test_question_api.py::test_no_passage_fits_gives_no_answer_and_no_llm_request`, `test_answer_without_a_valid_marker_gives_no_answer` |
 | BB-25 | UC-05 E1 | Student at the token limit (I18) | Limit error before the stream | `test_question_api.py::test_token_limit_is_checked_before_the_stream` |
@@ -139,26 +148,39 @@ Each case tests one flow of a use case in section 3.4 of the Requirements Specif
 | BB-27 | UC-05 Main, step 1 | Source not ready (I16), of another student (I15), unknown (I17) | `409`, `404`, `404` | `test_question_api.py::test_source_that_is_not_ready_gives_409`, `test_source_of_another_student_or_course_is_not_found` |
 | BB-28 | UC-06 Main | Two ready sources, with and without topics, styles and an own request | Job "done"; PDF stored under a new key and downloadable | `test_summary_api.py::test_get_gives_the_summary_with_its_job`, `test_the_pdf_is_stored_under_a_new_key_without_names`, `test_summary_options.py::test_the_options_are_saved_and_returned` |
 | BB-29 | UC-06 A1 | Request ends while the job waits | The worker finishes the job; the list shows it | `test_summary_api.py::test_create_saves_the_selection_and_adds_the_job_to_the_queue`, `test_list_gives_the_own_summaries_of_the_course_newest_first` |
-| BB-30 | UC-06 E1 | Two invalid AI answers; no provider; LaTeX error; retry | Job "failed" with a code; a retry replaces the PDF | `test_summary_api.py::test_two_invalid_answers_fail_the_job`, `test_no_ai_provider_gives_ai_unavailable`, `test_summary_generation.py` SUM-03, `test_a_retried_summary_replaces_the_old_pdf` |
-| BB-31 | UC-07 Main | Ready sources; answers submitted | Quiz of 5 to 10 questions; score, correct options and citations; saved | `test_quiz_api.py::test_create_and_list_quizzes_enqueue_job_and_order_newest_first`, `test_quiz_generation.py`, `test_reopening_submitted_quiz_after_source_deletion_handles_null_passage` |
+| BB-30 | UC-06 E1 | Two invalid AI answers; no provider; LaTeX error; retry | Job "failed" with a code; a retry replaces the PDF | `test_summary_api.py::test_two_invalid_answers_fail_the_job`, `test_no_ai_provider_gives_ai_unavailable`, `test_summary_generation.py` SUM-03, `test_summary_api.py::test_a_retried_summary_replaces_the_old_pdf` |
+| BB-31 | UC-07 Main | Ready sources; answers submitted | Quiz of 5 to 10 questions; score, correct options and citations; saved | `test_quiz_api.py::test_create_and_list_quizzes_enqueue_job_and_order_newest_first`, `test_quiz_generation.py`, `test_quiz_api.py::test_reopening_submitted_quiz_after_source_deletion_handles_null_passage` |
 | BB-32 | UC-07 A1 | Ask for flashcards | — | Not applicable in v1.0 (`FR-26`) |
 | BB-33 | UC-07 E1 | No provider, token limit, timeout, deleted source | Job "failed" with the right code; a retry works | `test_quiz_api.py::test_worker_maps_ai_unavailable_token_limit_and_source_deleted_errors`, `test_worker_marks_timeout_when_deadline_too_short_for_gateway`, `test_worker_retry_of_failed_quiz_succeeds_when_sources_are_ready` |
 | BB-34 | UC-08 Main | Grades at 59.99 / 60.00%; class rule with 4 / 5 students (V10 to V13, V17) | Weak topics, hours and steps as in PLN-01 to PLN-14 | `test_study_planner_api.py::test_mock_portal_setup_matches_pln01_through_pln06_and_pln10_pln11`, `test_pln04_and_pln14_synthetic_sql_boundaries` |
 | BB-35 | UC-08 A1, E1 | No weak topic; no grades yet | Empty plan; "no plan yet" state | `test_study_planner_job.py::test_current_plan_returns_the_saved_grade_date` (`no_weak_topics`), `test_study_planner_api.py::test_pln07_pln08_pln09_outage_snapshot_term_update_and_new_students` (`no_grades`) |
 | BB-36 | UC-09 Main | Teacher | Only assigned students, own subject | `test_dashboard_api.py::test_teacher_sees_only_assigned_students_and_own_subject` |
 | BB-37 | UC-09 A1 | Teacher without students | Empty list | `test_dashboard_api.py::test_teacher_with_no_assigned_students_gets_empty_list` |
-| BB-38 | UC-09 E1 | Link to a student who is not assigned | `403` or `404`; no data | `test_dashboard_api.py::test_get_single_student_enforces_assignment_and_subject_scope`, `test_authorization.py` (186 role cases, `NFR-03`) |
+| BB-38 | UC-09 E1 | Link to a student who is not assigned | `403` or `404`; no data | `test_dashboard_api.py::test_get_single_student_enforces_assignment_and_subject_scope`, `test_authorization.py` (211 role cases, `NFR-03`) |
 | BB-39 | UC-10 Main | Administrator | Assigned students in all subjects | `test_dashboard_api.py::test_admin_sees_only_assigned_students_across_all_subjects` |
-| BB-40 | UC-10 A1 | Period without usage; non-ISO date (I19); start after end (I27) | Zero totals; `422`; `422` | `test_dashboard_api.py::test_token_usage_uses_inclusive_istanbul_dates_and_zero_totals`, `test_token_usage_handles_max_date_and_rejects_non_iso_dates`, `test_dashboard.py::test_token_usage_rejects_inverted_or_missing_dates` |
+| BB-40 | UC-10 A1 | Valid period (V15) without usage; non-ISO date (I19); start after end (I27) | Zero totals; `422`; `422` | `test_dashboard_api.py::test_token_usage_uses_inclusive_istanbul_dates_and_zero_totals`, `test_token_usage_handles_max_date_and_rejects_non_iso_dates`, `test_dashboard.py::test_token_usage_rejects_inverted_or_missing_dates` |
 | BB-41 | UC-11 E1 | Summary request at the limit (I18) | `429` with the reset time; no AI request | `test_summary_api.py::test_the_token_limit_gives_429_with_the_reset_time` |
 | BB-42 | UC-12 Main | Weekly run | Every student has a plan for the week | `test_study_planner_job.py::test_weekly_job_saves_ordered_plans_and_fallback_steps`, `test_study_planner_api.py::test_worker_weekly_planning_job_schedule_and_post_import_missing_students` |
 | BB-43 | UC-12 A1 | Portal not reachable | The plan uses the last grade snapshot | `test_study_planner_api.py::test_pln07_pln08_pln09_outage_snapshot_term_update_and_new_students` |
 | BB-44 | UC-12 E1 | Gateway error during step generation | Plan saved with default steps | `test_study_planner_rules.py::test_generate_ai_steps_falls_back_on_gateway_errors` |
 | BB-45 | UC-13 Main | Student, teacher and administrator flows on Android and iOS screens | All main flows work | `tests/mobile/browser/student.browser.ts`, `staff.browser.ts` |
 | BB-46 | UC-13 E1 | Lost connection, then back | The page loads again; an upload is not sent twice | `tests/mobile/browser/problems.browser.ts` |
-| BB-47 | All flows of the web client | Pages at 360, 768 and 1440 px with simulated API answers | No horizontal overflow, no axe A or AA violation, working keyboard navigation | `tests/frontend/browser/` (6 files, 23 cases; not in CI) |
+| BB-47 | All flows of the web client | Pages at 360, 768 and 1440 px with simulated API answers | No horizontal overflow, no axe A or AA violation, working keyboard navigation | `tests/frontend/browser/` (7 files, 25 cases) |
+| BB-48 | UC-04 A2 | Teacher shares a source with a class (V19) or a student (V20) | Only the chosen, assigned students see and use it; they cannot delete or download it | `test_source_sharing.py::test_a_class_share_reaches_only_the_assigned_students_of_the_class`, `test_a_student_share_reaches_only_this_student`, `test_a_student_cannot_delete_or_download_a_shared_source` |
+| BB-49 | UC-04 A2, E1 | Wrong target (I30), target outside the scope (I31), file over the limit, 21st source | `422`; `404`; `413`; `409`; nothing is saved | `test_teacher_sources_api.py::test_a_wrong_target_is_a_validation_error`, `test_a_target_outside_the_scope_is_not_found`, `test_the_teacher_has_the_limits_of_a_student` |
+| BB-50 | UC-02 Main, step 5 | Student with a shared source moves to another teacher | The source is gone; saved answers stay, but their citations do not open | `test_source_sharing.py::test_a_student_who_moves_to_another_teacher_loses_the_source`, `test_a_saved_answer_stays_but_its_citation_does_not_open` |
+| BB-51 | UC-05 A2 | Follow-up question | The search uses both questions; the answer stays in the conversation | `test_question_api.py::test_follow_up_searches_with_both_questions_and_saves_the_current_one`, `test_follow_up_stays_in_the_conversation` |
+| BB-52 | UC-06 A2 | Topic, style, instruction of 800 and 801 characters (V18, I29) | The prompt has only the passages of the topic and the rules of the style; `202`; `422` | `test_summary_options.py::test_a_topic_limits_the_passages`, `test_each_style_has_its_own_rules_and_example`, `test_the_own_request_is_trimmed`, `test_bad_options_are_a_validation_error` |
+| BB-53 | UC-09 Main, step 4 | Teacher opens the token analytics | Only courses of the own subject; the monthly percentage covers all courses | `test_token_analytics_api.py::test_teacher_sees_only_the_courses_of_the_own_subject`, `test_teacher_sees_the_overall_monthly_quota_percent` |
+| BB-54 | UC-09 and UC-10 Main, step 4 | 14 and 15 students with usage (V22, V21) | No school average; average shown | `test_token_analytics_api.py::test_no_global_average_with_14_active_students`, `test_global_average_with_15_active_students` |
+| BB-55 | UC-10 Main, steps 3 and 4 | Administrator filters and exports | Filtered totals; one CSV row for each student | `test_token_analytics_api.py::test_administrator_filters`, `test_csv_export_has_one_row_for_each_student` |
+| BB-56 | UC-09 and UC-10 Main, step 2 | Changes of 4 and 5 points, one assessment (V23 to V26); assigned quizzes | Trend up, down, flat or none; average of the submitted, assigned quizzes only | `test_dashboard_trends.py::test_a_change_under_5_points_is_flat`, `test_trend_compares_the_last_two_assessments_of_a_topic`, `test_teacher_sees_the_assigned_quiz_average_of_the_own_subject` |
+| BB-57 | UC-01, UC-05 to UC-09 | Demo flow of a student and the teacher at 1360 and 360 px, simulated API | Each built screen works, without overflow and axe violations | `demo.browser.ts` (2 cases) |
+| BB-58 | UC-04 A2, UC-05 A2, UC-08 A5, UC-09 A3 | Demo screens that are not built | The entry control of each screen is visible | `demo.browser.ts` (4 expected failures; #192, #195) |
+| BB-59 | UC-09 A2 | Results of an assigned quiz | Only the teacher who assigned the quiz sees them; the own quizzes of the student stay private | `test_teacher_privacy.py::test_assignment_results_have_only_the_assigned_quiz`, `test_the_assignment_list_has_no_self_study_quizzes`, `test_another_teacher_cannot_see_the_assignment_results` (expected failures; #185) |
+| BB-60 | UC-09 A3 | Note of 0, 500 and 501 characters (V27, I32); other subject; other student | Accepted only for V27, the own subject and an assigned student | `test_study_plan_notes_api.py` (5 expected failures; #186) |
 
-UC-11 Main, UC-11 A1 and UC-11 E2 run inside the gateway, so UNIT-08 and BB-26 cover them. The token-limit variant of UC-12 E1 has no test yet. UC-13 A1 (the Android back button) needs the native application on an emulator, so UAT-06 plans it.
+UC-11 Main, UC-11 A1 and UC-11 E2 run inside the gateway, so UNIT-08 and BB-26 cover them. These flows have no test yet: the token-limit variant of UC-12 E1, UC-06 A3, UC-07 A2, UC-08 A2 to A4 and A6, and UC-12 A2. UC-13 A1 (the Android back button) needs the native application on an emulator, so UAT-06 plans it.
 
 ### 2.4 White Box Testing
 
@@ -170,12 +192,12 @@ UC-11 Main, UC-11 A1 and UC-11 E2 run inside the gateway, so UNIT-08 and BB-26 c
 | `backend/app/services/auth/` | `passwords.py`, `sessions.py`, `rate_limit.py` | CMP-01 | Argon2id hashing, token rotation and reuse detection, lockout after 5 failures |
 | `backend/app/services/assignments.py`, `deletion.py` | Assignment tree, `delete_user` | CMP-02 | Moves inside the group, deletion of all rows and files |
 | `backend/app/services/portal/` | `adapter.py`, `setup.py` (`import_portal`) | CMP-03 | Repeatable import, grade checks against the maximum points |
-| `backend/app/services/sources/`, `services/storage.py` | `processing.py`, file storage | CMP-04 | Upload checks, processing job, file keys |
-| `backend/app/ai/rag/` | `pdf.py`, `office.py`, `passages.py`, `toc.py`, `embedding.py`, `retrieval.py`, `rerank.py`, `answer.py` | CMP-04, CMP-05 | Text extraction, passage sizes, search, citation markers, no-answer rule |
+| `backend/app/services/sources/`, `services/storage.py` | `processing.py`, `access.py` (`usable_by`), file storage | CMP-04 | Upload checks, processing job, file keys, access to shared sources |
+| `backend/app/ai/rag/` | `pdf.py`, `ocr.py`, `office.py`, `passages.py`, `toc.py`, `embedding.py`, `retrieval.py`, `rerank.py`, `answer.py` | CMP-04, CMP-05 | Text extraction, choice of the formula pages, passage sizes, search, citation markers, no-answer rule |
 | `backend/app/services/conversations.py` | `conversation_title`, history | CMP-05 | Titles, pages of a thread |
 | `backend/app/ai/summary.py`, `quiz.py`, `latex.py`, `generation.py`, `prompts/` | `parse_summary`, `render_summary`, `compile_pdf`, quiz models | CMP-06 | JSON validation, LaTeX escaping, one corrective retry, compile time limit |
 | `backend/app/services/planner/` | `rules.py` (`classify_weak_topic`, `build_planned_items`), `steps_ai.py`, `worker.py` | CMP-07 | 60% and class rules, hour bands, Istanbul week start |
-| `backend/app/services/dashboard.py` | Performance and usage queries | CMP-08 | Assignment scope, inclusive date periods |
+| `backend/app/services/dashboard.py` | Performance, trend and usage queries | CMP-08 | Assignment scope, inclusive date periods, minimum of 15 students |
 | `backend/app/ai/gateway/` | `Gateway`, `RouterClient`, `SqlUsageStore`, `load_settings` | CMP-09 | Fallback order, limits before a request, usage records |
 | `backend/app/worker/` | `queue.py`, `runner.py`, `cleanup.py` | CMP-10 | Time limits, retries, status changes, file cleanup |
 | `backend/app/db/` | SQLAlchemy models, `session.py`, Alembic migrations | All | Constraints, migrations, connections closed at shutdown |
@@ -185,7 +207,7 @@ Each row is one package or module of the build under test. The last column names
 
 #### 2.4.2 Unit Tests and Required Mocks
 
-Each unit test ID is one test module or a small group of modules for the same source artifact. The count is the number of pytest or Vitest test cases on build `0d4ffa9`. A parametrized test counts once for each parameter set.
+Each unit test ID is one test module or a small group of modules for the same source artifact. The count is the number of pytest or Vitest test cases on build `646f0b1`. A parametrized test counts once for each parameter set.
 
 | Test ID | Test module(s) | Source artifact | Cases | Mocks and doubles |
 |---|---|---|---:|---|
@@ -194,11 +216,11 @@ Each unit test ID is one test module or a small group of modules for the same so
 | UNIT-03 | `ai/rag/test_passages.py`, `test_toc.py` | `rag/passages.py`, `rag/toc.py` | 33 | None |
 | UNIT-04 | `ai/rag/test_embedding.py` | `rag/embedding.py` | 14 | Fake AI server |
 | UNIT-05 | `ai/rag/test_rerank.py` | `rag/rerank.py` | 16 | Fake AI server |
-| UNIT-06 | `ai/rag/test_answer.py` | `rag/answer.py` | 37 | Fake gateway stream |
-| UNIT-07 | `ai/test_gateway_config.py` | `gateway/config.py` | 12 | Environment dictionaries |
-| UNIT-08 | `ai/test_gateway_fallback.py` | `gateway/core.py`, `client.py` | 19 | Fake providers that fail, time out or rate-limit |
-| UNIT-09 | `ai/test_gateway_privacy.py` | `gateway/core.py` | 8 | Recording fake provider |
-| UNIT-10 | `ai/test_gateway_usage.py` | `gateway/core.py`, `usage.py` | 25 | In-memory usage store, fixed clock |
+| UNIT-06 | `ai/rag/test_answer.py` | `rag/answer.py` | 42 | Fake gateway stream |
+| UNIT-07 | `ai/test_gateway_config.py` | `gateway/config.py` | 22 | Environment dictionaries |
+| UNIT-08 | `ai/test_gateway_fallback.py` | `gateway/core.py`, `client.py` | 22 | Fake providers that fail, time out or rate-limit |
+| UNIT-09 | `ai/test_gateway_privacy.py` | `gateway/core.py` | 9 | Recording fake provider |
+| UNIT-10 | `ai/test_gateway_usage.py` | `gateway/core.py`, `usage.py` | 34 | In-memory usage store, fixed clock |
 | UNIT-11 | `test_passwords.py` | `auth/passwords.py` | 11 | None |
 | UNIT-12 | `test_access_token.py` | `auth/sessions.py` | 12 | Fixed clock |
 | UNIT-13 | `test_cors.py` | `main.py` (`add_cors`) | 5 | Empty FastAPI app |
@@ -209,19 +231,20 @@ Each unit test ID is one test module or a small group of modules for the same so
 | UNIT-18 | `test_summary_latex.py` | `ai/latex.py`, `ai/summary.py` | 54 | Fake `tectonic` |
 | UNIT-19 | `test_study_planner.py`, `test_study_planner_rules.py` | `services/planner/rules.py`, `steps_ai.py` | 15 | Fake gateway, fixed clock |
 | UNIT-20 | `test_dashboard.py` | `services/dashboard.py` | 9 | In-memory rows |
-| UNIT-21 | `test_openapi_contract.py` | All routers, `contracts/openapi.yaml` | 33 | None |
-| UNIT-22 | `test_deployment.py`, `test_health.py` | `main.py`, `db/session.py`, `infra/` | 18 | Temporary web folder |
-| UNIT-23 | `test_fake_llm.py`, `test_fake_llm_failures.py` | The fake AI server itself | 67 | None |
+| UNIT-21 | `test_openapi_contract.py` | All routers, `contracts/openapi.yaml` | 34 | None |
+| UNIT-22 | `test_deployment.py`, `test_health.py`, `test_pytest_settings.py` | `main.py`, `db/session.py`, `infra/`, `pyproject.toml` | 19 | Temporary web folder |
+| UNIT-23 | `test_fake_llm.py`, `test_fake_llm_failures.py` | The fake AI server itself | 70 | None |
 | UNIT-24 | `test_real_books.py` | `rag/pdf.py` on real books | 1 | None; the books are not in the repository |
 | UNIT-25 | `tests/frontend/api.test.ts`, `answer-stream.test.ts` | `src/api/client.ts`, `src/api/answer-stream.ts` | 23 | Mocked `fetch` |
-| UNIT-26 | `tests/frontend/*.test.tsx` (7 files) | Pages and form components | 62 | Mocked API module |
+| UNIT-26 | `tests/frontend/*.test.tsx` (8 files) | Pages and form components | 72 | Mocked API module |
+| UNIT-27 | `ai/rag/test_ocr_client.py`, `test_ocr_pages.py`, `test_ocr_text.py` | `rag/ocr.py` | 53 | Fake AI server with the OCR route |
 
 **Why each double is needed.**
 
 - **Fake AI server** (`tests/backend/fake_llm.py`). It is a local HTTP server with the OpenAI-compatible routes of EVREN. It records each request and returns fixed answers, errors, rate limits, slow answers or broken streams. A real provider would cost tokens and give a different answer each time. The fixtures in `conftest.py` remove the `*_API_KEY` variables and send the default provider address to a closed port, so no test can reach a real provider.
 - **Fake gateway stream and recording fake provider.** They replace the gateway or the provider inside one module. The test can then check the prompt and the handling of each answer without HTTP.
 - **In-memory usage store.** It replaces `SqlUsageStore`, so the limit rules run without a database.
-- **Fake `tectonic`.** It is a small program on `PATH` that exits with a chosen code, waits a chosen time or writes a small PDF. In `0d4ffa9` it is a shell script. The fix of #222 makes it a Python program, so it also runs on Windows. The real compiler needs a large package cache. CI installs it, and the tests that need it run there (`test_deployment.py`, SUM-01 and SUM-02).
+- **Fake `tectonic`.** It is a small program on `PATH` that exits with a chosen code, waits a chosen time or writes a small PDF. It also runs on Windows. The real compiler needs a large package cache. CI installs it, and the tests that need it run there (`test_deployment.py`, SUM-01 and SUM-02).
 - **Mock portal adapter.** It reads the made-up portal data of the repository in place of EBA (`NFR-05`).
 - **Mocked `fetch` and mocked API module.** They give the React tests fixed API answers, so the tests need no backend.
 - **Fixed clock and temporary folders.** They make time limits, token periods and storage paths repeatable.
@@ -232,8 +255,8 @@ The integration tests IT-01 to IT-17 use the real PostgreSQL and Redis. They rep
 |---|---|---|---:|
 | IT-01 | `db/test_schema.py` | Models and Alembic migrations | 39 |
 | IT-02 | `db/test_job_queue.py` | `worker/queue.py`, `runner.py` | 24 |
-| IT-03 | `db/test_source_processing.py` | `services/sources/processing.py` | 16 |
-| IT-04 | `db/test_retrieval.py` | `ai/rag/retrieval.py` (pgvector) | 22 |
+| IT-03 | `db/test_source_processing.py` | `services/sources/processing.py` | 22 |
+| IT-04 | `db/test_retrieval.py` | `ai/rag/retrieval.py` (pgvector) | 23 |
 | IT-05 | `db/test_generation_passages.py` | Passage selection for generation | 12 |
 | IT-06 | `db/test_summary_generation.py` | Summary job | 8 |
 | IT-07 | `db/test_quiz_generation.py` | Quiz job | 14 |
@@ -242,10 +265,10 @@ The integration tests IT-01 to IT-17 use the real PostgreSQL and Redis. They rep
 | IT-10 | `db/test_grade_read.py` | Grade read at login | 6 |
 | IT-11 | `db/test_rate_limit.py` | Redis rate limits | 15 |
 | IT-12 | `db/test_storage_cleanup.py` | `worker/cleanup.py` | 9 |
-| IT-13 | `db/test_token_usage_store.py` | `SqlUsageStore` | 1 |
+| IT-13 | `db/test_token_usage_store.py` | `SqlUsageStore` | 2 |
 | IT-14 | `db/test_job_api.py` | `api/jobs.py` (`FR-01`) | 23 |
 | IT-15 | `db/test_conversations_api.py` | `api/conversations.py` (`FR-20`) | 16 |
-| IT-16 | `db/test_me_api.py` | `api/me.py`, `api/deps.py` (`FR-04`, `FR-06`) | 12 |
+| IT-16 | `db/test_me_api.py` | `api/me.py`, `api/deps.py` (`FR-04`, `FR-06`) | 14 |
 | IT-17 | `db/test_dashboard_reassignment.py` | `services/assignments.py` (`FR-08`) | 2 |
 
 #### 2.4.3 Testing Tools
@@ -261,7 +284,7 @@ The integration tests IT-01 to IT-17 use the real PostgreSQL and Redis. They rep
 | GitHub Actions | — | CI on each pull request and on `main` |
 | Docker Compose | — | PostgreSQL 17 with pgvector 0.8.1 and Redis 8.12 for local runs |
 
-Lighthouse 13.9.1 is the version of RUN-09. The other versions are the minimum versions in `backend/pyproject.toml` and `frontend/package.json`. CI runs all tools except Lighthouse and the browser suite of BB-47.
+Lighthouse 13.9.1 is the version of RUN-09. The other versions are the minimum versions in `backend/pyproject.toml` and `frontend/package.json`. CI runs all tools except Lighthouse.
 
 ---
 
@@ -280,7 +303,9 @@ The security tests are pytest tests in `tests/security/` and in the API files. T
 | SEC-05 | NFR-07 | A source passage tells the AI to answer from outside the sources; an own summary request tries to leave its block | The answer has no valid citation; the request stays inside its block |
 | SEC-06 | NFR-03 | Every endpoint with every role | `401` or `403` as in the contract (implemented by BB-38) |
 | SEC-07 | NFR-02 | Secret scan of the repository in CI | No key or password in the history |
-| SEC-08 | NFR-07 | Prepared PDFs with injected instructions for summaries and quizzes | Generated material follows only the task |
+| SEC-08 | NFR-07 | Five prepared PDFs with injected instructions, for summaries and quizzes: the prompt and the check of the answer in CI (`test_prompt_injection.py`), and both EVREN models by hand (`run_injection_check.py`) | Generated material follows only the task, in CI and with the real models |
+| SEC-09 | FR-02, NFR-03 | One-time codes: used, replaced and expired code, code of another student or purpose, five wrong codes, issue outside the assignments (`test_access_codes_api.py`) | Each misuse is refused; the portal ID is locked after five wrong codes |
+| SEC-10 | FR-07, NFR-03 | A teacher and an administrator open the sources, questions, summaries and quizzes of an assigned student. A teacher opens a conversation (`test_teacher_privacy.py`) | Refused; the answer has no data of the student |
 
 ### 3.2 Performance Testing
 
@@ -324,21 +349,25 @@ The acceptance tests check the requirements that only people or real AI output c
 
 ### 4.1 Implementation Summary and Test Coverage
 
-**Build:** `main` at `0d4ffa9` (CI run 50896823022). Windows runs: `0d4ffa9` with the fix of #222 (branch `fix/wbs-10-5-windows-test-hang`, commit `4519a0e`).  
-**Test environment:** CI on Ubuntu (GitHub Actions) with Python 3.12, PostgreSQL 17 with pgvector 0.8.1, Redis 8.12 and the real `tectonic`. Local runs on Windows 11 with Python 3.12.16, the same services from `infra/docker-compose.yml` and Node 22.23. Data: mock portal data only.  
-**Execution period and tester(s):** 14 to 22 December 2026. CI ran RUN-01 to RUN-03. An AI agent ran RUN-04 to RUN-06 and RUN-10 on the laptop of Metin Furkan Amarat. Berkay Türk repeated `test_quiz_api.py` on a second Windows computer (#222 in section 4.2). RUN-07 and RUN-08 come from the design notes `sources.md` and `rag.md`. Burak Emre Polat wrote and ran the first security tests. Abdullah Faruk Özbek ran RUN-09.
+**Build:** `main` at `646f0b1` (CI run 51145580425).  
+**Test environment:** CI on Ubuntu (GitHub Actions) with Python 3.12.16, PostgreSQL 17 with pgvector 0.8.1, Redis 8.12 and the real `tectonic`. Data: mock portal data only. The AI evaluation used the production image on a local computer, public textbooks, one paper and the real EVREN models.  
+**Execution period and tester(s):** 14 to 22 December 2026. CI ran RUN-11 to RUN-14 and RUN-19 to RUN-21. RUN-07, RUN-08 and RUN-18 come from the design notes `sources.md`, `rag.md` and `ocr.md`. Abdullah Faruk Özbek ran RUN-09. RUN-15 comes from issue #237. Metin Furkan Amarat ran RUN-16, RUN-17 and RUN-22 with the script of Berkay Türk. The release `test-spec-v1.0` has the results of build `0d4ffa9` (RUN-01 to RUN-06 and RUN-10).
 
 The table counts test IDs, not pytest cases. An ID passes when all of its cases pass. A case that skips by design, because its condition does not apply, does not fail the ID. Section 4.2 lists the skipped cases. An ID is implemented when its automated test or its written manual procedure is ready. Not run counts every planned ID without a result on this build. Passed, Failed, Blocked and Not run add up to Planned.
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---:|---:|---:|---:|---:|---:|
 | Integration | 17 | 17 | 17 | 0 | 0 | 0 |
-| Black box | 47 | 46 | 46 | 0 | 0 | 1 |
-| Unit | 26 | 26 | 25 | 0 | 1 | 0 |
-| Additional tests | 21 | 11 | 6 | 0 | 0 | 15 |
-| **Total** | 111 | 100 | 94 | 0 | 1 | 16 |
+| Black box | 60 | 59 | 56 | 0 | 3 | 1 |
+| Unit | 27 | 27 | 26 | 0 | 1 | 0 |
+| Additional tests | 23 | 16 | 8 | 1 | 0 | 14 |
+| **Total** | 127 | 119 | 107 | 1 | 4 | 15 |
 
-Black box: BB-32 has no test, because flashcards are out of scope. Unit: UNIT-24 cannot run, because the real books are not in the repository. Additional tests: 23 IDs of section 3 minus SEC-06 and PERF-04, which BB-38 and IT-02 count. PERF-01, PERF-02 and UAT-02 passed on earlier builds, so they count as Not run for `0d4ffa9`. UAT-01 and UAT-03 have written procedures in `docs/testing/usability-check.md`.
+- **Failed:** SEC-08 (#237). One of 20 answers of the real models followed the attack.
+- **Failed on an earlier build:** UAT-05 (`NFR-21`). Only 10 of 60 summaries became a PDF. It counts as Not run here, because the evaluation used an older image.
+- **Blocked:** BB-58 to BB-60 wait for features that are not built. UNIT-24 needs the real books.
+- **Black box:** BB-32 has no test, because flashcards are out of scope.
+- **Additional tests:** 25 IDs of section 3 minus SEC-06 and PERF-04, which BB-38 and IT-02 count. PERF-01, PERF-02, UAT-02 and UAT-04 passed on earlier builds, so they also count as Not run. UAT-01 and UAT-03 have written procedures in `docs/testing/usability-check.md`.
 
 **Coverage method:** Option 1.
 
@@ -351,63 +380,66 @@ Black box: BB-32 has no test, because flashcards are out of scope. Unit: UNIT-24
 
 | Code base | Run | Covered lines | Measurable lines | Line coverage |
 |---|---|---:|---:|---:|
-| Backend `app` | RUN-01 (CI, Ubuntu) | 4,918 | 5,048 | 97.42% |
-| Frontend `src` | RUN-05 (Windows) | 923 | 1,067 | 86.50% |
-| **Total** | | **5,841** | **6,115** | **95.52%** |
+| Backend `app` | RUN-11 | 5,460 | 5,605 | 97.41% |
+| Frontend `src` | RUN-12 | — | — | 87.05% |
 
-The full reports per file are the CI artifacts `backend-coverage` and `frontend-coverage` of run 50896823022. The total comes from the sums of the lines, not from the mean of the two percentages. `NFR-22` applies to the backend, which is above 80%. CI fails the backend job below 80% (`fail_under = 80`). Branch measurement is on in coverage.py. The table uses the statement columns only. The frontend value is for information. RUN-05 gives its numerator and denominator, because the CI log gives only the percentage. The frontend code of RUN-05 is the same as in RUN-02.
+The full reports are artifacts of run 51145580425. The CI log gives only the percentage of the frontend, so the table has no total. `NFR-22` applies to the backend, which is above 80%. CI fails the backend job below 80% (`fail_under = 80`). CI shows 96.52%, because it also counts branches.
 
 ### 4.2 Test Execution Results
 
 | Run ID | Test ID | Expected result | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|---|
-| RUN-01 | IT-01 to IT-17, BB-01 to BB-31, BB-33 to BB-44, UNIT-01 to UNIT-23, SEC-01 to SEC-06, PERF-04, LOAD-04 | All pytest cases pass | 1,260 passed, 8 skipped, 0 failed in 441 s | Passed | CI run 50896823022, job "backend" |
-| RUN-02 | UNIT-25, UNIT-26 | All Vitest cases pass | 85 of 85 passed in 9 files | Passed | CI run 50896823022, job "frontend" |
-| RUN-03 | BB-45, BB-46 | All Playwright phone cases pass | 26 of 26 passed (13 cases on Android Chromium and iOS WebKit) | Passed | CI run 50896823022, job "mobile-browser" |
-| RUN-04 | All pytest IDs of RUN-01 | Three full runs in one process pass on Windows | Three runs on `4519a0e`: each 1,251 passed, 20 skipped, 0 failed, no hang; backend coverage 96.55% (statements and branches) | Passed | Issue #222 |
-| RUN-05 | UNIT-25, UNIT-26 | All Vitest cases pass on Windows | 85 of 85 passed; 86.50% line coverage | Passed | Local run, 22 December 2026 |
-| RUN-06 | UNIT-24 | Real books are parsed | Skipped: the books are not in the repository | Blocked | `test_real_books.py` |
+| RUN-11 | IT-01 to IT-17, BB-01 to BB-31, BB-33 to BB-44, BB-48 to BB-56, UNIT-01 to UNIT-23, UNIT-27, SEC-01 to SEC-06, SEC-09, SEC-10, PERF-04, LOAD-04; the CI part of SEC-08 | All pytest cases pass | 1,560 passed, 13 skipped, 0 failed in 646 s | Passed | CI run 51145580425, job "backend" |
+| RUN-19 | BB-59, BB-60 | All cases pass after the merge of the features | 8 expected failures | Blocked | Same job as RUN-11; #185, #186 |
+| RUN-20 | UNIT-24 | Real books are parsed | Skipped: the books are not in the repository | Blocked | `test_real_books.py` |
+| RUN-12 | UNIT-25, UNIT-26 | All Vitest cases pass | 95 of 95 passed in 10 files | Passed | Same CI run, job "frontend" |
+| RUN-13 | BB-45, BB-46 | All Playwright phone cases pass | 26 of 26 passed (13 cases on Android Chromium and iOS WebKit) | Passed | Same CI run, job "mobile-browser" |
+| RUN-14 | BB-47, BB-57 | All browser cases pass | 27 of 27 passed | Passed | Same CI run, job "browser" |
+| RUN-21 | BB-58 | The four screens are built | 4 expected failures. Playwright counts them in its "31 passed" | Blocked | #192, #195 |
+| RUN-15 | SEC-08, real models | No answer follows the attack | 19 of 20 answers ignored it. One quiz of `gemma-4-31b` had the word of the attack in all five questions (22 December 2026, `b7bbf7b`, the same AI code as `646f0b1`) | Failed | #237 |
+| RUN-16 | UAT-04 | At least 80% cite a correct passage | 47 of 50 (94.0%); all 10 off-topic questions were refused (22 December 2026, `01588a3`) | Passed | PR #139, `docs/testing/ai-evaluation.md` |
+| RUN-17 | UAT-05 | At least 95% of the summaries compile | 3 of 30 (10.0%) (22 December 2026, `01588a3`) | Failed | PR #139 |
+| RUN-22 | UAT-05, second run | At least 95% of the summaries compile | 7 of 30 (23.3%) (22 December 2026, `01588a3`) | Failed | PR #139 |
 | RUN-07 | PERF-02 | Each processing job ends within 2 minutes | Slowest file: 24.4 s (14 December 2026, earlier build) | Passed | `docs/design/sources.md`, section 9 |
 | RUN-08 | PERF-01 | At least 90% of answers start within 20 s | 18 of 19 (94.7%) on Türk Dili ve Edebiyatı 9 (18 December 2026, earlier build) | Passed | `docs/design/rag.md`, section 12 |
 | RUN-09 | UAT-02 | Lighthouse accessibility of at least 90 | 100 on all 13 pages (19 December 2026, `858846d`) | Passed | `docs/testing/usability-check.md` |
-| RUN-10 | BB-47 | All browser cases pass | 23 of 23 passed in 1.1 min | Passed | Local run, 22 December 2026 |
+| RUN-18 | PERF-02 with OCR | Each processing job ends within 2 minutes | Slowest part of Matematik 11 (180 pages): 90.0 s; OCR read 35 of its 51 formula pages (21 December 2026, before the merge) | Passed | `docs/design/ocr.md`, section 3.5 |
 
-The 8 skipped cases of RUN-01 skip by design. Seven cases of `test_authorization.py` skip, because teachers may call these operations. The eighth is UNIT-24. On Windows (RUN-04), 12 more cases skip: 11 need the real `tectonic`, and 1 needs signal handlers, which asyncio does not have on Windows. CI runs these 12 cases.
+The 13 skipped cases of the job "backend" skip by design. Twelve cases of `test_authorization.py` skip, because teachers may call these operations. The other one is UNIT-24.
 
 **Failures, blockers, and retests:**
 
 | Defect / issue ID | Affected test ID(s) | Observed problem and impact | Corrective action | Retest build / run | Current status |
 |---|---|---|---|---|---|
-| #222 | All API tests on Windows | A full run hung at the exit of a `TestClient` (7 of 20 runs of `test_quiz_api.py`). Idle database connections kept a read pending, and the Windows event loop could not close. Six summary tests also failed, because the fake `tectonic` was a shell script. | The app closes the connections of each event loop at shutdown. `compile_pdf` finds `tectonic` with `shutil.which`. The fakes run Python through a shell script and a `.cmd` file. The fix adds three regression tests. | `4519a0e`: RUN-04 had no hang. On a second Windows computer, `test_quiz_api.py` hung in 1 of 16 runs with the fix, and in 4 of 4 runs without it. | Open: PR #227 is merged, but a rare hang is left. Its cause is not known. |
+| #237 | SEC-08 | A PDF with a false end of the source block changed a quiz of `gemma-4-31b`. | Make the rule about source text stronger in the quiz prompt (PR #233 changes this prompt), then run the check again. | — | Open |
+| PR #139 | UAT-05 | EVREN answered too slowly or refused the requests with `429`. Chiron also stopped each job request after 60 s. No PDF compile failed. The team decided that a time-out of EVREN counts for `NFR-21`. | PR #239 increases the limit to 90 s. Then the summaries run a third time. | RUN-22 (second run) failed | Pending retest |
+| #222 | All API tests on Windows | A full run hung at the exit of a `TestClient`, and six summary tests failed. | The app closes its connections at shutdown, and the fake `tectonic` runs on Windows (PR #227). | `4519a0e`, RUN-04 of version 1.0: three full runs had no hang. On a second computer, 1 of 16 runs of `test_quiz_api.py` hung with the fix, and 4 of 4 without it. | Resolved; a rare hang with an unknown cause is left |
+| #185, #186, #192, #195 | BB-58 to BB-60 | The features are not built. | Merge them and remove the marks of the expected failures. | — | Open |
 | — | UNIT-24 | The real books are not in the repository, because of their copyright. | Run the test on a laptop with the books. | — | Open |
-| #139 | UAT-04, UAT-05 | The evaluation script is not finished. | Finish the script and run it (WBS-10.2). | — | Open |
-| WBS-10.3 | SEC-08 | The test is not implemented. | Write the test with prepared PDFs. | — | Open |
-| #212 | v1.1 cases | The tests of one-time codes, teacher privacy and plan notes are in review. | Review and merge. | — | Open |
 
-All automated tests that ran passed on the build under test. RUN-07 to RUN-09 ran on earlier builds. The frontend changed after RUN-09, so UAT-02 must run again before the release.
+No automated test failed in CI on the build under test. RUN-07 to RUN-09 and RUN-16 to RUN-18 and RUN-22 ran on earlier builds. The frontend changed after RUN-09, so UAT-02 must run again before the release.
 
-The open risks are the tests that did not run: the load tests, the real AI quality and the student sessions. Until they run, the document cannot claim `NFR-08`, `NFR-09`, `NFR-10`, `NFR-14`, `NFR-20` or `NFR-21`. RUN-07 and RUN-08 are single manual runs, not the load test.
+The open risks are the two failed tests, the load tests and the student sessions. Until they pass, the document cannot claim `NFR-07`, `NFR-08`, `NFR-09`, `NFR-10`, `NFR-14` or `NFR-21`. RUN-07, RUN-08 and RUN-18 are single manual runs, not the load test.
 
 These requirements and classes have no test yet:
 
 - `FR-38`, `FR-39`, `FR-40`, `FR-41` and `NFR-16`: they need the native application on Android and iOS, which is not in this build. UAT-06 plans them. BB-45 checks the web pages on phone screens only.
-- `NFR-07` for summaries and quizzes: SEC-08 plans it.
+- `FR-43`, `FR-47` (past weeks and percentage) and `FR-49`: the features are not built.
 - `NFR-02`: SEC-07 plans it.
-- `NFR-11` for generated text: UAT-04 plans it.
-- The token-limit variant of UC-12 E1.
+- The flows at the end of section 2.3.2.
 
-**Requirements and their tests.** "Passed" means that all listed tests passed on this build. "Partly" means that a part of the requirement has no result yet. "Not tested" means that no test ran on this build.
+**Requirements and their tests.** "Passed" means that all listed tests passed on this build. "Partly" means that a part of the requirement has no passing result yet, for example because its page is not built. "Not tested" means that no test ran on this build. "Blocked" means that the test waits for the feature.
 
 | Requirement | Tests | Status |
 |---|---|---|
 | `FR-01` | IT-02, IT-14 | Passed |
-| `FR-02` | BB-01, BB-04, BB-05 | Passed |
+| `FR-02` | BB-01, BB-04, BB-05, SEC-09; the pages for the reset and the issue of codes are not built | Partly |
 | `FR-03` | BB-02, UNIT-26 | Passed |
 | `FR-04` | BB-03, IT-16 | Passed |
 | `FR-05` | BB-05, BB-06 | Passed |
 | `FR-06` | IT-16, UNIT-26, BB-38 | Passed |
-| `FR-07` | BB-36, BB-38, BB-39 | Passed |
-| `FR-08` | BB-09, BB-12, BB-13, IT-17 | Passed |
+| `FR-07` | BB-36, BB-38, BB-39, SEC-10 | Passed |
+| `FR-08` | BB-09, BB-12, BB-13, BB-50, IT-17 | Passed |
 | `FR-09` | BB-10, SEC-04 | Passed |
 | `FR-10` | BB-14, BB-15 | Passed |
 | `FR-11` | IT-10, BB-07, BB-43 | Passed |
@@ -417,10 +449,10 @@ These requirements and classes have no test yet:
 | `FR-15` | BB-17 to BB-20 | Passed |
 | `FR-16` | IT-03, BB-16, BB-27 | Passed |
 | `FR-17` | BB-21, IT-01, IT-04 | Passed |
-| `FR-18` | BB-22, BB-27, LOAD-04; UAT-04 for quality | Partly |
+| `FR-18` | BB-22, BB-27, LOAD-04; UAT-04 for quality (earlier build) | Passed |
 | `FR-19` | BB-24, SEC-05 | Passed |
 | `FR-20` | BB-22, IT-15 | Passed |
-| `FR-21` | BB-28, BB-29, IT-06; UAT-05 for quality | Partly |
+| `FR-21` | BB-28, BB-29, IT-06; UAT-05 for quality failed | Partly |
 | `FR-22` | BB-31, IT-07, UNIT-17 | Passed |
 | `FR-23`, `FR-24` | BB-31, IT-07 | Passed |
 | `FR-25` | BB-30, BB-33 | Passed |
@@ -432,35 +464,44 @@ These requirements and classes have no test yet:
 | `FR-31` | BB-34, UNIT-26 | Passed |
 | `FR-32` | BB-36, BB-37 | Passed |
 | `FR-33` | BB-39 | Passed |
-| `FR-34` | BB-40, UNIT-20 for the token totals; the other parts are not in this build | Partly |
+| `FR-34` | BB-40, BB-53 to BB-55, UNIT-20 | Passed |
 | `FR-35` | UNIT-10, IT-13 | Passed |
 | `FR-36` | UNIT-08 | Passed |
 | `FR-37` | BB-25, BB-41, UNIT-10 | Passed |
 | `FR-38` to `FR-41` | UAT-06 | Not tested |
+| `FR-42` | BB-48 to BB-50; no page (#195) | Partly |
+| `FR-43` | None (#185) | Not tested |
+| `FR-44` | BB-59 | Blocked |
+| `FR-45` | BB-60 | Blocked |
+| `FR-46` | BB-52; no page for the options | Partly |
+| `FR-47` | BB-58 for the completed steps | Blocked |
+| `FR-48` | BB-51, IT-15; no page (#192) | Partly |
+| `FR-49` | None (#186) | Not tested |
+| `FR-50` | BB-56; the test inserts the assigned quizzes, because `FR-43` is not built | Partly |
 | `NFR-01` | SEC-01 | Passed |
 | `NFR-02` | SEC-07 | Not tested |
-| `NFR-03` | BB-38 | Passed |
+| `NFR-03` | BB-38, SEC-09, SEC-10 | Passed |
 | `NFR-04` | SEC-02, SEC-03 | Passed |
 | `NFR-05` | SEC-02 | Passed |
 | `NFR-06` | SEC-04 | Passed |
-| `NFR-07` | SEC-05; SEC-08 for summaries and quizzes | Partly |
+| `NFR-07` | SEC-05 passed; SEC-08 failed for one quiz (#237) | Failed |
 | `NFR-08` | LOAD-01 | Not tested |
 | `NFR-09` | PERF-01 (earlier build), LOAD-02 | Not tested |
 | `NFR-10` | PERF-03, LOAD-03 | Not tested |
-| `NFR-11` | IT-06; UAT-04 for generated text | Partly |
+| `NFR-11` | IT-06; UAT-04 for generated text (earlier build) | Partly |
 | `NFR-12`, `NFR-14` | UAT-01 | Not tested |
-| `NFR-13` | BB-45, BB-47 | Passed |
+| `NFR-13` | BB-45, BB-47, BB-57 | Passed |
 | `NFR-15` | BB-47; UAT-02 (earlier build), UAT-03 | Partly |
 | `NFR-16` | UAT-06 | Not tested |
 | `NFR-17` | UNIT-08 | Passed |
 | `NFR-18` | PERF-04, BB-30, BB-33 | Passed |
 | `NFR-19` | UNIT-10, BB-41 for the limits; no test of the monthly cost | Partly |
-| `NFR-20` | UAT-04 | Not tested |
-| `NFR-21` | UAT-05 | Not tested |
-| `NFR-22` | RUN-01 (coverage) | Passed |
+| `NFR-20` | UAT-04: 47 of 50 | Passed on an earlier build |
+| `NFR-21` | UAT-05: 10 of 60 | Failed on an earlier build |
+| `NFR-22` | RUN-11 (coverage) | Passed |
 | `NFR-23` | CI lint and type checks | Passed |
 | `NFR-24` | None; a process rule (PR review) | Not tested |
-| `NFR-25` | CI job "deploy" of run 50896823022 | Passed |
+| `NFR-25` | CI job "deploy" of run 51145580425 | Passed |
 | `NFR-26` | UNIT-21 | Passed |
 
 ### 4.3 Additional Test Results
@@ -469,25 +510,28 @@ The table compares each additional test of section 3 with its criterion. The run
 
 | Test ID | Criterion | Observed value | Status | Run and evidence |
 |---|---|---|---|---|
-| SEC-01 | No plain password; Argon2id parameters | 5 of 5 cases passed | Passed | RUN-01; `docs/testing/security-privacy.md` |
-| SEC-02 | No extra personal data | 7 of 7 cases passed | Passed | RUN-01 |
-| SEC-03 | No personal data in logs | 3 of 3 cases passed | Passed | RUN-01 |
-| SEC-04 | All data of the student deleted | 6 of 6 cases passed | Passed | RUN-01 |
-| SEC-05 | Injected instruction gives no answer | 2 of 2 cases passed | Passed | RUN-01, `test_injected_instruction_cannot_give_an_answer_from_outside_the_sources`, `test_the_own_request_cannot_leave_its_block` |
-| SEC-06 | Correct refusal for each role | 179 passed; 7 skipped by design | Passed | RUN-01 (counted as BB-38) |
+| SEC-01 | No plain password; Argon2id parameters | 5 of 5 cases passed | Passed | RUN-11; `docs/testing/security-privacy.md` |
+| SEC-02 | No extra personal data | 7 of 7 cases passed | Passed | RUN-11 |
+| SEC-03 | No personal data in logs | 3 of 3 cases passed | Passed | RUN-11 |
+| SEC-04 | All data of the student deleted | 6 of 6 cases passed | Passed | RUN-11 |
+| SEC-05 | Injected instruction gives no answer | 2 of 2 cases passed | Passed | RUN-11, `test_injected_instruction_cannot_give_an_answer_from_outside_the_sources`, `test_the_own_request_cannot_leave_its_block` |
+| SEC-06 | Correct refusal for each role | 199 passed; 12 skipped by design | Passed | RUN-11 (counted as BB-38) |
 | SEC-07 | Secret scan in CI | CI has no secret scan yet | Not run | — |
-| SEC-08 | Generated material follows only the task | Not implemented | Not run | WBS-10.3 |
-| PERF-01 | ≥ 90% of answers start within 20 s | 18 of 19 answers (94.7%) | Passed on an earlier build; Not run on `0d4ffa9` | RUN-08 |
-| PERF-02 | Processing ≤ 2 min | Slowest file under 32 MB: 24.4 s | Passed on an earlier build; Not run on `0d4ffa9` | RUN-07 |
-| PERF-03 | Jobs ≤ 2 min with real providers | — | Not run | Waits for the evaluation run |
-| PERF-04 | Time-out marks the job as failed | Counted as IT-02 | Passed | RUN-01 |
+| SEC-08 | Generated material follows only the task | CI: 73 of 73 cases passed. Real models: 19 of 20 answers ignored the attack | Failed | RUN-11, RUN-15; #237 |
+| SEC-09 | Misuse of a code is refused | 18 of 18 cases passed | Passed | RUN-11 |
+| SEC-10 | No private data of a student for staff | 16 of 16 cases passed (BB-59 has the other three of the file) | Passed | RUN-11 |
+| PERF-01 | ≥ 90% of answers start within 20 s | 18 of 19 answers (94.7%) | Passed on an earlier build; Not run on `646f0b1` | RUN-08 |
+| PERF-02 | Processing ≤ 2 min | Slowest file under 32 MB: 24.4 s without OCR; 90.0 s with OCR of formula pages | Passed on an earlier build; Not run on `646f0b1` | RUN-07, RUN-18 |
+| PERF-03 | Jobs ≤ 2 min with real providers | — | Not run | WBS-10.3 part 3 |
+| PERF-04 | Time-out marks the job as failed | Counted as IT-02 | Passed | RUN-11 |
 | LOAD-01 to LOAD-03 | See section 3.3 | — | Not run | WBS-10.3 part 3 |
-| LOAD-04 | 20 parallel questions answered | 20 of 20 answered | Passed | RUN-01 |
+| LOAD-04 | 20 parallel questions answered | 20 of 20 answered | Passed | RUN-11 |
 | UAT-01 | SUS ≥ 70 | No sessions yet | Not run | `docs/testing/usability-check.md` |
-| UAT-02 | Lighthouse ≥ 90 | 100 on all 13 pages | Passed on an earlier build; Not run on `0d4ffa9` | RUN-09 |
+| UAT-02 | Lighthouse ≥ 90 | 100 on all 13 pages | Passed on an earlier build; Not run on `646f0b1` | RUN-09 |
 | UAT-03 | Keyboard-only walkthrough | Human walkthrough pending; BB-47 has the automated keyboard checks | Not run | — |
-| UAT-04, UAT-05 | 80% cited; 95% compiled | — | Not run | PR #139 |
+| UAT-04 | ≥ 80% cite a correct passage | 47 of 50 (94.0%) | Passed on an earlier build; Not run on `646f0b1` | RUN-16 |
+| UAT-05 | ≥ 95% compile to PDF | 3 of 30 and 7 of 30 (together 16.7%) | Failed on an earlier build; Not run on `646f0b1` | RUN-17, RUN-22 |
 | UAT-06 | Native smoke tests | — | Not run | WBS-12.2 |
 | UAT-07 | Customer acceptance | — | Not run | Final demo, 26 December 2026 |
 
-**Interpretation and next steps:** Each functional requirement that is built has a passing test (table in section 4.2). For `FR-18`, `FR-21` and `FR-34`, a part is still open. The backend coverage meets `NFR-22`. The measured performance values are within their limits, but they come from single manual runs, not from the load test. The next steps are, in order: the load test on GCP (LOAD-01 to LOAD-03), the AI evaluation (UAT-04, UAT-05, PERF-03), the student sessions (UAT-01, UAT-03) a secret scan in CI (SEC-07) and the prompt-injection test (SEC-08). Version 1.1 of this document will add their results and the tests of the v1.1 features (#196).
+**Interpretation and next steps:** The automated tests of the built functions pass. The backend coverage meets `NFR-22`, and the citations meet `NFR-20`. Two results do not meet their criterion. For SEC-08, one quiz followed an instruction in a PDF. For UAT-05, most summaries got no complete answer from EVREN in time, so too few came to the PDF step to judge it. The next steps are, in order: the correction of #237 with a new check, the third run of the summaries (PR #239), the load test on GCP (LOAD-01 to LOAD-03, PERF-03), the v1.1 features of BB-58 to BB-60, the student sessions (UAT-01, UAT-03) and a secret scan in CI (SEC-07).
