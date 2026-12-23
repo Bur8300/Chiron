@@ -152,7 +152,7 @@ An external fallback must meet the rules of section 3.2. It must also meet these
 
 | Failure | Action |
 |---|---|
-| `429` rate limit, `5xx` error, connection error | Wait 1 second. Try the same provider again one time. If it fails again, go to the next provider. If `Retry-After` is longer than 2 seconds, go to the next provider at once. |
+| `429` rate limit, `5xx` error, connection error | Wait 1 second. Try the same provider again one time. If it fails again, go to the next provider. If `Retry-After` is longer than 2 seconds, go to the next provider at once. For a summary or a quiz, section 4.5 also applies. |
 | Time-out (section 4.2) | Go to the next provider at once. Do not try the same provider again. |
 | `401` or `403` (wrong or expired API key) | Go to the next provider at once. Write an error log, because the configuration is wrong. |
 | `400` (bad request, for example the prompt is too long) | Stop. Do not try other providers. Return an error. |
@@ -205,6 +205,36 @@ The gateway returns the error code `ai_unavailable`.
 
 - For a question, the `error` event has this code. The client shows a message and the student can ask again.
 - For a job, `error_code` is `ai_unavailable`.
+
+### 4.5 Busy models in a summary or quiz job (NFR-18, NFR-21)
+
+In the third run of the evaluation ([AI evaluation](../testing/ai-evaluation.md), section 3.2, 23.12.2026), 10 of 30 summary jobs failed after about 11 seconds, because both models refused the request with `429`. The other 109 seconds of the job were not used.
+
+So a summary or quiz job starts a new round when no model answered and at least one model was busy (its last attempt got a `429`):
+
+1. The gateway waits 5 seconds. If the shortest `Retry-After` of the busy models is longer, it waits that time.
+2. It asks only the busy models again, in the same order and with the rules of section 4.1.
+3. It repeats this until a model answers or no model is busy. A `400` also stops the job. It starts no new round if less than 35 seconds are left after the wait. The corrective request of a summary or a quiz has the same limit ([summary-quiz.md](summary-quiz.md), section 3.2).
+
+| Not changed | Reason |
+|---|---|
+| Questions (`stream`) | The answer must start in 20 seconds (NFR-09). |
+| Study plan (`study_plan`) | The student gets the default steps, so the plan does not need a new round. |
+| Time-out, `5xx`, `400`, `401` and `403` | Only `429` tells that the model was busy. |
+| EVREN daily quota used up (section 5.5) | The quota does not reset during the job. |
+| 2 minutes for a job (NFR-18) | The requirement sets this limit. The new rounds do not need a longer one. |
+
+**Wait time.** EVREN sent `Retry-After: 15` on 23.12.2026 at 15:14 (Metin, one `429` of each model, error code `fair_share_limit_exceeded`). At that moment, the limit of requests at the same time was 2 for `deepseek-v4.1-flash` and 3 for `gemma-4-31b`. So the wait was 15 seconds in this check. The 5 seconds are only for a `429` with no `Retry-After` or a shorter one. The 5 and the 35 seconds are choices, not measurements. Burak accepted them on 23.12.2026.
+
+In section 8.3, a `429` came only after 5.2 to 5.5 seconds. So a round with two busy models takes about 11 seconds, and a job with waits of 15 seconds has at most 4 rounds.
+
+**Not measured yet:** the effect on NFR-21. If EVREN still counts the requests that timed out, 15 seconds can be too short. The new rounds also send more requests to EVREN. If all 10 jobs of the third run had become PDFs, the result would be 17 of 30 (56.7%), and NFR-21 needs 95%.
+
+**Known effects:**
+
+- A late round can start a request that does not finish. With waits of 15 seconds, round 4 has about 42 seconds left, and a detailed summary took 79.7 seconds in section 8.5.
+- A refused job now holds its place in the worker for about 85 seconds, not 11. With five such jobs (`WORKER_CONCURRENCY`), other jobs wait.
+- Questions use the same EVREN limits. More job requests can cause more `429` answers for questions (NFR-09).
 
 ## 5. Token usage and the monthly limit (FR-35, FR-37, NFR-19)
 
@@ -342,6 +372,9 @@ The tests use mocked providers. They send no real request.
 | A job request does not answer in 90 seconds: the next provider is called. | Section 4.2 |
 | A job with 30 seconds left: the time-out of the next request is 30 seconds, not 90. | NFR-18, section 4.2 |
 | All providers fail: the result is `ai_unavailable`. | UC-11 E2 |
+| All models return `429` in a summary or quiz job: the gateway waits and asks the busy models again. | Section 4.5 |
+| The models stay busy: no new round with less than 35 seconds left, the result is `ai_unavailable`. | NFR-18, section 4.5 |
+| All models return `429` for a question or a study plan: no new round. | NFR-09, section 4.5 |
 | Stream stops after the first part: `error` event, no fallback, tokens up to that point are recorded. | Section 4.3 |
 | Student at the limit: no request is sent, the result is `token_limit_reached` with `resets_at`. | FR-37 |
 | Student one token under the limit: the request is sent. | FR-37 |
