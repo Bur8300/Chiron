@@ -105,9 +105,13 @@ test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", asyn
     await expect(page.getByText(avogadro)).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: /Sayfa 2/ }).click();
     await expect(page.getByText(/İtalyan bilim insanı Amedeo Avogadro/)).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Kapat" }).click();
   });
 
   await test.step("a question about another topic gets no answer", async () => {
+    // Start without the previous turn so retrieval uses only the unrelated question.
+    await page.getByRole("button", { name: "+ Yeni sohbet", exact: true }).click();
+    await expect(page.getByText(avogadro)).toHaveCount(0);
     await page.getByLabel("Sorun", { exact: true }).fill("Osmanlı Devleti hangi yıl kuruldu?");
     await page.getByRole("button", { name: "Gönder", exact: true }).click();
     await expect(
@@ -157,6 +161,8 @@ test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", asyn
     await expect(page).toHaveURL(/\/ogrenci\/dersler$/);
     await page.goto("/ogrenci/soru-cevap");
     await chooseChemistry(page);
+    await page.getByRole("button", { name: "Sohbetler", exact: true }).click();
+    await page.getByRole("button", { name: "Avogadro sayısı kaç taneciktir?", exact: true }).click();
     await expect(page.getByText(avogadro)).toBeVisible();
   });
 });

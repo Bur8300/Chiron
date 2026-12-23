@@ -143,7 +143,7 @@ export function CoursesPage({ page }: { page: "courses" | "sources" }) {
                         <Print variant={i}/>
                         <span className="cover-code">{c.class_name}</span>
                         <strong>{c.name}</strong>
-                        <span className="cover-indicator" aria-hidden="true">{current.id===c.id?"✓":"↗"}</span>
+                        <span className="cover-indicator" aria-hidden="true">{current.id===c.id?"✓":""}</span>
                       </button>
                     ))}
                   </div>

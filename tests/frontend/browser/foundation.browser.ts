@@ -140,9 +140,7 @@ test("phone menu supports keyboard, Escape and route changes", async ({
   await expect(page.getByRole("navigation")).toBeHidden();
   await page.goBack();
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Derslerim" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Derslerim" })).toBeVisible();
 });
 
 test("skip link targets content and enlarged text remains usable", async ({
@@ -475,13 +473,19 @@ test("phone question, source passage and no horizontal overflow", async ({
     r.fulfill({ json: { id: "p", source_id: "s", text: "Kitaptan alıntı." } }),
   );
   await page.goto("/ogrenci/soru-cevap");
-  await page.getByRole("button", { name: fileName }).click();
+  const rail = page.getByRole("button", { name: /^Kaynaklar/ });
+  await rail.click();
+  const dialog = page.getByRole("dialog");
+  const file = dialog.getByRole("checkbox", { name: /Kimyanın/ });
+  await expect(file).toBeChecked();
+  await file.uncheck();
+  await dialog.getByText("Tamam").click();
   const question = page.getByRole("textbox", { name: "Sorun" });
   await question.fill("Mol nedir?");
   await expect(page.getByRole("button", { name: "Gönder" })).toBeDisabled();
-  await page.locator("summary").filter({ hasText: "Kaynak seç" }).click();
-  await page.getByLabel(fileName, { exact: true }).check();
-  await page.locator("summary").filter({ hasText: "1 kaynak" }).click();
+  await rail.click();
+  await file.check();
+  await dialog.getByText("Tamam").click();
   await question.press("End");
   await question.press("Shift+Enter");
   await expect(question).toHaveValue("Mol nedir?\n");
@@ -525,10 +529,163 @@ for (const [role, path, label] of [
     await expect(nav).toBeHidden();
     await expect(toggle).toBeFocused();
     await toggle.press("Enter");
-    await expect(page.locator("#workspace-navigation").getByText(label, { exact: true })).toBeVisible();
+    await expect(
+      page.locator("#workspace-navigation").getByText(label, { exact: true }),
+    ).toBeVisible();
     await nav.getByRole("link", { name: "Hesabım" }).click();
     await expect(page).toHaveURL(/\/hesabim$/);
     await expect(nav).toBeHidden();
     await expect(page.locator("h1")).toBeFocused();
   });
 }
+
+for (const width of [360, 1360]) {
+  test(`study workspace switches conversations and opens math citations at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await mockSession(page);
+    const course = { id: "c", name: "Fizik 10", class_name: "10-A" };
+    const source = {
+      id: "s",
+      file_name: "Hareket ve enerji.pdf",
+      status: "ready",
+    };
+    await page.route("**/api/v1/courses", (r) => r.fulfill({ json: [course] }));
+    await page.route("**/courses/c/sources", (r) =>
+      r.fulfill({
+        json: [
+          source,
+          {
+            ...source,
+            id: "t",
+            file_name: "Ders kitabı.pdf",
+            shared_by: { id: "t", full_name: "Örnek Öğretmen" },
+          },
+        ],
+      }),
+    );
+    await page.route("**/courses/c/conversations", (r) =>
+      r.fulfill({
+        json: [
+          { id: "a", title: "Kinetik enerji" },
+          { id: "b", title: "İş ve güç" },
+        ],
+      }),
+    );
+    await page.route("**/conversations/*/questions", (r) =>
+      r.fulfill({
+        json: {
+          items: [
+            {
+              id: "q",
+              created_at: "2026-12-20T12:00:00Z",
+              question: r.request().url().includes("/a/")
+                ? "Hız iki katına çıkarsa enerji nasıl değişir?"
+                : "Güç nedir?",
+              answer:
+                "Kinetik enerji hızın karesiyle orantılıdır. [1]\n\n$$E_k = \\frac{1}{2}mv^2$$",
+              has_answer: true,
+              citations: [
+                {
+                  marker: 1,
+                  source_id: "s",
+                  source_file_name: source.file_name,
+                  passage_id: "p",
+                  location: { page: 4 },
+                },
+              ],
+            },
+            ...Array.from({ length: 12 }, (_, i) => ({
+              id: "old" + i,
+              question: "Önceki soru " + i,
+              answer: "Önceki yanıt",
+              has_answer: true,
+              citations: [],
+              created_at: "2026-12-19T12:00:00Z",
+            })),
+          ],
+          next_cursor: null,
+        },
+      }),
+    );
+    await page.route("**/sources/s/file", (r) =>
+      r.fulfill({ contentType: "application/octet-stream", body: "%PDF-1.7" }),
+    );
+    await page.route("**/passages/p", (r) =>
+      r.fulfill({
+        json: {
+          source_id: "s",
+          id: "p",
+          text: "Kinetik enerji hareketten kaynaklanır.",
+        },
+      }),
+    );
+    await page.goto("/ogrenci/soru-cevap");
+    for (const title of ["Kinetik enerji", "İş ve güç"]) {
+      if (width === 360)
+        await page.getByRole("button", { name: /^Kaynaklar ·/ }).click();
+      await page
+        .getByRole("button", { name: "Sohbetler", exact: true })
+        .click();
+      for (const name of ["Adını değiştir", "Sohbeti sil"]) {
+        const buttons = page.getByRole("button", { name, exact: true });
+        await expect(buttons).toHaveCount(2);
+        for (const button of await buttons.all())
+          expect(
+            await button.evaluate((el) => el.getBoundingClientRect().height),
+          ).toBeGreaterThanOrEqual(44);
+      }
+      await page.getByRole("button", { name: title, exact: true }).click();
+      await expect(
+        page.getByText(title === "Kinetik enerji" ? /Hız iki/ : /Güç nedir/),
+      ).toBeVisible();
+      await expect(page.locator(".katex")).toBeVisible();
+      await expect(page.locator(".katex")).toBeInViewport();
+      const copy = page.getByRole("button", { name: "Kopyala", exact: true });
+      expect(
+        await copy.last().evaluate((el) => el.getBoundingClientRect().height),
+      ).toBeGreaterThanOrEqual(44);
+      await expect
+        .poll(() =>
+          page
+            .locator(".katex")
+            .evaluate(
+              (el) =>
+                el.getBoundingClientRect().bottom <=
+                document.querySelector("form.sticky")!.getBoundingClientRect()
+                  .top,
+            ),
+        )
+        .toBe(true);
+      await page.getByRole("button", { name: /Sayfa 4/ }).click();
+      await expect(
+        page.getByText("Kinetik enerji hareketten kaynaklanır."),
+      ).toBeVisible();
+      await expect(page.getByRole("link", { name: "PDF sayfasını aç" })).toHaveAttribute("href", /^blob:.*#page=4$/);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+  });
+}
+
+test("retired preview links and history cannot cross roles", async ({ page }) => {
+  const session = await mockSession(page, null);
+  for (const path of ["ogrenci/dersler", "ogretmen/ogrenciler", "yonetici/hesaplar"]) {
+    await page.goto("/onizleme/" + path);
+    await expect(page).toHaveURL(/\/giris$/);
+    await expect(page.getByRole("button", { name: "Giriş yap" })).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  }
+  session.role = "student";
+  for (const path of ["/ogretmen/ogrenciler", "/yonetici/hesaplar"]) {
+    await page.goto(path);
+    const denied = page.getByRole("heading", { name: "Bu sayfaya erişimin yok." });
+    await expect(denied).toBeVisible();
+    await page.goto("/hesabim");
+    await expect(page.getByText("Örnek Kullanıcı")).toBeVisible();
+    await page.goBack();
+    await expect(denied).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  }
+});

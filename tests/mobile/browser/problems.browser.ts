@@ -67,7 +67,7 @@ test("an upload with a lost response is not sent twice", async ({
   api.signIn("student");
   api.loseUploadResponse = true;
   await page.goto(sourcesPage);
-  await expect(page.getByText(bookName)).toBeVisible();
+  await expect(page.getByTitle(bookName)).toBeVisible();
   await page.getByLabel("Dosya seç").setInputFiles({
     name: uploadName,
     mimeType: "application/pdf",

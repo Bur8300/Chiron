@@ -121,6 +121,9 @@ export const tr = {
     score: "Puanın",
     answer: "Yanıtın",
     blank: "Boş",
+    right: "Doğru",
+    wrong: "Yanlış",
+    pendingCount: (count: number) => count + " bekleyen sınav",
     correct: "Doğru yanıt",
     submissionError:
       "Sonuç doğrulanamadı. Kayıtlı sonucu kontrol etmek için sınavı yeniden aç.",
@@ -372,21 +375,25 @@ export const tr = {
   },
   auth: {
     loading: "Oturum kontrol ediliyor…",
-    unavailable: "Oturum bilgilerine ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
+    unavailable:
+      "Oturum bilgilerine ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
     retry: "Tekrar dene",
     denied: "Bu sayfaya erişimin yok.",
     home: "Çalışma alanıma dön",
     expired: "Oturumun sona erdi. Tekrar giriş yap.",
     logout: "Çıkış yap",
     loggingOut: "Oturum kapatılıyor…",
-    logoutFailed: "Bu ekrandaki oturum kapatıldı ancak sunucudaki oturum kapatılamadı. Sayfayı yenilemeden önce çıkışı tekrar dene.",
+    logoutFailed:
+      "Bu ekrandaki oturum kapatıldı ancak sunucudaki oturum kapatılamadı. Sayfayı yenilemeden önce çıkışı tekrar dene.",
     retryLogout: "Çıkışı tekrar dene",
     errorTitle: "Bilgilerini kontrol et",
     portalRequired: "Portal kimliğini yaz.",
     codeRequired: "Aktivasyon kodunu yaz.",
     passwordRequired: "Şifreni yaz.",
-    passwordRule: "Şifren 8–128 karakter olmalı ve portal kimliğinle aynı olmamalı.",
-    weakPassword: "Daha güçlü bir şifre seç. Sık kullanılan şifreleri kullanma.",
+    passwordRule:
+      "Şifren 8–128 karakter olmalı ve portal kimliğinle aynı olmamalı.",
+    weakPassword:
+      "Daha güçlü bir şifre seç. Sık kullanılan şifreleri kullanma.",
     confirm: "Şifreyi tekrar yaz",
     mismatch: "Şifreler aynı olmalı.",
     show: "Şifreyi göster",
@@ -513,6 +520,13 @@ export const tr = {
     none: "Atanmamış",
     importError:
       "İçe aktarma başlatılamadı. Servisin hazır olduğunu kontrol et.",
+  },
+  mobile: {
+    offline: "İnternet bağlantısı yok. Bağlantı geri geldiğinde devam edebilirsin.",
+    retry: "Tekrar dene",
+    noPdfViewer: "Cihazında PDF açabilen bir uygulama bulunamadı.",
+    webviewOutdated:
+      "Bu uygulama için güncel bir Android System WebView (Chrome 111 veya üzeri) gerekir. Lütfen Google Play üzerinden Android System WebView uygulamasını güncelle.",
   },
   notFound: {
     title: "Bu sayfayı bulamadık.",

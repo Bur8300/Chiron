@@ -1,3 +1,4 @@
+import "./dialog";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -157,7 +158,29 @@ test("a full course cannot upload a 21st file", async () => {
     ),
   );
   await screen.findByText(/20 kaynak sınırına/);
-  expect((screen.getByLabelText("Dosya seç") as HTMLInputElement).disabled).toBe(
-    true,
+  expect(
+    (screen.getByLabelText("Dosya seç") as HTMLInputElement).disabled,
+  ).toBe(true);
+});
+
+test("teacher sources are separate and cannot be downloaded or deleted", async () => {
+  mount(() =>
+    Response.json([
+      source,
+      {
+        ...source,
+        id: "t",
+        file_name: "Ders.pdf",
+        shared_by: { id: "teacher", full_name: "Test" },
+      },
+    ]),
   );
+  await screen.findByText("kitap.pdf");
+  expect(screen.queryByText("Ders.pdf")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Öğretmen kaynakları" }),
+  );
+  await screen.findByText("Ders.pdf");
+  expect(screen.queryByText("kitap.pdf")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^(İndir|Sil)$/ })).toBeNull();
 });

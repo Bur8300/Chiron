@@ -1,7 +1,7 @@
 # Frontend foundation validation
 
 **Activity:** WBS-1.6. **Owner:** Abdullah Faruk Özbek. **Date:** 13 November 2026.
-**Status:** Hasan approved the original draft on 12 November. Faruk approved publication of the 13 November review fixes. Hasan's follow-up review is pending.
+**Status:** Historical checks of the original foundation. See [login validation](login-account.md) for the current routes.
 
 ## 1. Scope
 
@@ -104,7 +104,7 @@ These are local results. No GitHub CI checks were registered on PR #39 at review
 
 The styling follows the charter: Tailwind layout utilities plus shared component rules in its cascade layers.
 Teacher and administrator copy now uses plain labels.
-[Issue #43](https://github.com/Bur8300/Chiron/issues/43) tracks replacing or protecting public previews before authentication integration.
+[Issue #43](https://github.com/Bur8300/Chiron/issues/43) tracks preview retirement. PR #122 removed the shortcuts and redirects old URLs to login.
 
 ## 6. Remaining acceptance work
 

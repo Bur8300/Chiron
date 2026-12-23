@@ -10,17 +10,21 @@ import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
 
 type Errors = Partial<
-  Record<
-    "portal-id" | "activation-code" | "password" | "confirm-password",
-    string
-  >
+  Record<"activation-code" | "portal-id" | "password" | "confirm-password", string>
 >;
-export function EntryPage({ activate = false }: { activate?: boolean }) {
+export function EntryPage({
+  activate: activation = false,
+}: {
+  activate?: boolean;
+}) {
+  const [reset, setReset] = useState(false);
+  const [code, setCode] = useState("");
+  const activate = activation || reset;
+  const ui = tr.studyUI;
   const copy = tr.login;
   const { session, authenticate, notice, logoutState, logout, restore } =
     useAuth();
   const [portalId, setPortalId] = useState("");
-  const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [show, setShow] = useState(false);
@@ -54,7 +58,11 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
     if (flight.current || remaining || logoutState !== "idle") return;
     const next: Errors = {};
     if (!portalId.trim()) next["portal-id"] = tr.auth.portalRequired;
-    if (activate && !code.trim()) next["activation-code"] = tr.auth.codeRequired;
+    const trimmedCode = code.trim();
+    if (activate && !reset && !trimmedCode)
+      next["activation-code"] = tr.auth.codeRequired;
+    else if (activate && !/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(trimmedCode))
+      next["activation-code"] = ui.invalidCode;
     if (!password) next.password = tr.auth.passwordRequired;
     else if (
       activate &&
@@ -74,7 +82,8 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
       const result = await authenticate(
         portalId.trim(),
         password,
-        activate ? code.trim() : undefined,
+        activate ? trimmedCode : undefined,
+        reset,
       );
       if (!alive.current || result.data) return;
       if (result.response.status === 429) {
@@ -99,7 +108,13 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
         setErrors({ password: tr.auth.weakPassword });
       } else if (result.response.status >= 500) setMessage(tr.auth.network);
       else
-        setMessage(activate ? tr.auth.activationFailed : tr.auth.loginFailed);
+        setMessage(
+          reset
+            ? ui.resetFailed
+            : activate
+              ? tr.auth.activationFailed
+              : tr.auth.loginFailed,
+        );
     } catch {
       if (alive.current) setMessage(tr.auth.network);
     } finally {
@@ -125,11 +140,14 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
         </Link>
       </header>
       <main id="main-content" tabIndex={-1} className="entry-main">
-        <section className="entry-intro"><Print variant={2}/>
+        <section className="entry-intro">
+          <Print variant={2} />
           <p className="eyebrow">{copy.eyebrow}</p>
-          <h1 tabIndex={-1}>{activate ? copy.activateTitle : copy.title}</h1>
+          <h1 tabIndex={-1}>
+            {reset ? ui.forgot : activate ? copy.activateTitle : copy.title}
+          </h1>
           <p className="entry-description">
-            {activate ? copy.activateNote : copy.intro}
+            {reset ? ui.resetInfo : activate ? copy.activateNote : copy.intro}
           </p>
           <div className="entry-benefits">
             <div>
@@ -149,9 +167,9 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
             <Icon name="book" />
           </span>
           <h2 id="entry-form-title">
-            {activate ? copy.activate : copy.panelTitle}
+            {reset ? ui.reset : activate ? copy.activate : copy.panelTitle}
           </h2>
-          <p>{activate ? copy.activateFormNote : copy.panelNote}</p>
+          {!reset && <p>{activate ? copy.activateFormNote : copy.panelNote}</p>}
           {session.status === "loading" && (
             <p role="status">{tr.auth.loading}</p>
           )}
@@ -233,18 +251,28 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
               {activate && (
                 <Field
                   id="activation-code"
-                  name="activation-code"
-                  label={copy.code}
-                  autoComplete="off"
+                  name={reset ? "reset-code" : "activation-code"}
+                  hint={reset ? undefined : copy.codeHint}
                   autoCapitalize="characters"
                   spellCheck={false}
-                  maxLength={64}
+                  label={reset ? ui.resetCode : copy.code}
                   required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  error={errors["activation-code"]}
-                  hint={copy.codeHint}
                   readOnly={pending}
+                  className="font-mono tracking-wider"
+                  autoComplete="one-time-code"
+                  placeholder="XXXX-XXXX"
+                  error={errors["activation-code"]}
+                  value={code}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                      .replace(/[^A-Za-z0-9]/g, "")
+                      .slice(0, 8);
+                    setCode(
+                      raw.length > 4
+                        ? raw.slice(0, 4) + "-" + raw.slice(4)
+                        : raw,
+                    );
+                  }}
                 />
               )}
               <Field
@@ -286,9 +314,11 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
             <button type="submit" className="primary-button" disabled={blocked}>
               {pending
                 ? tr.auth.pending
-                : activate
-                  ? copy.activate
-                  : copy.submit}
+                : reset
+                  ? ui.reset
+                  : activate
+                    ? copy.activate
+                    : copy.submit}
               <Icon name="arrow" />
             </button>
             {remaining > 0 && (
@@ -297,12 +327,31 @@ export function EntryPage({ activate = false }: { activate?: boolean }) {
               </p>
             )}
           </form>
-          <p className="entry-switch">
-            {activate ? copy.existing : copy.firstTime}{" "}
-            <Link to={activate ? "/giris" : "/hesap-etkinlestir"}>
-              {activate ? copy.returnToLogin : copy.activate}
-            </Link>
-          </p>
+          {!activation && (
+            <button
+              className="text-button mt-4"
+              disabled={blocked}
+              onClick={() => {
+                setReset(!reset);
+                setPassword("");
+                setConfirmation("");
+                setCode("");
+                setMessage("");
+                setErrors({});
+                setShow(false);
+              }}
+            >
+              {reset ? copy.returnToLogin : ui.forgot}
+            </button>
+          )}
+          {!reset && (
+            <p className="entry-switch">
+              {activate ? copy.existing : copy.firstTime}{" "}
+              <Link to={activate ? "/giris" : "/hesap-etkinlestir"}>
+                {activate ? copy.returnToLogin : copy.activate}
+              </Link>
+            </p>
+          )}
         </section>
       </main>
     </div>

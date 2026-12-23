@@ -161,7 +161,6 @@ async function fakeApi(page: Page) {
       return json({ used_tokens: 1200, limit_tokens: 5_000_000, resets_at: "2027-01-01T00:00:00Z" });
     if (path === "/courses") return json([{ id: "c", name: "Kimya 10", class_name: "10-A" }]);
     if (path === "/courses/c/sources") return json([source]);
-    // Without this answer the page of #219 hides the "Yeni sohbet" button (the #192 probe).
     if (path === "/courses/c/conversations") return json([]);
     if (path === "/courses/c/questions") {
       if (request.method() === "GET") return json({ items: [], next_cursor: null });
@@ -289,6 +288,13 @@ for (const width of [1360, 360]) {
   });
 }
 
+test("act 3: Soru sor has a new conversation button (#192)", async ({ page }) => {
+  await fakeApi(page);
+  await login(page, "OGR-1001");
+  await page.goto("/ogrenci/soru-cevap");
+  await expect(page.getByRole("button", { name: /yeni sohbet/i })).toBeVisible({ timeout: 3000 });
+});
+
 // ---------------------------------------------------------------- screens not built yet
 
 test.describe("demo screens that are not built yet", () => {
@@ -307,13 +313,6 @@ test.describe("demo screens that are not built yet", () => {
     await page.getByRole("button", { name: /Elif Aksoy/ }).click();
     // "Çalışma Planına Not Ekle" in the HTML prototype of the package.
     await expect(page.getByText(/not ekle/i).first()).toBeVisible({ timeout: 3000 });
-  });
-
-  test("act 3: Soru sor has a new conversation button (#192)", async ({ page }) => {
-    test.fail(true, "#192: the conversation workspace is not built yet");
-    await login(page, "OGR-1001");
-    await page.goto("/ogrenci/soru-cevap");
-    await expect(page.getByRole("button", { name: /yeni sohbet/i })).toBeVisible({ timeout: 3000 });
   });
 
   test("act 3: a plan step can be ticked (#195)", async ({ page }) => {
