@@ -109,6 +109,9 @@ test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", asyn
   });
 
   await test.step("a question about another topic gets no answer", async () => {
+    // Start without the previous turn so retrieval uses only the unrelated question.
+    await page.getByRole("button", { name: "+ Yeni sohbet", exact: true }).click();
+    await expect(page.getByText(avogadro)).toHaveCount(0);
     await page.getByLabel("Sorun", { exact: true }).fill("Osmanlı Devleti hangi yıl kuruldu?");
     await page.getByRole("button", { name: "Gönder", exact: true }).click();
     await expect(
