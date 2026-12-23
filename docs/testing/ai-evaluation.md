@@ -13,7 +13,7 @@
 | Requirement | Limit | Result | Status |
 |---|---|---|---|
 | NFR-20: answers that cite a correct source passage | At least 80% | 47 of 50 (94.0%) | **Passed** |
-| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%). Second run: 7 of 30 (23.3%), section 3.1. Third run, with 90 seconds for a request: 7 of 30 (23.3%), section 3.2. Fourth run: 29 of 30 (96.7%), section 3.3 | **Passed in run 4, failed in runs 1 to 3** |
+| NFR-21: summaries that compile to PDF | At least 95% | 3 of 30 (10.0%). Second run: 7 of 30 (23.3%), section 3.1. Third run, with 90 seconds for a request: 7 of 30 (23.3%), section 3.2. Fourth run: 29 of 30 (96.7%), section 3.3 | **Not met reliably (passed in run 4, failed in runs 1 to 3)** |
 
 - The first four questions failed on the first try and were correct on the second try (section 2.3). Without the second try, the result of NFR-20 is 43 of 50 (86.0%). This also passes.
 - No summary failed in the PDF compile in the four runs. In the first run, 25 of the 27 failed summaries got no complete answer from EVREN in time. A clock error of the test computer stopped the other two (section 3).
@@ -238,6 +238,7 @@ The table is for the first run. It has only the requests with a complete answer.
 ## 5. Limits and open points
 
 - NFR-21 passed in the fourth run and failed in the first three runs. The result depends on the load of EVREN.
+- The team does not count NFR-21 as met, because the result depends on the load of EVREN (Burak, 23.12.2026).
 - The effect of #244 is not measured, because EVREN sent no `429` in the fourth run (section 3.3).
 - The limit of a job stays 120 seconds (NFR-18; Burak, 23.12.2026).
 - One run of the questions and four runs of the summaries, on two days. The results change with the load of EVREN.
