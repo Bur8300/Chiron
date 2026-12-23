@@ -47,6 +47,7 @@ from app.db.models import (
     Unit,
 )
 from app.db.session import session_factory
+from app.services.sources.access import usable_by
 from app.worker.runner import HANDLERS, MESSAGES, JobError
 
 # One corrective request if invalid JSON arrives with enough budget left (section 1.1 & 3.2).
@@ -203,11 +204,16 @@ async def run_quiz(job: Job, deadline: datetime | None) -> None:
             await session.scalars(
                 select(Source)
                 .join(QuizSource, QuizSource.source_id == Source.id)
-                .where(QuizSource.quiz_id == quiz.id, Source.status == "ready")
+                .where(
+                    QuizSource.quiz_id == quiz.id,
+                    Source.status == "ready",
+                    usable_by(job.user_id),
+                )
                 .order_by(Source.created_at, Source.id)
             )
         )
-        # A source was deleted or became unready after the job started (summary-quiz.md 1.2 rule 2).
+        # A source was deleted or became unready, or the student lost the access to a shared
+        # source, after the job started (summary-quiz.md 1.2 rule 2; sources.md 5.6).
         if len(sources) != quiz.source_count:
             raise _error("source_not_ready")
         passages = await load_passages(session, [source.id for source in sources])

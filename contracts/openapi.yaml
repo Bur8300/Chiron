@@ -376,6 +376,7 @@ paths:
     get:
       tags: [sources]
       summary: List the sources of the student in a course
+      description: The own sources, and the `ready` sources that a teacher shared with the student (`shared_by`).
       operationId: listSources
       x-roles: [student]
       x-access: own
@@ -1340,6 +1341,8 @@ paths:
       description: |
         The teacher uploads a PDF, DOCX or PPTX source for a course in the teacher's subject.
         Student personal sources remain private.
+        A class means the assigned students of the teacher in this class.
+        The limits are the same as for a student: 32,000,000 bytes for each file and 20 sources for each course.
       operationId: uploadTeacherSource
       x-roles: [teacher]
       x-access: assigned
@@ -1381,6 +1384,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The teacher has 20 sources in the course (`source_limit_reached`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "413":
           description: The file is larger than 32,000,000 bytes (`file_too_large`).
           content:
@@ -1393,6 +1402,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "422":
+          $ref: "#/components/responses/ValidationError"
         "503":
           $ref: "#/components/responses/StorageUnavailable"
 

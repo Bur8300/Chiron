@@ -609,6 +609,9 @@ for (const width of [360, 1360]) {
         },
       }),
     );
+    await page.route("**/sources/s/file", (r) =>
+      r.fulfill({ contentType: "application/octet-stream", body: "%PDF-1.7" }),
+    );
     await page.route("**/passages/p", (r) =>
       r.fulfill({
         json: {
@@ -659,8 +662,30 @@ for (const width of [360, 1360]) {
       await expect(
         page.getByText("Kinetik enerji hareketten kaynaklanır."),
       ).toBeVisible();
+      await expect(page.getByRole("link", { name: "PDF sayfasını aç" })).toHaveAttribute("href", /^blob:.*#page=4$/);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
   });
 }
+
+test("retired preview links and history cannot cross roles", async ({ page }) => {
+  const session = await mockSession(page, null);
+  for (const path of ["ogrenci/dersler", "ogretmen/ogrenciler", "yonetici/hesaplar"]) {
+    await page.goto("/onizleme/" + path);
+    await expect(page).toHaveURL(/\/giris$/);
+    await expect(page.getByRole("button", { name: "Giriş yap" })).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  }
+  session.role = "student";
+  for (const path of ["/ogretmen/ogrenciler", "/yonetici/hesaplar"]) {
+    await page.goto(path);
+    const denied = page.getByRole("heading", { name: "Bu sayfaya erişimin yok." });
+    await expect(denied).toBeVisible();
+    await page.goto("/hesabim");
+    await expect(page.getByText("Örnek Kullanıcı")).toBeVisible();
+    await page.goBack();
+    await expect(denied).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  }
+});

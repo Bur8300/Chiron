@@ -13,11 +13,11 @@ const t = tr.qa;
 const panel = "leading-7";
 const field = "w-full rounded-xl border border-(--input-border) bg-white p-3";
 
-import { Citation } from "../components/Citation";
+
 import { shortName } from "../components/short-name";
 import { RichText, Budget } from "../components/StudyTools";
 const ui = tr.studyUI;
-function Exchange({ answer, course }: { answer: Answer; course: string }) {
+function Exchange({ answer, course, sources }: { answer: Answer; course: string; sources: Schema["Source"][] }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   const query = "?course=" + encodeURIComponent(course);
@@ -29,12 +29,9 @@ function Exchange({ answer, course }: { answer: Answer; course: string }) {
       <div className="answer">
         <RichText
           text={answer.has_answer ? answer.answer : t.noAnswer}
+          ownedSourceIds={sources.filter((s) => !s.shared_by).map((s) => s.id)}
           citations={answer.has_answer ? answer.citations : []}
         />
-        {answer.has_answer &&
-          answer.citations
-            .filter((c) => !answer.answer.includes("[" + c.marker + "]"))
-            .map((c) => <Citation key={c.marker} citation={c} />)}
         {answer.has_answer && (
           <div className="flex items-center gap-4 flex-wrap text-sm mt-4 text-(--primary-dark)">
             <button
@@ -551,7 +548,7 @@ function CourseQuestions({
           {[...answers]
             .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
             .map((a) => (
-              <Exchange key={a.id} answer={a} course={course} />
+              <Exchange sources={sources} key={a.id} answer={a} course={course} />
             ))}
         </section>
         {partial !== null && (

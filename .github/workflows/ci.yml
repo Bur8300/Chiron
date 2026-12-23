@@ -156,6 +156,42 @@ jobs:
           path: tests/mobile/browser-results/
           retention-days: 30
 
+  # The Android debug APK (WBS-12.3, docs/design/mobile.md section 4.9).
+  # Uses the shared debug keystore in frontend/android/app/debug.keystore and requires no secrets.
+  android-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VITE_API_BASE_URL: ${{ vars.CHIRON_API_URL || 'https://chiron-api-14186121435.europe-west1.run.app' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - run: npm run build
+      - name: Verify API origin is embedded in mobile bundle
+        run: grep -Fq "$VITE_API_BASE_URL" dist/assets/*.js
+      - run: npx cap sync android
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Build Android debug APK
+        working-directory: frontend/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chiron-android-debug-apk
+          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
   # The Docker image of the API and the worker (WBS-9.2). A broken Dockerfile fails the PR.
   image:
     runs-on: ubuntu-latest
@@ -166,6 +202,26 @@ jobs:
       - run: >-
           docker run --rm --user root -e CI=true -v "$PWD/tests/backend:/tests"
           chiron sh -c "uv sync --locked --group dev -q && .venv/bin/pytest /tests/test_deployment.py -q -p no:cacheprovider"
+      # The main flows in a browser on this image, with a real database and worker (WBS-10.5).
+      # Only EVREN is a fake, so the job needs no key.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      # Traces, screenshots and the logs of the containers. Keep them for 30 days.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-results
+          path: tests/e2e/results/
+          retention-days: 30
 
   # Deploy main to GCP after all checks pass (NFR-25, deployment design section 9).
   # It runs only when the repository variables of infra/README.md exist. Until the GCP project

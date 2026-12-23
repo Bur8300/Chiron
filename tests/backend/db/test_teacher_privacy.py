@@ -8,9 +8,8 @@ The role matrix (test_authorization.py) checks every route with random IDs. Thes
 the real data of an assigned student, so a role check that looks up the data first and
 leaks it is also caught.
 
-Part A runs on main today. Parts B to D need features that are not built yet and are
-strict xfails: when the feature lands, the test passes, CI fails on XPASS, and the feature
-PR removes the marker.
+Part B needs a feature that is not built yet (#185) and has strict xfails: when the feature
+lands, the test passes, CI fails on XPASS, and the feature PR removes the marker.
 """
 
 import pytest
@@ -132,7 +131,6 @@ def test_another_teacher_cannot_see_the_assignment_results(client, db):
 # ---------------------------------------------------------------- C: teacher sources (#187)
 
 
-@pytest.mark.xfail(strict=True, reason="#187: teacher sources are not built yet")
 def test_the_teacher_source_list_has_no_student_sources(client):
     response = client.get(
         f"/api/v1/teacher/courses/{KIM10}/sources", headers=bearer(MURAT, "teacher")

@@ -50,6 +50,7 @@ from app.db.models import (
 )
 from app.db.session import session_factory
 from app.services.deletion import record_files
+from app.services.sources.access import usable_by
 from app.services.storage import StorageError, get_storage
 from app.worker.runner import HANDLERS, MESSAGES, JobError
 
@@ -95,11 +96,16 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
             await session.scalars(
                 select(Source)
                 .join(SummarySource, SummarySource.source_id == Source.id)
-                .where(SummarySource.summary_id == summary.id, Source.status == "ready")
+                .where(
+                    SummarySource.summary_id == summary.id,
+                    Source.status == "ready",
+                    usable_by(job.user_id),
+                )
                 .order_by(Source.created_at, Source.id)
             )
         )
-        # A source was deleted after the job started (summary-quiz.md 1.2, rule 2).
+        # A source was deleted, or the student lost the access to a shared source, after the job
+        # started (summary-quiz.md 1.2, rule 2; sources.md 5.6).
         if len(sources) != summary.source_count:
             raise _error("source_not_ready")
         topics = list(
@@ -115,9 +121,11 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
     ranked = await _search(source_ids, topics, deadline) if topics else None
     async with session_factory()() as session:
         passages = await load_passages(session, source_ids, ranked=ranked)
-        # The student can delete a source during the search.
+        # The student can delete a source or lose the access during the search.
         left = await session.scalars(
-            select(Source.id).where(Source.id.in_(source_ids), Source.status == "ready")
+            select(Source.id).where(
+                Source.id.in_(source_ids), Source.status == "ready", usable_by(job.user_id)
+            )
         )
         if len(set(left)) != len(source_ids):
             raise _error("source_not_ready")

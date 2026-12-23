@@ -1,0 +1,102 @@
+# The whole system for the end-to-end tests (WBS-10.5): the production image as the API and the
+# worker, PostgreSQL, Redis and a fake EVREN. The data is only in memory. global-setup.ts starts
+# it, and global-teardown.ts removes it. It does not use the services of infra/docker-compose.yml.
+name: chiron-e2e
+
+x-app: &app
+  image: ${CHIRON_IMAGE:-chiron}
+  # The address of EVREN is in backend/gateway.toml. Change only the address, so the test uses the
+  # models and the order of production. Then run as the user of the image, not as root.
+  user: root
+  entrypoint:
+    - sh
+    - -c
+    - |
+      sed -i 's#https://evren-llmapi.ssyz.org.tr/v1#http://evren:8000/v1#' gateway.toml
+      ! grep -n 'https://' gateway.toml || exit 1
+      chown chiron /data
+      exec setpriv --reuid=chiron --regid=chiron --init-groups "$$@"
+    - sh
+  environment:
+    HOME: /home/chiron # As in production. `user: root` sets /root.
+    DATABASE_URL: postgresql+asyncpg://chiron:chiron@db:5432/chiron
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET: only-for-the-end-to-end-tests-0123456789
+    STORAGE_DIR: /data
+    EVREN_API_KEY: fake
+    EVREN_BASE_URL: http://evren:8000/v1
+    # The values of production (infra/README.md).
+    RAG_TOP_K: "8"
+    RAG_RERANK_THRESHOLD: "0.1"
+  volumes:
+    - files:/data
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_USER: chiron
+      POSTGRES_PASSWORD: chiron
+      POSTGRES_DB: chiron
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      # With -h: the server of the first start listens only on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chiron"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:8.12-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  evren:
+    image: ${CHIRON_IMAGE:-chiron}
+    command: python /fake/fake_evren.py
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./fake_evren.py:/fake/fake_evren.py:ro
+      - ../backend/fake_llm.py:/fake/fake_llm.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/')"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
+  # The migrations and the portal import. It prints the activation codes of the administrators.
+  setup:
+    <<: *app
+    command: sh -c "alembic upgrade head && python -m app.services.portal.setup"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --no-proxy-headers
+    ports:
+      - "127.0.0.1:${E2E_PORT:-8091}:8080"
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      evren: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  worker:
+    <<: *app
+    command: python -m app.worker
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      evren: { condition: service_healthy }
+
+volumes:
+  files:

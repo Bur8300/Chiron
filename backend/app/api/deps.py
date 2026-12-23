@@ -47,6 +47,7 @@ def require_role(*roles: str) -> Callable[[User], Awaitable[User]]:
 
 
 Student = Annotated[User, Depends(require_role("student"))]
+Teacher = Annotated[User, Depends(require_role("teacher"))]
 
 
 async def get_own_course(course_id: uuid.UUID, user: Student, session: Session) -> Course:

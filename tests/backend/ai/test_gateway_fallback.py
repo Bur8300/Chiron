@@ -173,14 +173,14 @@ def test_fallback_after_the_question_deadline_uses_the_30_second_limit(harness):
     assert harness.time.timeouts == [8, 8]
 
 
-def test_job_request_does_not_answer_in_60_seconds_the_next_provider_is_called(harness):
+def test_job_request_does_not_answer_in_90_seconds_the_next_provider_is_called(harness):
     harness.client.script["primary"] = [hang()]
 
     result = job(harness)
 
     assert result.model == SECONDARY.model
-    # WBS-8.3 spike (#181): 60 seconds leave the next provider about 60 seconds of the job.
-    assert harness.time.timeouts[0] == 60
+    # gateway.md 8.5: a long summary took about 80 seconds. The next provider gets the rest.
+    assert harness.time.timeouts == [90, 30]
     assert harness.client.called() == ["primary", "secondary"]
 
 
@@ -195,7 +195,7 @@ def test_job_with_less_than_10_seconds_left_starts_no_new_attempt(harness):
     harness.client.script["primary"] = [hang()]
 
     with pytest.raises(AiUnavailable):
-        job(harness, seconds_left=67)  # 60 s time-out of the primary leaves 7 s
+        job(harness, seconds_left=97)  # 90 s time-out of the primary leaves 7 s
 
     assert harness.client.called() == ["primary"]
 
@@ -205,6 +205,145 @@ def test_job_with_less_than_10_seconds_at_the_start_sends_no_request(harness):
         job(harness, seconds_left=9)
 
     assert harness.client.calls == []
+
+
+# ---------------------------------------------------------------- all models busy (section 4.5)
+
+
+def make(h, purpose: str, seconds_left: float = 120):
+    return run(h.gateway.complete(STUDENT, purpose, MESSAGES, h.later(seconds_left), JOB))
+
+
+def busy(delay: float = 5.0, retry_after: str | None = None):
+    """A 429 of EVREN. It came only after about 5 seconds (gateway.md, section 8.3)."""
+    result = rate_limit(retry_after=retry_after)
+    result.delay = delay
+    return result
+
+
+@pytest.mark.parametrize("purpose", ["summary", "quiz", "teacher_summary", "teacher_quiz"])
+def test_a_job_asks_again_when_all_models_were_busy(harness, purpose):
+    harness.client.script["primary"] = [busy(), busy(), Answer()]
+    harness.client.script["secondary"] = [busy()]
+
+    result = make(harness, purpose)
+
+    assert result.model == PRIMARY.model
+    assert harness.client.called() == ["primary", "primary", "secondary", "secondary", "primary"]
+    assert harness.time.sleeps == [1.0, 1.0, 5.0]
+
+
+def test_a_job_stops_when_the_models_stay_busy_and_35_seconds_are_not_left(harness):
+    # EVREN sent `Retry-After: 15` on 23.12.2026 (gateway.md, section 4.5).
+    harness.client.script["primary"] = [busy(retry_after="15")]
+    harness.client.script["secondary"] = [busy(retry_after="15")]
+
+    with pytest.raises(AiUnavailable):
+        make(harness, "summary")
+
+    # A round has 10 s of requests and 15 s of waiting. After round 4 (85 s), 35 s are left, but
+    # the wait would leave only 20 s.
+    assert harness.client.called() == ["primary", "secondary"] * 4
+    assert harness.time.sleeps == [15.0] * 3
+    assert harness.time.now() == START + timedelta(seconds=85)
+
+
+def test_a_new_round_starts_with_exactly_35_seconds_left(harness):
+    harness.client.script["primary"] = [busy(retry_after="3"), Answer()]
+    harness.client.script["secondary"] = [busy(retry_after="3")]
+
+    assert make(harness, "summary", seconds_left=50).model == PRIMARY.model
+    assert harness.time.timeouts[-1] == 35
+
+
+def test_a_new_round_does_not_start_with_less_than_35_seconds_left(harness):
+    harness.client.script["primary"] = [busy(retry_after="3"), Answer()]
+    harness.client.script["secondary"] = [busy(retry_after="3")]
+
+    with pytest.raises(AiUnavailable):
+        make(harness, "summary", seconds_left=49)
+
+    assert harness.client.called() == ["primary", "secondary"]
+    assert harness.time.sleeps == []
+
+
+def test_the_wait_follows_the_shortest_retry_after(harness):
+    harness.client.script["primary"] = [busy(retry_after="40"), Answer()]
+    harness.client.script["secondary"] = [busy(retry_after="20")]
+
+    make(harness, "summary")
+
+    assert harness.time.sleeps == [20.0]
+
+
+def test_a_retry_after_that_does_not_fit_in_the_job_stops_at_once(harness):
+    harness.client.script["primary"] = [busy(retry_after="100")]
+    harness.client.script["secondary"] = [busy(retry_after="100")]
+
+    with pytest.raises(AiUnavailable):
+        make(harness, "summary")
+
+    assert harness.client.called() == ["primary", "secondary"]
+    assert harness.time.sleeps == []
+
+
+def test_only_the_busy_model_is_asked_again(harness):
+    harness.client.script["primary"] = [server_error()]
+    harness.client.script["secondary"] = [busy(retry_after="3"), Answer()]
+
+    assert make(harness, "summary").model == SECONDARY.model
+    assert harness.client.called() == ["primary", "primary", "secondary", "secondary"]
+
+
+def test_a_job_does_not_ask_again_after_server_errors(harness):
+    harness.client.script["primary"] = [server_error()]
+    harness.client.script["secondary"] = [server_error()]
+
+    with pytest.raises(AiUnavailable):
+        make(harness, "summary")
+
+    assert harness.client.called() == ["primary", "primary", "secondary", "secondary"]
+
+
+def test_a_used_up_daily_quota_does_not_start_a_new_round(harness):
+    harness.client.script["primary"] = [busy(retry_after="3")]
+    harness.client.script["secondary"] = [rate_limit(message="daily quota exceeded")]
+
+    with pytest.raises(AiUnavailable):
+        make(harness, "summary")
+
+    assert harness.client.called() == ["primary", "secondary"]
+    assert harness.time.sleeps == []
+
+
+def test_a_busy_external_provider_is_asked_again_when_the_evren_quota_is_used_up(make_harness):
+    h = make_harness(make_settings(PRIMARY, SECONDARY, EXTERNAL))
+    h.client.script["primary"] = [rate_limit(message="daily quota exceeded")]
+    h.client.script["external"] = [busy(retry_after="15"), Answer()]
+
+    assert make(h, "summary").model == EXTERNAL.model
+    assert h.client.called() == ["primary", "external", "external"]
+    assert h.time.sleeps == [15.0]
+
+
+def test_a_study_plan_does_not_wait_for_busy_models(harness):
+    harness.client.script["primary"] = [busy(retry_after="3")]
+    harness.client.script["secondary"] = [busy(retry_after="3")]
+
+    with pytest.raises(AiUnavailable):
+        make(harness, "study_plan")
+
+    assert harness.client.called() == ["primary", "secondary"]
+
+
+def test_a_question_does_not_wait_for_busy_models(harness):
+    harness.client.script["primary"] = [busy(delay=1, retry_after="3")]
+    harness.client.script["secondary"] = [busy(delay=1, retry_after="3")]
+
+    with pytest.raises(AiUnavailable):
+        ask(harness)
+
+    assert harness.client.called() == ["primary", "secondary"]
 
 
 # ---------------------------------------------------------------- after the answer started (4.3)
@@ -266,7 +405,7 @@ def test_a_job_falls_back_to_the_primary_when_the_first_job_model_fails(make_har
 
     assert result.model == PRIMARY.model
     assert h.client.called() == ["secondary", "primary"]
-    assert h.time.timeouts == [60, 60]
+    assert h.time.timeouts == [90, 30]
 
 
 def test_a_json_purpose_asks_for_a_json_object(make_harness):

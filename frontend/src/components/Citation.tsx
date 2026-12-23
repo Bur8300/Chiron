@@ -9,9 +9,11 @@ const t = tr.qa;
 export function Citation({
   citation: item,
   inline = false,
+  allowDownload = false,
 }: {
   citation: Schema["Citation"];
   inline?: boolean;
+  allowDownload?: boolean;
 }) {
   const { api } = useAuth();
   const [open, setOpen] = useState(false);
@@ -56,15 +58,28 @@ export function Citation({
   const ui = tr.studyUI;
   const [pdf, setPdf] = useState("");
   useEffect(() => {
-    if (!open || !page || !item.source_file_name.toLowerCase().endsWith(".pdf"))
+    if (
+      !allowDownload ||
+      !open ||
+      !page ||
+      !item.source_file_name.toLowerCase().endsWith(".pdf")
+    )
       return;
     const c = new AbortController();
     let url = "";
     api
       .downloadSource(item.source_id, c.signal)
-      .then(({ data }) => {
-        if (data && !c.signal.aborted && data.type === "application/pdf") {
-          url = URL.createObjectURL(data);
+      .then(async ({ data }) => {
+        if (
+          !data ||
+          !["application/pdf", "application/octet-stream"].includes(data.type)
+        )
+          return;
+        const header = await data.slice(0, 5).text();
+        if (!c.signal.aborted && header === "%PDF-") {
+          url = URL.createObjectURL(
+            data.slice(0, data.size, "application/pdf"),
+          );
           setPdf(url + "#page=" + page);
         }
       })
@@ -73,7 +88,7 @@ export function Citation({
       c.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [open, api, item, page]);
+  }, [open, api, item, page, allowDownload]);
   const label = item.source_file_name + " · " + (location || t.passage);
   return (
     <>

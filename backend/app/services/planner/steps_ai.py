@@ -10,7 +10,7 @@ from typing import Protocol
 
 from app.ai.gateway.core import Answer
 from app.ai.gateway.errors import GatewayError
-from app.services.planner.rules import PlannedItem, PlannedStep
+from app.services.planner.rules import PlanMode, PlannedItem, PlannedStep
 
 log = logging.getLogger(__name__)
 
@@ -20,7 +20,10 @@ EXPECTED_KINDS = ("review_topic", "practice_questions")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 _TURKISH_CHARS = frozenset("çğıİöşüÇĞÖŞÜ")
 _WORD_RE = re.compile(r"[A-Za-zçğıİöşüÇĞÖŞÜ]+")
-_NON_LATIN_RE = re.compile(r"[^\x20-\x7eçğıİöşüÇĞÖŞÜ’‘“”–—•…°€₺]")
+_NON_LATIN_RE = re.compile(
+    r"[^\x20-\x7eçğıİöşüÇĞÖŞÜâîûÂÎÛ’‘“”–—•…°€₺′″"
+    r"ΔπΩαβγθλμρσω²³¹⁰⁻⁺₀-₉√±×÷·≤≥≠≈∞→←⇌∈⊆∩∪]"
+)
 _ENGLISH_WORDS = frozenset(
     {
         "the",
@@ -178,7 +181,12 @@ class CompleteGateway(Protocol):
     ) -> Answer: ...
 
 
-def build_steps_messages(items: Sequence[PlannedItem]) -> list[dict[str, str]]:
+def build_steps_messages(
+    items: Sequence[PlannedItem],
+    *,
+    plan_mode: PlanMode = "remediation",
+    compact: bool = False,
+) -> list[dict[str, str]]:
     """Build privacy-safe prompt messages (NFR-04: no student name, portal ID, or classmates)."""
     payload_items = []
     for item in items:
@@ -192,13 +200,34 @@ def build_steps_messages(items: Sequence[PlannedItem]) -> list[dict[str, str]]:
         }
         if item.reason == "below_class_average" and item.class_average is not None:
             entry["class_average"] = float(item.class_average)
+        if item.maintenance_kind is not None:
+            entry["maintenance_kind"] = item.maintenance_kind
         payload_items.append(entry)
 
+    system_prompt = SYSTEM_PROMPT
+    if plan_mode == "maintenance":
+        system_prompt += (
+            " Bu öğrenci tüm konularda başarılıdır (pekiştirme modu): "
+            "`reinforcement` konularında ileri/zor seviye pratik, `spaced_repetition` konusunda "
+            "ise kısa aralıklı tekrar adımları yaz."
+        )
+    elif compact:
+        system_prompt += (
+            " Öğrencinin son haftalardaki uyum oranı düşüktür; adımları 15-20 dakikalık "
+            "kısa, kolay uygulanabilir küçük parçalar halinde yaz."
+        )
+
+    user_payload: dict[str, object] = {"weak_topics": payload_items}
+    if plan_mode != "remediation":
+        user_payload["plan_mode"] = plan_mode
+    if compact:
+        user_payload["compact"] = True
+
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {
             "role": "user",
-            "content": json.dumps({"weak_topics": payload_items}, ensure_ascii=False),
+            "content": json.dumps(user_payload, ensure_ascii=False),
         },
     ]
 
@@ -273,11 +302,13 @@ async def generate_ai_steps(
     job_id: uuid.UUID | None,
     now: datetime | None = None,
     deadline: datetime | None = None,
+    plan_mode: PlanMode = "remediation",
+    compact: bool = False,
 ) -> dict[uuid.UUID, list[PlannedStep]] | None:
     """Call LLM gateway once per student; return None on quota, outage, or invalid output."""
     if not items:
         return None
-    messages = build_steps_messages(items)
+    messages = build_steps_messages(items, plan_mode=plan_mode, compact=compact)
     call_deadline = deadline or (
         (now or datetime.now(UTC)) + timedelta(seconds=AI_STEP_DEADLINE_SECONDS)
     )
