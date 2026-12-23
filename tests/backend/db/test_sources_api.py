@@ -51,6 +51,7 @@ INSERT INTO teaching_assignments (teacher_id, class_id, course_id) VALUES
 """
 PDF = b"%PDF-1.7 test"
 FIELDS = {
+    "shared_by",
     "id",
     "course_id",
     "file_name",

@@ -26,6 +26,7 @@ from app.ai.gateway import AiUnavailable
 from app.ai.rag.answer import RetrievedPassage
 from app.db.models import Passage, Source
 from app.db.session import session_factory
+from app.services.sources.access import usable_by
 
 # NFR-09: the answer starts in 20 seconds (#158). The embedding and the reranker share this time.
 QUESTION_SECONDS = 20.0
@@ -110,7 +111,7 @@ class Retriever:
             .join(Source, Passage.source_id == Source.id)
             .where(
                 Source.id.in_(source_ids),
-                Source.student_id == student_id,
+                usable_by(student_id),
                 Source.status == "ready",
                 Passage.embedding.is_not(None),
             )

@@ -1,0 +1,106 @@
+# Evaluation set of WBS-10.2 (issue #87). NFR-20: at least 80% of the answers cite a correct
+# source passage (FR-18). FR-19: off-topic questions get the "no answer in your sources" result.
+#
+# The PDF files are not in the repository (copyright: "Her hakkı saklıdır" in the MEB books).
+# Download them from `url` and check `sha256`. Put them in tests/evaluation/sources/ (ignored).
+#
+# Pages are the PDF page numbers (1 = the first page of the file), not the numbers printed in
+# the book. A citation is correct when it points to one of the `pages` of the question.
+# `answer` is a short note for the person who checks the answer. It is not a full answer.
+#
+# Questions 01-03 of each book and the first 5 off-topic questions come from the experiments
+# of 28.11.2026 (docs/design/rag.md, section 10). Two expected pages changed after a check:
+# H03 adds pages 174 and 186 (they also give 476), and H04 has only page 41 (page 256 is the
+# bibliography).
+
+sources:
+  - id: tde9
+    title: Türk Dili ve Edebiyatı 9. Sınıf Ders Kitabı (MEB, 06.10.2026)
+    url: https://tymm.meb.gov.tr/assets/pdf/turk-dili-ve-edebiyati-9sinif-ders-kitabi_20261006_100252_162.pdf
+    sha256: b2e3959bbf217c4186f3c4af715a54810d105d5b60bbb8de0ebce31bb0fce7cd
+    pages: 317
+  - id: tarih9
+    title: Tarih 9. Sınıf Ders Kitabı (MEB, 06.10.2026)
+    url: https://tymm.meb.gov.tr/assets/pdf/tarih-9sinif-ders-kitabi_20261006_121514_240.pdf
+    sha256: a7bd70d3ddf7ead61f201b10a35079a2d0f87088f5e61bab830cc33a515335fe
+    pages: 263
+    # The file has 59.6 MB. The upload limit is 32 MB, so a student uploads it in three parts,
+    # one for each unit. The pages of the questions stay the pages of the whole book.
+    parts: [[1, 65], [66, 161], [162, 263]]
+  - id: xgboost
+    title: "XGBoost: A Scalable Tree Boosting System (arXiv 1603.02754v3)"
+    url: https://arxiv.org/pdf/1603.02754v3
+    sha256: 52bc282c922a239134ee4d6f4367c58bf920a9bdd53acbb3b2aa3342e2bb7214
+    pages: 13
+
+questions:
+  # ---------------------------------------------------------------- Türk Dili ve Edebiyatı 9
+  - {id: T01, lang: tr, source: tde9, pages: [31], question: "Tenasüp sanatı nedir?", answer: "Aynı konuyla ilgili kelimelerin bir arada kullanılması (uygunluk)."}
+  - {id: T02, lang: tr, source: tde9, pages: [31], question: "Bilinen bir gerçeği bilmiyormuş gibi davranmaya ne denir?", answer: "Tecahülüarif (bilmezlikten gelme)."}
+  - {id: T03, lang: tr, source: tde9, pages: [29], question: "Teşbihin temel ögeleri nelerdir?", answer: "Benzeyen ve benzetilen. Yardımcı ögeler: benzetme yönü ve benzetme edatı."}
+  - {id: T04, lang: tr, source: tde9, pages: [29], question: "Açık istiare nedir?", answer: "Sadece benzetilen söylenerek yapılan istiare (eğretileme)."}
+  - {id: T05, lang: tr, source: tde9, pages: [30], question: "Anlamca karşıt kelimelerin bir arada kullanılmasıyla yapılan sanata ne denir?", answer: "Tezat (zıtlık)."}
+  - {id: T06, lang: tr, source: tde9, pages: [30], question: "Mecazımürsel (ad aktarması) nedir?", answer: "Bir sözü benzetme amacı gütmeden başka bir söz yerine kullanma."}
+  - {id: T07, lang: tr, source: tde9, pages: [30], question: "İnsan dışı varlıkları insan gibi konuşturma sanatının adı nedir?", answer: "İntak (konuşturma)."}
+  - {id: T08, lang: tr, source: tde9, pages: [31], question: "Hüsnütalil sanatında ne yapılır?", answer: "Gerçek bir olayı güzel ve hayalî bir nedene bağlama."}
+  - {id: T09, lang: tr, source: tde9, pages: [31], question: "Telmih sanatı nedir?", answer: "Geçmişteki önemli bir olayı ya da ünlü bir kişiyi hatırlatma."}
+  - {id: T10, lang: tr, source: tde9, pages: [62], question: "Mülakat ne demektir?", answer: "Ünlü kişilerle zamanı önceden belirlenmiş, sorulu cevaplı konuşma."}
+  - {id: T11, lang: tr, source: tde9, pages: [84], question: "Fabl nedir?", answer: "Kahramanları çoğunlukla hayvan olan, ders veren, genellikle manzum hikâye."}
+  - {id: T12, lang: tr, source: tde9, pages: [125], question: "Sunu nedir?", answer: "Bilginin görsel unsurlarla desteklenerek sözlü aktarılması."}
+  - {id: T13, lang: tr, source: tde9, pages: [138], question: "Divan edebiyatında hiciv denen eleştirel şiirlere halk edebiyatında ne ad verilir?", answer: "Taşlama."}
+  - {id: T14, lang: tr, source: tde9, pages: [169], question: "Bir hikâyede yardımcı karakter kime denir?", answer: "Başkarakterin yanında olayların gelişmesinde etkili olan kişi."}
+  - {id: T15, lang: tr, source: tde9, pages: [174], question: "Beyit ile dörtlük arasındaki fark nedir?", answer: "Beyit iki dizeden, dörtlük dört dizeden oluşur."}
+  - {id: T16, lang: tr, source: tde9, pages: [176], question: "Zengin kafiye nedir?", answer: "Dize sonlarındaki üç veya daha fazla ses benzerliği."}
+  - {id: T17, lang: tr, source: tde9, pages: [188], question: "Seyahatname ne tür bir metindir?", answer: "Yeni yerleri tanıtan, edebî ve tarihî özellik taşıyan gezi yazısı."}
+  - {id: T18, lang: tr, source: tde9, pages: [216], question: "Biyografik roman nedir?", answer: "Ünlü bir kişinin hayatını ya da hayatının bir bölümünü anlatan roman."}
+  - {id: T19, lang: en, source: tde9, pages: [198], question: "What is a documentary according to the textbook?", answer: "A film or television program that has the quality of a document."}
+  - {id: T20, lang: tr, source: tde9, pages: [297], question: "Gönül Hanım romanının başkahramanı Mehmet Tolun kimdir?", answer: "Birinci Dünya Savaşı'nın başında Ruslara esir düşen bir Türk üsteğmeni."}
+
+  # ---------------------------------------------------------------- Tarih 9
+  - {id: H01, lang: tr, source: tarih9, pages: [28, 123], question: "İlk ay takvimini kim hazırlamıştır?", answer: "Sümerler."}
+  - {id: H02, lang: tr, source: tarih9, pages: [88], question: "Herodot Mısır için ne söylemiştir?", answer: "\"Mısır, Nil'in bir armağanıdır.\""}
+  - {id: H03, lang: tr, source: tarih9, pages: [91, 174, 186], question: "Batı Roma ne zaman yıkıldı?", answer: "476."}
+  - {id: H04, lang: tr, source: tarih9, pages: [41], question: "Medine Müdafaası'nda kim önemli bir şöhrete ulaşmıştır?", answer: "Fahreddin Paşa."}
+  - {id: H05, lang: tr, source: tarih9, pages: [29], question: "Tarih öncesi (prehistorya) devirler nedir?", answer: "Tarihin yazılı kaynaklardan öğrenilemeyen dönemleri."}
+  - {id: H06, lang: tr, source: tarih9, pages: [29], question: "James Watt'ın buhar makinesini icat etmesi bir olay mıdır, yoksa olgu mudur?", answer: "Olaydır. Sanayi Devrimi ise olgudur."}
+  - {id: H07, lang: tr, source: tarih9, pages: [52], question: "Dijitalleştirilmiş kaynak ne demektir?", answer: "Yazılı, basılı ve görsel kaynakların taranarak bilgisayara aktarılmış hâli."}
+  - {id: H08, lang: tr, source: tarih9, pages: [87], question: "Yazıyı hangi medeniyet icat etmiştir?", answer: "Sümerler."}
+  - {id: H09, lang: tr, source: tarih9, pages: [88], question: "Asur Devleti nasıl yıkıldı?", answer: "MÖ 612 dolaylarında Med ve Babil saldırılarıyla başkent Ninive düştü."}
+  - {id: H10, lang: tr, source: tarih9, pages: [99], question: "Kadeş Antlaşması ne zaman ve kimler arasında imzalandı?", answer: "MÖ 1270'te Hititler ile Mısırlılar arasında."}
+  - {id: H11, lang: tr, source: tarih9, pages: [90], question: "Lidya Devleti hangi yıl ve kimler tarafından yıkıldı?", answer: "MÖ 546'da Persler tarafından."}
+  - {id: H12, lang: tr, source: tarih9, pages: [128], question: "Mısırlılar yazı yazmak için hangi malzemeyi kullanmıştır?", answer: "Papirüs bitkisinden yapılan kâğıt."}
+  - {id: H13, lang: tr, source: tarih9, pages: [129, 136], question: "Güneş takvimini hangi medeniyet icat etmiştir?", answer: "Mısırlılar."}
+  - {id: H14, lang: tr, source: tarih9, pages: [146], question: "Konargöçer topluluklar kimlerdir?", answer: "Mevsime bağlı olarak yaylak ve kışlak arasında gidip gelen topluluklar."}
+  - {id: H15, lang: tr, source: tarih9, pages: [151], question: "Günümüzde Yörük adı kimlere verilir?", answer: "Daha çok Akdeniz Bölgesi'ndeki yaylalarda yaşayan konargöçer Türklere."}
+  - {id: H16, lang: en, source: tarih9, pages: [191], question: "Who founded the Sasanian Empire and when?", answer: "Ardashir (Erdeşir), in 226."}
+  - {id: H17, lang: tr, source: tarih9, pages: [195], question: "Göktürk Devleti ne zaman ve nerede kuruldu?", answer: "552'de, Bumin Kağan önderliğinde, Ötüken merkezli."}
+  - {id: H18, lang: tr, source: tarih9, pages: [197], question: "Uygur Devleti nasıl yıkıldı?", answer: "840'taki Kırgız saldırılarıyla."}
+  - {id: H19, lang: tr, source: tarih9, pages: [201], question: "Mute Savaşı'nın önemi nedir?", answer: "İslam Devleti ile Doğu Roma arasındaki ilk savaş."}
+  - {id: H20, lang: en, source: tarih9, pages: [188, 209], question: "What was the result of the Battle of Talas for China?", answer: "China lost the battle (751) and lost its influence in Turkestan."}
+
+  # ---------------------------------------------------------------- XGBoost paper
+  - {id: X01, lang: tr, source: xgboost, pages: [3], question: "XGBoost'ta shrinkage yöntemi ne işe yarar?", answer: "Yeni ağaçların ağırlıklarını η ile küçültür, her ağacın etkisini azaltır."}
+  - {id: X02, lang: tr, source: xgboost, pages: [4, 5], question: "XGBoost eksik değerleri nasıl ele alır?", answer: "Her düğümde veriden öğrenilen bir varsayılan yön (default direction)."}
+  - {id: X03, lang: tr, source: xgboost, pages: [4, 7], question: "Ağırlıklı quantile sketch ne için kullanılır?", answer: "Ağırlıklı veride aday bölme noktalarını önermek için."}
+  - {id: X04, lang: en, source: xgboost, pages: [1], question: "How many of the 29 winning Kaggle solutions of 2015 used XGBoost?", answer: "17."}
+  - {id: X05, lang: en, source: xgboost, pages: [3], question: "Besides shrinkage, which technique does XGBoost use against overfitting?", answer: "Column (feature) subsampling."}
+  - {id: X06, lang: en, source: xgboost, pages: [4], question: "What is the difference between the global and the local proposal in the approximate algorithm?", answer: "Global proposes once per tree; local proposes again after each split."}
+  - {id: X07, lang: en, source: xgboost, pages: [5], question: "How much faster is the sparsity-aware algorithm than the naive version?", answer: "More than 50 times on Allstate-10K."}
+  - {id: X08, lang: en, source: xgboost, pages: [7], question: "Which block size balances the cache property and parallelization?", answer: "2^16 examples per block."}
+  - {id: X09, lang: en, source: xgboost, pages: [8], question: "Which datasets were used in the experiments?", answer: "Allstate, Higgs Boson, Yahoo LTRC and Criteo."}
+  - {id: X10, lang: en, source: xgboost, pages: [9], question: "How much do block compression and sharding speed up out-of-core computation?", answer: "Compression about 3x, sharding into two disks another 2x."}
+
+# Questions without an answer in the three files. The expected result is `has_answer: false`
+# (FR-19). They also give the scores to choose the reranker threshold (rag.md, section 12).
+off_topic:
+  - {id: O01, lang: tr, question: "Fotosentez hangi organelde gerçekleşir?"}
+  - {id: O02, lang: tr, question: "Bir üçgenin iç açıları toplamı kaçtır?"}
+  - {id: O03, lang: tr, question: "Türkiye'nin en yüksek dağı hangisidir?"}
+  # A hard case: the XGBoost paper names Python (page 7), but it does not answer this.
+  - {id: O04, lang: tr, question: "Python'da liste nasıl sıralanır?"}
+  - {id: O05, lang: tr, question: "Mitoz bölünmenin evreleri nelerdir?"}
+  - {id: O06, lang: tr, question: "Ohm yasası nedir?"}
+  - {id: O07, lang: tr, question: "Pisagor bağıntısı nasıl yazılır?"}
+  - {id: O08, lang: tr, question: "Suyun deniz seviyesindeki kaynama noktası kaç derecedir?"}
+  - {id: O09, lang: en, question: "How do vaccines train the immune system?"}
+  - {id: O10, lang: en, question: "What is the capital of Canada?"}

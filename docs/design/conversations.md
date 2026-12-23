@@ -8,7 +8,7 @@
 
 This note describes how a student asks follow-up questions in a conversation.
 It extends the [processing and retrieval design](rag.md), sections 7.1, 8 and 9.
-The second part of #187 is a separate PR: teacher source sharing and the teacher source endpoints.
+The second part of #187 is a separate PR: teacher source sharing and the teacher source endpoints. See `sources.md`, section 5.6.
 
 ## 1. Goal
 

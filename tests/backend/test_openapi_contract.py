@@ -401,6 +401,12 @@ def test_teacher_material_needs_a_target(contract: dict) -> None:
     assert form["properties"]["student_ids"]["minItems"] == 1
 
 
+def test_teacher_upload_documents_the_limit_and_a_wrong_target(contract: dict) -> None:
+    responses = operation(contract, "uploadTeacherSource")["responses"]
+    assert "source_limit_reached" in responses["409"]["description"]
+    assert responses["422"] == {"$ref": "#/components/responses/ValidationError"}
+
+
 def test_quiz_assignment_lists_its_students(contract: dict) -> None:
     """One assignment can go to a class or to several students."""
     assignment = contract["components"]["schemas"]["QuizAssignmentSummary"]

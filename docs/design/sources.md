@@ -112,7 +112,7 @@ The 45 minutes protect a file during its upload: the upload writes the row befor
 
 ## 5. Endpoints
 
-All five endpoints have `x-roles: [student]` and `x-access: own`. They use `Student`, `OwnCourse` and `Session` from `app/api/deps.py` (PR #123).
+The endpoints of sections 5.1 to 5.5 have `x-roles: [student]` and `x-access: own`. They use `Student`, `OwnCourse` and `Session` from `app/api/deps.py` (PR #123).
 
 A source of another student, or a source that does not exist, gives `404 not_found`, the same as `OwnCourse`. So the answer does not tell that the source exists.
 
@@ -147,11 +147,11 @@ Two parallel uploads can both pass the limit check of step 4 of the checks. The 
 
 ### 5.2 `listSources`
 
-The sources of the student in the course, newest first.
+The own sources of the student in the course, and the `ready` sources that a teacher shared with the student (section 5.6), newest first.
 
 ### 5.3 `getSource`
 
-The source with its status, `failure_code`, `failure_message` and `job_id`. The client polls it (architecture note, section 2.1).
+The source with its status, `failure_code`, `failure_message` and `job_id`. The client polls it (architecture note, section 2.1). A student can also read a shared source that is `ready` (section 5.6).
 
 ### 5.4 `deleteSource`
 
@@ -162,6 +162,46 @@ A source can be deleted while its job runs. Then the job finds no source at the 
 ### 5.5 `downloadSourceFile`
 
 The API reads the file from the storage and sends it as `application/octet-stream`, as the contract says. The `Content-Disposition` header has the original file name. A storage error gives `503 storage_unavailable`.
+
+### 5.6 Teacher sources (#187, FR-42)
+
+A teacher uploads a source for a course and shares it with a class or with assigned students. The students use it like an own source. They cannot change, delete or download it.
+
+A teacher source is a normal `sources` row. `sources.student_id` is the owner, so it is the ID of the teacher. Each target is one row of `source_shares`. There is one copy of the file and of the passages.
+
+**Endpoints of the teacher.** They have `x-roles: [teacher]`. The code is in `app/api/teacher_sources.py`.
+
+| Operation | Rule |
+|---|---|
+| `listTeacherCourses` | All courses of the subject of the teacher. Each course has the classes of the assigned students. A course with no assigned student has no class. |
+| `listTeacherSources` | The own sources of the teacher in the course, newest first. A course of another subject gives `404`. |
+| `uploadTeacherSource` | The same checks and the same order of the steps as in section 5.1. The form also has `class_id` or `student_ids`. |
+| `deleteTeacherSource` | The same as section 5.4. The database also deletes the shares. |
+
+The target of an upload:
+
+- No target, both targets, a wrong ID or the same student two times gives `422 validation_error`.
+- A student who is not assigned to the teacher in this course gives `404 not_found`. A class with no such student gives the same answer. An unknown ID also gives the same answer.
+
+**Access of the student.** One SQL condition decides which sources a student can use: `usable_by` in `app/services/sources/access.py`. The student is the owner, or these two points are true:
+
+1. A share has the student or the current class of the student.
+2. The teacher of the share is the teacher of the student in this course now (`student_teachers`).
+
+These parts use the condition: `listSources`, `getSource`, `getPassage`, the check of the selected sources (questions, summaries, quizzes), the search of the passages, the summary and quiz jobs, and the retry of a job. `deleteSource`, `downloadSourceFile` and the limit of 20 sources use only the owner.
+
+A summary or quiz job checks the access when it starts to read the sources. If the student lost the access while the job waited, the job fails with `source_not_ready`.
+
+**Decisions** (22.12.2026)
+
+| Decision | By |
+|---|---|
+| A share with a class reaches only the assigned students of the teacher in this class (FR-07). | Burak |
+| The API checks the access when the student reads, not when the teacher shares. If the assignment changes, the access changes. | Burak |
+| The limit of 20 sources in a course is also the limit of a teacher. A shared source does not count in the 20 sources of a student. | Burak |
+| A student who loses the access keeps the saved answers. The citations to the source do not open. | Metin |
+| A teacher sees all courses of the own subject. | Metin |
+| A student sees a shared source only when it is `ready`. | Metin |
 
 ## 6. The `source_processing` job
 
