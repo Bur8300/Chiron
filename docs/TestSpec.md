@@ -111,7 +111,7 @@ The classes come from the rules of the Requirements Specification and the API co
 | Change between the last two assessments of a topic (`FR-50`, 5 points) | V23: 5 or more up; V24: 5 or more down; V25: less than 5 (no change); V26: only one assessment (no trend) | — | 4 / 5 points up and down | BB-56 |
 | Note in a study plan (`FR-45`, 500 characters) | V27: 1 to 500 characters | I32: empty or more than 500 | 0 and 500 / 501 | BB-60 |
 
-The 5 points of the trend are a team decision of 21 December 2026. The classes of one rule do not overlap, and together they cover all values of the input. For example, the file size has V3 for 1 to 32,000,000 bytes, I7 for all larger sizes and I8 for a request without a file. A 0-byte file is in I10, because its content is not a PDF. The rate and the class rule of `FR-28` are separate inputs, because a topic is weak when either rule applies.
+The 5 points of the trend are a decision of Berkay (21.12.2026). The classes of one rule do not overlap, and together they cover all values of the input. For example, the file size has V3 for 1 to 32,000,000 bytes, I7 for all larger sizes and I8 for a request without a file. A 0-byte file is in I10, because its content is not a PDF. The rate and the class rule of `FR-28` are separate inputs, because a topic is weak when either rule applies.
 
 #### 2.3.2 Black Box Test Cases
 
@@ -450,7 +450,7 @@ These requirements and classes have no test yet:
 | `FR-15` | BB-17 to BB-20 | Passed |
 | `FR-16` | IT-03, BB-16, BB-27 | Passed |
 | `FR-17` | BB-21, IT-01, IT-04 | Passed |
-| `FR-18` | BB-22, BB-27, LOAD-04; UAT-04 for quality (earlier build) | Passed |
+| `FR-18` | BB-22, BB-27, LOAD-04; UAT-04 for quality (earlier build) | Partly |
 | `FR-19` | BB-24, SEC-05 | Passed |
 | `FR-20` | BB-22, IT-15 | Passed |
 | `FR-21` | BB-28, BB-29, IT-06; UAT-05 for quality failed | Partly |
@@ -521,7 +521,7 @@ The table compares each additional test of section 3 with its criterion. The run
 | SEC-08 | Generated material follows only the task | CI: 73 of 73 cases passed. Real models: 19 of 20 answers ignored the attack | Failed | RUN-11, RUN-15; #237 |
 | SEC-09 | Misuse of a code is refused | 18 of 18 cases passed | Passed | RUN-11 |
 | SEC-10 | No private data of a student for staff | 16 of 16 cases passed (BB-59 has the other three of the file) | Passed | RUN-11 |
-| PERF-01 | ≥ 90% of answers start within 20 s | 18 of 19 answers (94.7%) | Passed on an earlier build; Not run on `646f0b1` | RUN-08 |
+| PERF-01 | ≥ 90% of answers start within 20 s | RUN-08: 18 of 19 answers (94.7%). RUN-16: 47 of 49 (95.9%), or 43 of 49 (87.8%, under the limit) if the failed first tries count as late | RUN-08 passed on an earlier build; Not run on `646f0b1` | RUN-08; RUN-16 for information, on a local computer |
 | PERF-02 | Processing ≤ 2 min | Slowest file under 32 MB: 24.4 s without OCR; 90.0 s with OCR of formula pages | Passed on an earlier build; Not run on `646f0b1` | RUN-07, RUN-18 |
 | PERF-03 | Jobs ≤ 2 min with real providers | — | Not run | WBS-10.3 part 3 |
 | PERF-04 | Time-out marks the job as failed | Counted as IT-02 | Passed | RUN-11 |
