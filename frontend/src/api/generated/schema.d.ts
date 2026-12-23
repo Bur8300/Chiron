@@ -1616,7 +1616,7 @@ export interface components {
              * @description The class, when the teacher published the quiz to a class.
              */
             class_id?: string | null;
-            /** @description The students that got a copy of the quiz (`quiz_attempts`). For a class, its students at the time of publication. */
+            /** @description The students that got a copy of the quiz (`quiz_attempts`) and are still assigned to the teacher. For a class, its students at the time of publication. */
             student_ids: string[];
             /** Format: date-time */
             due_at?: string | null;
@@ -1631,6 +1631,23 @@ export interface components {
                 score: number | null;
                 /** Format: date-time */
                 submitted_at?: string | null;
+            }[];
+            /** @description Aggregated accuracy per topic across submitted attempts of currently assigned students (FR-44). */
+            topic_results: {
+                topic: components["schemas"]["Topic"];
+                correct: number;
+                total: number;
+                accuracy: number | null;
+            }[];
+            /** @description Per-question accuracy across submitted attempts of currently assigned students (FR-44). */
+            question_results: {
+                position: number;
+                text: string;
+                topic: components["schemas"]["Topic"];
+                difficulty: components["schemas"]["QuestionDifficulty"] | null;
+                correct: number;
+                total: number;
+                accuracy: number | null;
             }[];
         };
         QuizSummary: {

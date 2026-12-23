@@ -418,6 +418,16 @@ def test_teacher_quiz_draft_review_remove_publish_and_results_flow(client, db, f
     assert by_student[OTHER_STUDENT]["submitted"] is False
     assert by_student[OTHER_STUDENT]["score"] is None
     assert by_student[OTHER_STUDENT]["submitted_at"] is None
+    # FR-44 per-question and per-topic breakdowns reflect submitted assigned attempts.
+    assert len(results["question_results"]) == 5
+    assert [q["position"] for q in results["question_results"]] == [1, 2, 3, 4, 5]
+    assert all(
+        (q["correct"], q["total"], q["accuracy"]) == (1, 1, 100.0)
+        for q in results["question_results"]
+    )
+    assert sum(t["total"] for t in results["topic_results"]) == 5
+    assert sum(t["correct"] for t in results["topic_results"]) == 5
+    assert all(t["accuracy"] == 100.0 for t in results["topic_results"])
 
 
 def test_teacher_quiz_publish_to_selected_students_and_deleted_source_citation_null(

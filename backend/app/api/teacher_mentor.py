@@ -57,6 +57,7 @@ from app.db.models import (
     Job,
     Passage,
     Quiz,
+    QuizAnswer,
     QuizAssignment,
     QuizAttempt,
     QuizOption,
@@ -176,11 +177,34 @@ class QuizAssignmentAttemptOut(BaseModel):
     submitted_at: datetime | None = None
 
 
+class QuizAssignmentTopicResultOut(BaseModel):
+    """Per-topic breakdown inside contract schema `QuizAssignmentResults` (FR-44)."""
+
+    topic: TopicOut
+    correct: int = Field(ge=0)
+    total: int = Field(ge=0)
+    accuracy: float | None = Field(default=None, ge=0, le=100)
+
+
+class QuizAssignmentQuestionResultOut(BaseModel):
+    """Per-question breakdown inside contract schema `QuizAssignmentResults` (FR-44)."""
+
+    position: int = Field(ge=1)
+    text: str
+    topic: TopicOut
+    difficulty: QuestionDifficulty | None = None
+    correct: int = Field(ge=0)
+    total: int = Field(ge=0)
+    accuracy: float | None = Field(default=None, ge=0, le=100)
+
+
 class QuizAssignmentResultsOut(BaseModel):
     """Contract schema `QuizAssignmentResults`."""
 
     assignment: QuizAssignmentSummaryOut
     attempts: list[QuizAssignmentAttemptOut]
+    topic_results: list[QuizAssignmentTopicResultOut] = Field(default_factory=list)
+    question_results: list[QuizAssignmentQuestionResultOut] = Field(default_factory=list)
 
 
 class CreateTeacherSummaryRequest(BaseModel):
@@ -678,9 +702,81 @@ async def get_teacher_quiz_assignment_results(
         )
         for student, class_name, student_quiz in rows
     ]
+    submitted_quiz_ids = [
+        student_quiz.id for _, _, student_quiz in rows if student_quiz.submitted_at is not None
+    ]
+    template_rows = list(
+        await session.execute(
+            select(QuizQuestion, Topic)
+            .join(Topic, Topic.id == QuizQuestion.topic_id)
+            .where(QuizQuestion.quiz_id == assignment.source_quiz_id)
+            .order_by(QuizQuestion.position, QuizQuestion.id)
+        )
+    )
+    q_counts: dict[int, list[int]] = {}
+    t_counts: dict[uuid.UUID, list[int]] = {}
+    topics_by_id: dict[uuid.UUID, Topic] = {}
+    topic_order: list[uuid.UUID] = []
+    for template_q, topic in template_rows:
+        q_counts[template_q.position] = [0, 0]
+        if topic.id not in topics_by_id:
+            topics_by_id[topic.id] = topic
+            topic_order.append(topic.id)
+            t_counts[topic.id] = [0, 0]
+
+    if submitted_quiz_ids:
+        answer_rows = await session.execute(
+            select(QuizQuestion.position, QuizQuestion.topic_id, QuizOption.is_correct, Topic)
+            .join(Topic, Topic.id == QuizQuestion.topic_id)
+            .outerjoin(QuizAnswer, QuizAnswer.question_id == QuizQuestion.id)
+            .outerjoin(QuizOption, QuizOption.id == QuizAnswer.option_id)
+            .where(QuizQuestion.quiz_id.in_(submitted_quiz_ids))
+        )
+        for pos, topic_id, is_correct, topic in answer_rows:
+            hit = 1 if is_correct is True else 0
+            if pos in q_counts:
+                q_counts[pos][0] += hit
+                q_counts[pos][1] += 1
+            if topic_id not in topics_by_id:
+                topics_by_id[topic_id] = topic
+                topic_order.append(topic_id)
+                t_counts[topic_id] = [0, 0]
+            t_counts[topic_id][0] += hit
+            t_counts[topic_id][1] += 1
+
+    topic_results = [
+        QuizAssignmentTopicResultOut(
+            topic=TopicOut(id=tid, name=topics_by_id[tid].name),
+            correct=t_counts[tid][0],
+            total=t_counts[tid][1],
+            accuracy=round((t_counts[tid][0] / t_counts[tid][1]) * 100, 2)
+            if t_counts[tid][1]
+            else None,
+        )
+        for tid in topic_order
+    ]
+    question_results = [
+        QuizAssignmentQuestionResultOut(
+            position=template_q.position,
+            text=template_q.text,
+            topic=TopicOut(id=topic.id, name=topic.name),
+            difficulty=template_q.difficulty,  # type: ignore[arg-type]
+            correct=q_counts[template_q.position][0],
+            total=q_counts[template_q.position][1],
+            accuracy=round(
+                (q_counts[template_q.position][0] / q_counts[template_q.position][1]) * 100, 2
+            )
+            if q_counts[template_q.position][1]
+            else None,
+        )
+        for template_q, topic in template_rows
+    ]
+
     return QuizAssignmentResultsOut(
         assignment=_assignment_summary(assignment, student_ids),
         attempts=attempts,
+        topic_results=topic_results,
+        question_results=question_results,
     )
 
 
