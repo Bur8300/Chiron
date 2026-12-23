@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
+import { registerBackHandler } from "../mobile/back-stack";
 import { pageRoutes, roleHome, type Role } from "./routes";
 
 export function AppShell({ role }: { role: Role }) {
@@ -46,6 +47,15 @@ export function AppShell({ role }: { role: Role }) {
     menuButton.current?.focus();
   }
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    return registerBackHandler(() => {
+      setMenu({ locationKey: location.key, open: false });
+      menuButton.current?.focus();
+      return true;
+    });
+  }, [menuOpen, location.key]);
+
   return (
     <div
       className="app-shell min-h-dvh"
@@ -56,7 +66,7 @@ export function AppShell({ role }: { role: Role }) {
       <a className="skip-link" href="#main-content">
         {tr.skip}
       </a>
-      <aside className="sidebar">
+      <header className="sidebar">
         <div className="sidebar-top">
           <Link className="brand-link" to={roleHome[role]}>
             <Brand />
@@ -104,7 +114,7 @@ export function AppShell({ role }: { role: Role }) {
             </NavLink>
           </nav>
         </div>
-      </aside>
+      </header>
       <div className="workspace-body min-w-0">
         <main id="main-content" tabIndex={-1}>
           <Outlet />

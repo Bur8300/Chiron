@@ -1,9 +1,10 @@
 import { useMaterialRequest } from "./useMaterialRequest";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
+import { NativeFileOpenError } from "../mobile/files";
 import { QuizPanel } from "./QuizPanel";
 
 type Schema = components["schemas"];
@@ -14,8 +15,7 @@ const date = new Intl.DateTimeFormat("tr-TR", {
   dateStyle: "medium",
   timeStyle: "short",
 });
-const panel =
-  "grid min-w-0 gap-4 source-picker p-6";
+const panel = "grid min-w-0 gap-4 source-picker p-6";
 
 export function MaterialsPage({ page }: { page: Page }) {
   const { api } = useAuth();
@@ -97,7 +97,29 @@ export function MaterialsPage({ page }: { page: Page }) {
 
 function Workspace({ courseId, page }: { courseId: string; page: Page }) {
   const { api } = useAuth();
+  const { state } = useLocation();
   const quiz = page === "quizzes";
+  const ui = tr.studyUI;
+  const [tab, setTab] = useState<boolean>();
+  const [style, setStyle] = useState<keyof typeof ui.styles>("detailed");
+  const [instructions, setInstructions] = useState("");
+  const [topics, setTopics] = useState<Schema["Topic"][]>([]);
+  const [topicIds, setTopicIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (quiz) return;
+    const c = new AbortController();
+    api.client
+      .GET("/api/v1/courses/{course_id}", {
+        params: { path: { course_id: courseId } },
+        signal: c.signal,
+      })
+      .then(({ data }) => {
+        if (!c.signal.aborted && data)
+          setTopics(data.units.flatMap((unit) => unit.topics));
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [api, courseId, quiz]);
   const [items, setItems] = useState<Item[]>();
   const [sources, setSources] = useState<Schema["Source"][]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -129,14 +151,35 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
           return;
         }
         setSources(files.data);
+        if (!attempt && Array.isArray(state?.sourceIds))
+          setSelected(
+            files.data
+              .filter(
+                (file) =>
+                  file.status === "ready" && state.sourceIds.includes(file.id),
+              )
+              .map((file) => file.id),
+          );
         setItems(history.data);
       })
       .catch(() => {
         if (!load.signal.aborted) setError(copy.loadError);
       });
     return () => load.abort();
-  }, [api, courseId, endpoint, attempt]);
+  }, [api, courseId, endpoint, attempt, state]);
   const ready = sources.filter((s) => s.status === "ready");
+  const assigned =
+    items?.filter((item) => "submitted" in item && item.assignment_id) ?? [];
+  const pending = assigned.filter(
+    (item) => "submitted" in item && !item.submitted,
+  ).length;
+  const shared = tab ?? (quiz && assigned.length > 0);
+  const archive =
+    items?.filter(
+      (item) =>
+        ("submitted" in item ? !!item.assignment_id : !!item.is_shared) ===
+        shared,
+    ) ?? [];
   function refresh() {
     setSelected([]);
     setItems(undefined);
@@ -150,13 +193,25 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
     try {
       const { data, error } = await api.client.POST(endpoint, {
         params: { path },
-        body: { source_ids: selected },
+        body: {
+          source_ids: selected,
+          ...(!quiz
+            ? {
+                style,
+                ...(topicIds.length ? { topic_ids: topicIds } : {}),
+                ...(instructions.trim()
+                  ? { custom_prompt: instructions.trim() }
+                  : {}),
+              }
+            : {}),
+        },
         signal: startRequest(),
       });
       if (!data) {
         setError(error?.detail || copy.failed);
         return;
       }
+      setTab(false);
       setItems((rows) => [data, ...(rows ?? [])]);
       setSelected([]);
     } catch {
@@ -219,6 +274,61 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
                 </label>
               ))}
             </fieldset>
+            {!quiz && (
+              <fieldset className="grid gap-3 min-w-0" disabled={busy}>
+                {topics.length > 0 && (
+                  <>
+                    <strong>{ui.topics}</strong>
+                    <div className="flex flex-wrap gap-2">
+                      {topics.map((t) => (
+                        <button
+                          className="choice"
+                          key={t.id}
+                          aria-pressed={topicIds.includes(t.id)}
+                          onClick={() =>
+                            setTopicIds(
+                              topicIds.includes(t.id)
+                                ? topicIds.filter((id) => id !== t.id)
+                                : [...topicIds, t.id],
+                            )
+                          }
+                        >
+                          {t.name}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                <strong>{ui.style}</strong>
+                {Object.entries(ui.styles).map(([id, label]) => (
+                  <button
+                    className="choice text-left"
+                    key={id}
+                    aria-pressed={style === id}
+                    onClick={() => setStyle(id as keyof typeof ui.styles)}
+                  >
+                    {style === id ? "✓ " : ""}
+                    {label}
+                  </button>
+                ))}
+                <label>
+                  {ui.instruction}
+                  <textarea
+                    rows={3}
+                    className="mt-2 w-full rounded-lg border bg-white p-3"
+                    value={instructions}
+                    onChange={(e) =>
+                      setInstructions(
+                        Array.from(e.target.value).slice(0, 800).join(""),
+                      )
+                    }
+                  />
+                </label>
+                <small className="text-right">
+                  {Array.from(instructions).length} / 800
+                </small>
+              </fieldset>
+            )}
             <button
               className="primary-button"
               onClick={create}
@@ -239,13 +349,41 @@ function Workspace({ courseId, page }: { courseId: string; page: Page }) {
           </section>
           <section className="work-list min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl font-bold">{quiz?copy.quizArchive:copy.summaryArchive}</h2>
+              <h2 className="text-xl font-bold">
+                {quiz ? copy.quizArchive : copy.summaryArchive}
+              </h2>
               <button className="text-button" disabled={busy} onClick={refresh}>
                 {copy.refresh}
               </button>
             </div>
-            {!items.length && <p className="text-(--muted)">{copy.empty}</p>}
-            {items.map((item) => (
+            <div className="flex flex-wrap gap-2 my-3">
+              {(quiz ? [true, false] : [false, true]).map((flag) => (
+                <button
+                  key={String(flag)}
+                  className="choice"
+                  aria-pressed={shared === flag}
+                  onClick={() => setTab(flag)}
+                >
+                  {quiz
+                    ? flag
+                      ? ui.assigned
+                      : ui.practice
+                    : flag
+                      ? ui.teacher
+                      : ui.mine}
+                  {quiz && flag && pending > 0 && (
+                    <span className="ml-2 inline-block rounded-full bg-(--brand-hover) px-2 text-sm text-white">
+                      <span aria-hidden="true">{pending}</span>
+                      <span className="sr-only">
+                        {copy.pendingCount(pending)}
+                      </span>
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            {!archive.length && <p className="text-(--muted)">{copy.empty}</p>}
+            {archive.map((item) => (
               <JobRow
                 key={item.id}
                 item={item}
@@ -275,15 +413,31 @@ function JobRow({
   files: string;
   open: () => void;
 }) {
-  const { api } = useAuth();
+  const { api, mobile } = useAuth();
   const [job, setJob] = useState(item.job);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resumeTick, setResumeTick] = useState(0);
   const startRequest = useMaterialRequest();
+  useEffect(() => {
+    const onResume = () => {
+      if (job.status !== "done" && job.status !== "failed") {
+        setError("");
+        setResumeTick((n) => n + 1);
+      }
+    };
+    window.addEventListener("chiron:resume", onResume);
+    window.addEventListener("chiron:reconnect", onResume);
+    return () => {
+      window.removeEventListener("chiron:resume", onResume);
+      window.removeEventListener("chiron:reconnect", onResume);
+    };
+  }, [job.status]);
   useEffect(() => {
     if (error || job.status === "done" || job.status === "failed") return;
     const controller = new AbortController();
     const { signal } = controller;
+    const delay = resumeTick > 0 ? 0 : 2000;
     const timer = setTimeout(async () => {
       try {
         const { data } = await api.client.GET("/api/v1/jobs/{job_id}", {
@@ -295,12 +449,12 @@ function JobRow({
       } catch {
         if (!signal.aborted) setError(copy.loadError);
       }
-    }, 2000);
+    }, delay);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [api, job, error]);
+  }, [api, job, error, resumeTick]);
   async function act() {
     setBusy(true);
     setError("");
@@ -320,14 +474,22 @@ function JobRow({
           setError(copy.failed);
           return;
         }
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(data);
-        link.download = "Chiron-" + item.id + ".pdf";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        if (mobile.files) {
+          await mobile.files.openSummaryPdf(item.id, data);
+        } else {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(data);
+          link.download = "Chiron-" + item.id + ".pdf";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }
       }
-    } catch {
-      setError(copy.failed);
+    } catch (err) {
+      if (err instanceof NativeFileOpenError && err.code === "no_viewer") {
+        setError(tr.mobile.noPdfViewer);
+      } else {
+        setError(copy.failed);
+      }
     } finally {
       setBusy(false);
     }
@@ -336,6 +498,15 @@ function JobRow({
     <article className="work-row grid gap-2 border-t border-(--border) py-5">
       <h3 className="font-semibold">{files || copy.missing}</h3>
       <div className="flex flex-wrap justify-between gap-2 text-sm">
+        {"assignment_id" in item &&
+          item.assignment_id &&
+          "due_at" in item &&
+          typeof item.due_at === "string" &&
+          Number.isFinite(Date.parse(item.due_at)) && (
+            <time className="choice" dateTime={item.due_at}>
+              {tr.studyUI.due} · {date.format(new Date(item.due_at))}
+            </time>
+          )}
         <time className="text-(--muted)" dateTime={item.created_at}>
           {date.format(new Date(item.created_at))}
         </time>

@@ -246,9 +246,15 @@ export class MockApi {
         this.offline = true;
         return route.abort("connectionreset");
       }
+      case "GET /sources/book/file":
+        return route.fulfill({ contentType: "application/pdf", body: "%PDF-1.7" });
       case "GET /sources/upload":
         this.sources = this.sources.map((s) => ({ ...s, status: "ready" }));
         return json(this.sources.find((s) => s.id === "upload"));
+      case "GET /me/token-usage":
+        return json({ used_tokens: 20, limit_tokens: 100, resets_at: now });
+      case "GET /courses/:id/conversations":
+        return json([]);
       case "GET /courses/:id/questions":
         return json<Schema["QuestionPage"]>({
           items: this.answers,

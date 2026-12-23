@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import "./dialog";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -35,6 +36,8 @@ const result = {
     is_correct: q.id === "0",
     citation: {
       passage_id: "p",
+      source_id: "a",
+      marker: 1,
       source_file_name: "Not.pdf",
       location: { page: 4 },
     },
@@ -94,7 +97,7 @@ test("summary creation uses ready sources and polls to completion", async () => 
   await userEvent.click(screen.getByLabelText("Not.pdf"));
   await userEvent.click(send);
   await screen.findByText("Sırada");
-  expect(body).toEqual({ source_ids: ["a"] });
+  expect(body).toEqual({ source_ids: ["a"], style: "detailed" });
   await screen.findByText("PDF indir", {}, { timeout: 5000 });
 });
 test("retry targets the failed job", async () => {
@@ -123,7 +126,8 @@ test("submit once with blanks, display topic scores and open a passage", async (
       body = await r.json();
       return result;
     }
-    if (r.url.endsWith("/passages/p")) return { text: "Örnek pasaj" };
+    if (r.url.endsWith("/passages/p"))
+      return { id: "p", source_id: "a", text: "Örnek pasaj" };
     return r.url.endsWith("/quizzes/i") ? quiz : [quiz];
   });
   await userEvent.click(await screen.findByText("Sınavı çöz"));
@@ -131,6 +135,8 @@ test("submit once with blanks, display topic scores and open a passage", async (
   await userEvent.click(screen.getByText("Sınavı gönder"));
   await screen.findByText(/%20/);
   expect(body).toEqual({ answers: [{ question_id: "0", option_id: "x" }] });
+  expect(screen.getAllByText("Doğru")).toHaveLength(1);
+  expect(screen.getAllByText("Yanlış")).toHaveLength(4);
   expect(screen.queryByText("Sınavı gönder")).toBeNull();
   await screen.findByText(/Mol · 1\/5/);
   await userEvent.click(
@@ -188,4 +194,49 @@ test("a saved result keeps its score and remaining citations after deletion", as
   screen.getByText("Silinmiş kaynak");
   expect(screen.getAllByRole("button", { name: /Not.pdf.*4/ })).toHaveLength(4);
   expect(screen.queryByText("Sınavı gönder")).toBeNull();
+});
+
+test("a scoped summary sends the chosen topics, style and prompt", async () => {
+  let body: unknown;
+  mount("ozetler", async (r) => {
+    if (r.url.endsWith("/courses/c"))
+      return { units: [{ topics: [{ id: "t", name: "Mol" }] }] };
+    if (r.method === "POST") {
+      body = await r.json();
+      return item;
+    }
+    return [];
+  });
+  await userEvent.click(await screen.findByLabelText("Not.pdf"));
+  await userEvent.click(await screen.findByRole("button", { name: "Mol" }));
+  await userEvent.click(screen.getByRole("button", { name: "Hızlı tekrar" }));
+  await userEvent.type(
+    screen.getByRole("textbox", { name: /Ek yönerge/ }),
+    "Örnek ver",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Özet oluştur" }));
+  await waitFor(() =>
+    expect(body).toEqual({
+      source_ids: ["a"],
+      style: "quick_review",
+      topic_ids: ["t"],
+      custom_prompt: "Örnek ver",
+    }),
+  );
+});
+
+test("assigned quizzes come first and count only outstanding assignments", async () => {
+  mount("sinavlar", () => [
+    { ...quiz, assignment_id: "a" },
+    { ...quiz, id: "j", assignment_id: "b", submitted: true },
+    { ...quiz, id: "k" },
+  ]);
+  const assigned = await screen.findByRole("button", {
+    name: /Öğretmenimin atadığı sınavlar.*1/,
+  });
+  expect(assigned.getAttribute("aria-pressed")).toBe("true");
+  expect(assigned.parentElement?.firstElementChild).toBe(assigned);
+  expect(screen.getAllByText("Sınavı çöz")).toHaveLength(1);
+  await userEvent.click(screen.getByText("Kendi pratik sınavlarım"));
+  expect(screen.queryByText("Sonucu gör")).toBeNull();
 });

@@ -3,11 +3,20 @@ import type { components, paths } from './generated/schema'
 import { publicOperations } from './generated/public-operations'
 import { readAnswerEvents } from './answer-stream'
 import { ApiError, isProblem, responseError } from './problem'
+import type { RefreshTokenStore } from '../mobile/secure-storage'
 
 type Credentials = Omit<components['schemas']['LoginRequest'], 'client'>
+type Reset = Omit<components['schemas']['ResetPasswordRequest'], 'client'>
 type Activation = Omit<components['schemas']['ActivateRequest'], 'client'>
 type RequestFetch = (request: Request) => Promise<Response>
-type Options = { baseUrl?: string; fetch?: RequestFetch; onSessionExpired?: () => void }
+type Options = {
+  baseUrl?: string
+  fetch?: RequestFetch
+  onSessionExpired?: () => void
+  client?: 'web' | 'mobile'
+  refreshTokenStore?: RefreshTokenStore
+  onLogoutCleanup?: () => Promise<void> | void
+}
 
 function abortError() { return new DOMException('Session changed or request cancelled', 'AbortError') }
 
@@ -20,12 +29,19 @@ function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
-/** One instance per browser application. Tokens live only in this closure. */
+/** One instance per application. Access tokens live only in this closure. */
 export function createWebApi(options: Options = {}) {
   const base = new URL(options.baseUrl ?? window.location.origin)
   if (base.pathname !== '/' || base.search || base.hash || base.username || base.password) {
     throw new Error('API baseUrl must be an origin without a path or credentials')
   }
+  const clientMode = options.client ?? 'web'
+  const isMobile = clientMode === 'mobile'
+  const refreshTokenStore = options.refreshTokenStore
+  if (isMobile && !refreshTokenStore) {
+    throw new Error('Mobile API mode requires a refreshTokenStore')
+  }
+  const credentialsMode: RequestCredentials = isMobile ? 'omit' : 'include'
   const fetchRequest: RequestFetch = options.fetch ?? (request => globalThis.fetch(request))
   let accessToken: string | undefined
   let epoch = 0
@@ -34,9 +50,10 @@ export function createWebApi(options: Options = {}) {
   let refreshFlight: Promise<boolean> | undefined
   let authenticationFlight: Promise<unknown> | undefined
   let signingOut = false
+  let pendingLogoutToken: string | undefined
 
   // Bypass the retry transport for auth operations, so a failed refresh cannot recurse.
-  const auth = createClient<paths>({ baseUrl: base.origin, credentials: 'include', redirect: 'error', fetch: fetchRequest })
+  const auth = createClient<paths>({ baseUrl: base.origin, credentials: credentialsMode, redirect: 'error', fetch: fetchRequest })
 
   async function refresh() {
     if (loggedOut || authenticationFlight) return false
@@ -44,10 +61,41 @@ export function createWebApi(options: Options = {}) {
     const started = epoch
     const pending = (async () => {
       try {
-        const result = await auth.POST('/api/v1/auth/refresh')
-        if (epoch !== started || loggedOut) return false
-        if (!result.response.ok && result.response.status !== 401) throw new ApiError(result.response.status, isProblem(result.error) ? result.error : undefined)
-        accessToken = result.data?.access_token
+        let result
+        if (isMobile) {
+          const stored = await refreshTokenStore!.read()
+          if (epoch !== started || loggedOut) return false
+          if (!stored) return false
+          result = await auth.POST('/api/v1/auth/refresh', { body: { refresh_token: stored } })
+        } else {
+          result = await auth.POST('/api/v1/auth/refresh')
+        }
+        if (epoch !== started || loggedOut) {
+          if (isMobile && result.data?.refresh_token) pendingLogoutToken = result.data.refresh_token
+          return false
+        }
+        if (result.response.status === 401) {
+          accessToken = undefined
+          if (isMobile) await refreshTokenStore!.clear()
+          return false
+        }
+        if (!result.response.ok) throw new ApiError(result.response.status, isProblem(result.error) ? result.error : undefined)
+        const nextAccess = result.data?.access_token
+        const nextRefresh = result.data?.refresh_token
+        if (isMobile) {
+          if (!nextRefresh) {
+            accessToken = undefined
+            await refreshTokenStore!.clear()
+            return false
+          }
+          await refreshTokenStore!.write(nextRefresh)
+          if (epoch !== started || loggedOut) {
+            pendingLogoutToken = nextRefresh
+            await refreshTokenStore!.clear()
+            return false
+          }
+        }
+        accessToken = nextAccess
         const restored = typeof accessToken === 'string' && accessToken.length > 0
         if (restored) automaticRefresh = true
         return restored
@@ -72,7 +120,7 @@ export function createWebApi(options: Options = {}) {
       const headers = new Headers(request.headers)
       headers.delete('Authorization')
       if (protectedOperation && token) headers.set('Authorization', `Bearer ${token}`)
-      return fetchRequest(new Request(request, { headers, credentials: 'include', redirect: 'error' }))
+      return fetchRequest(new Request(request, { headers, credentials: credentialsMode, redirect: 'error' }))
     }
     // Keep the original body unconsumed for the single authorized retry.
     const response = await send(original.clone(), sentToken)
@@ -92,26 +140,45 @@ export function createWebApi(options: Options = {}) {
     if (retried.status === 401 && accessToken === retryToken) { accessToken = undefined; options.onSessionExpired?.() }
     return retried
   }
-  const client = createClient<paths>({ baseUrl: base.origin, credentials: 'include', fetch: transport })
+  const client = createClient<paths>({ baseUrl: base.origin, credentials: credentialsMode, fetch: transport })
 
-  async function performAuthentication(credentials: Credentials | Activation, signal?: AbortSignal) {
+  async function performAuthentication(credentials: Credentials | Activation | Reset, signal?: AbortSignal) {
     const started = ++epoch
     accessToken = undefined
-    // A rejected sign-in must not silently reuse a cookie. Keep explicit restore
+    // A rejected sign-in must not silently reuse a previous session. Keep explicit restore
     // available after a service outage unless the user actually logged out.
     automaticRefresh = false
-    // Finish a prior cookie rotation before replacing the session with a login.
+    // Finish a prior refresh rotation before replacing the session with a login.
     if (refreshFlight) await waitFor(refreshFlight.catch(() => false), signal ?? new AbortController().signal)
     if (epoch !== started) throw abortError()
-    const result = 'activation_code' in credentials
-      ? await auth.POST('/api/v1/auth/activate', { body: { ...credentials, client: 'web' }, signal })
-      : await auth.POST('/api/v1/auth/login', { body: { ...credentials, client: 'web' }, signal })
-    if (epoch !== started) throw abortError()
-    if (result.data) { accessToken = result.data.access_token; loggedOut = false; automaticRefresh = true }
+    const result = 'reset_code' in credentials
+      ? await auth.POST('/api/v1/auth/reset-password', { body: { ...credentials, client: clientMode }, signal })
+      : 'activation_code' in credentials
+      ? await auth.POST('/api/v1/auth/activate', { body: { ...credentials, client: clientMode }, signal })
+      : await auth.POST('/api/v1/auth/login', { body: { ...credentials, client: clientMode }, signal })
+    if (epoch !== started) {
+      if (isMobile && result.data?.refresh_token) pendingLogoutToken = result.data.refresh_token
+      throw abortError()
+    }
+    if (result.data) {
+      if (isMobile) {
+        if (!result.data.refresh_token) throw new Error('Mobile authentication response did not include a refresh token')
+        await refreshTokenStore!.write(result.data.refresh_token)
+        if (epoch !== started) {
+          pendingLogoutToken = result.data.refresh_token
+          await refreshTokenStore!.clear()
+          throw abortError()
+        }
+      }
+      pendingLogoutToken = undefined
+      accessToken = result.data.access_token
+      loggedOut = false
+      automaticRefresh = true
+    }
     return result
   }
 
-  async function authenticate(credentials: Credentials | Activation, signal?: AbortSignal) {
+  async function authenticate(credentials: Credentials | Activation | Reset, signal?: AbortSignal) {
     if (authenticationFlight || signingOut) throw new Error('A session change is already in progress')
     const pending = performAuthentication(credentials, signal)
     authenticationFlight = pending
@@ -124,17 +191,57 @@ export function createWebApi(options: Options = {}) {
     ++epoch
     loggedOut = true
     accessToken = undefined
-    // Revoke the rotated cookie after any refresh finishes. Never restore local access.
+    // Revoke the active or rotated token after any in-flight auth finishes. Never restore local access.
     try {
+      let storedBeforeWait: string | undefined
+      let beforeReadFailure: { error: unknown } | undefined
+      let afterReadFailure: { error: unknown } | undefined
+      let storageClearFailure: { error: unknown } | undefined
+      let cleanupFailure: { error: unknown } | undefined
+      if (isMobile) {
+        try { storedBeforeWait = await refreshTokenStore!.read() } catch (error) { beforeReadFailure = { error } }
+        if (!beforeReadFailure) {
+          try { await refreshTokenStore!.clear() } catch (error) { storageClearFailure = { error } }
+        }
+      }
+      try { await Promise.resolve(options.onLogoutCleanup?.()) } catch (error) { cleanupFailure = { error } }
       if (authenticationFlight) await authenticationFlight.catch(() => undefined)
       if (refreshFlight) await refreshFlight.catch(() => false)
-      return await auth.POST('/api/v1/auth/logout')
+      if (isMobile) {
+        let storedAfterWait: string | undefined
+        try { storedAfterWait = await refreshTokenStore!.read() } catch (error) { afterReadFailure = { error } }
+        const tokenToRevoke = pendingLogoutToken ?? storedAfterWait ?? storedBeforeWait
+        if (tokenToRevoke || !afterReadFailure) {
+          try {
+            await refreshTokenStore!.clear()
+            storageClearFailure = undefined
+          } catch (error) { storageClearFailure = { error } }
+        }
+        if (tokenToRevoke) {
+          pendingLogoutToken = tokenToRevoke
+          const result = await auth.POST('/api/v1/auth/logout', { body: { refresh_token: tokenToRevoke } })
+          if (result.response.ok) pendingLogoutToken = undefined
+          if (!result.response.ok) return result
+          if (storageClearFailure) throw storageClearFailure.error ?? new Error('Secure storage clear failed')
+          if (cleanupFailure) throw cleanupFailure.error ?? new Error('Logout cleanup failed')
+          return result
+        }
+        if (storageClearFailure) throw storageClearFailure.error ?? new Error('Secure storage clear failed')
+        if (afterReadFailure) throw afterReadFailure.error ?? new Error('Secure storage read failed')
+        if (cleanupFailure) throw cleanupFailure.error ?? new Error('Logout cleanup failed')
+        return { data: undefined, error: undefined, response: new Response(null, { status: 204 }) }
+      }
+      const result = await auth.POST('/api/v1/auth/logout')
+      if (!result.response.ok) return result
+      if (cleanupFailure) throw cleanupFailure.error ?? new Error('Logout cleanup failed')
+      return result
     } finally { signingOut = false }
   }
 
   return {
     client, refresh, logout,
     login: (credentials: Credentials, signal?: AbortSignal) => authenticate(credentials, signal),
+    resetPassword: (credentials: Reset, signal?: AbortSignal) => authenticate(credentials, signal),
     activate: (credentials: Activation, signal?: AbortSignal) => authenticate(credentials, signal),
     uploadSource(courseId: string, file: File, signal?: AbortSignal) {
       return client.POST('/api/v1/courses/{course_id}/sources', {

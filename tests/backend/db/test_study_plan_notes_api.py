@@ -2,9 +2,6 @@
 
 Contract: createStudyPlanNote (`x-roles: [teacher]`, `x-access: assigned`) and
 CreateStudyPlanNoteRequest (note_text 1 to 500 characters).
-
-#186 builds the notes. Until then every test fails, so the module is a strict xfail: when
-#186 lands, the tests pass, CI fails on XPASS, and the #186 PR removes `pytestmark`.
 """
 
 import pytest
@@ -12,8 +9,6 @@ from fastapi.testclient import TestClient
 from test_dashboard_api import CAN, ELIF, KIM10, MAT10, MURAT, SEED, bearer, uid
 
 from app.main import app
-
-pytestmark = pytest.mark.xfail(strict=True, reason="#186: study plan notes are not built yet")
 
 WEEK = "2026-12-21"
 PLAN = uid(950)

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../app/auth-context";
 import type { components } from "../api/generated/schema";
 import { tr } from "../i18n/tr";
+import { registerBackHandler } from "../mobile/back-stack";
 type Tree = components["schemas"]["AssignmentTree"];
 type Person = { id: string; full_name: string };
 const c = tr.assignments;
@@ -55,6 +56,13 @@ export function AssignmentsPage() {
       abort.abort();
     };
   }, [api, job]);
+  useEffect(() => {
+    if (!confirm) return;
+    return registerBackHandler(() => {
+      setConfirm(undefined);
+      return true;
+    });
+  }, [confirm]);
   function reload() {
     setTree(undefined);
     setError("");

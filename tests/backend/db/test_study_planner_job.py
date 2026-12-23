@@ -128,30 +128,37 @@ def test_weekly_job_saves_ordered_plans_and_fallback_steps(school, monkeypatch):
 
 def check_plans(school, monday):
     plans = school("""
-        SELECT u.portal_id, p.week_start, p.status, p.grades_read_at, count(i.id)
+        SELECT u.portal_id, p.week_start, p.status, p.plan_mode, p.grades_read_at, count(i.id)
         FROM study_plans p JOIN users u ON p.student_id = u.id
         LEFT JOIN study_plan_items i ON i.plan_id = p.id
         GROUP BY u.portal_id, p.id ORDER BY u.portal_id
     """)
     assert [tuple(row) for row in plans] == [
-        ("S1", monday, "ready", READ_AT, 5),
-        *((f"S{n}", monday, "no_weak_topics", READ_AT, 0) for n in range(2, 6)),
-        ("S6", monday, "no_grades", READ_AT, 0),
+        ("S1", monday, "ready", "remediation", READ_AT, 5),
+        *((f"S{n}", monday, "no_weak_topics", "maintenance", READ_AT, 3) for n in range(2, 6)),
+        ("S6", monday, "no_grades", "remediation", READ_AT, 0),
     ]
-    items = school("""
-        SELECT t.name, i.hours, i.success_rate, i.reason, i.class_average
-        FROM study_plan_items i JOIN topics t ON t.id = i.topic_id ORDER BY i.position
+    items = school(f"""
+        SELECT t.name, i.hours, i.success_rate, i.reason, i.class_average, i.is_deferred
+        FROM study_plan_items i
+        JOIN study_plans p ON p.id = i.plan_id
+        JOIN topics t ON t.id = i.topic_id
+        WHERE p.student_id = '{STUDENT}'
+        ORDER BY i.position
     """)
     assert [tuple(row) for row in items] == [
-        ("H", 4, 27, "below_threshold", None),
-        ("G", 3, 35, "below_threshold", None),
-        ("A", 2, 45, "below_threshold", None),
-        ("B", 1, Decimal("59.99"), "below_threshold", None),
-        ("D", 1, 70, "below_class_average", 85),
+        ("H", 4, 27, "below_threshold", None, False),
+        ("G", 3, 35, "below_threshold", None, False),
+        ("A", 2, 45, "below_threshold", None, False),
+        ("B", 1, Decimal("59.99"), "below_threshold", None, False),
+        ("D", 1, 70, "below_class_average", 85, True),
     ]
-    steps = school("""
+    steps = school(f"""
         SELECT s.kind, s.text FROM study_plan_steps s
-        JOIN study_plan_items i ON i.id = s.item_id ORDER BY i.position, s.position
+        JOIN study_plan_items i ON i.id = s.item_id
+        JOIN study_plans p ON p.id = i.plan_id
+        WHERE p.student_id = '{STUDENT}'
+        ORDER BY i.position, s.position
     """)
     expected = []
     for name, hours, *_ in items:

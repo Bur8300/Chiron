@@ -231,6 +231,8 @@ class Gateway:
         deadline: datetime,
         job_id: uuid.UUID | None,
         course_id: uuid.UUID | None = None,
+        *,
+        response_format: dict | None = None,
     ) -> Answer:
         """Give the full answer for a job (section 2). `deadline` is the end of the job."""
         _check_purpose(purpose)
@@ -242,11 +244,12 @@ class Gateway:
 
         # Section 8.2 (#181): JSON mode for the configured purposes, for example quiz and summary.
         json_mode = {"type": "json_object"} if purpose in self.settings.json_purposes else None
+        effective_format = response_format if response_format is not None else json_mode
 
         async def attempt(model: ModelConfig, seconds: float) -> Completion:
             async with self._timeout(seconds):
                 completion = await self._client.complete(
-                    model, messages, seconds, response_format=json_mode
+                    model, messages, seconds, response_format=effective_format
                 )
             if not completion.text.strip():
                 if completion.usage:

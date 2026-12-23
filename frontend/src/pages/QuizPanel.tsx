@@ -7,57 +7,8 @@ import { tr } from "../i18n/tr";
 type Schema = components["schemas"];
 const copy = tr.materials;
 
-function Citation({ citation }: { citation: Schema["Citation"] }) {
-  const { api } = useAuth();
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const startRequest = useMaterialRequest();
-  const [error, setError] = useState(false);
-  const { page, slide, heading } = citation.location;
-  async function show() {
-    if (text) {
-      setText("");
-      return;
-    }
-    setBusy(true);
-    setError(false);
-    try {
-      const { data } = await api.client.GET("/api/v1/passages/{passage_id}", {
-        signal: startRequest(),
-        params: { path: { passage_id: citation.passage_id } },
-      });
-      if (data) setText(data.text);
-      else setError(true);
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div>
-      <button
-        className="text-button text-left text-(--primary-dark)"
-        disabled={busy}
-        aria-expanded={!!text}
-        onClick={show}
-      >
-        {citation.source_file_name} ·{" "}
-        {page
-          ? copy.page + " " + page
-          : slide
-            ? copy.slide + " " + slide
-            : heading || copy.passage}
-      </button>
-      {error && <p role="alert">{copy.loadError}</p>}
-      {text && (
-        <blockquote className="rounded-lg bg-(--soft) p-3 whitespace-pre-wrap">
-          {text}
-        </blockquote>
-      )}
-    </div>
-  );
-}
+import { RichText } from "../components/StudyTools";
+import { Citation } from "../components/Citation";
 
 export function QuizPanel({ id, close }: { id: string; close: () => void }) {
   const { api } = useAuth();
@@ -167,16 +118,49 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
               q.options.find((option) => option.id === optionId)?.text ??
               copy.blank;
             return (
-              <div
-                key={q.id}
-                className="study-panel p-5"
-              >
+              <div key={q.id} className="study-panel p-5">
                 <fieldset className="min-w-0" disabled={busy || !!result}>
                   <legend className="mb-2 font-bold">
                     <span className="mb-2 block text-sm text-(--primary-dark)">
                       {i + 1} / {quiz.questions.length} · {q.topic.name}
                     </span>
-                    {q.text}
+                    {graded && (
+                      <span
+                        className={
+                          graded.is_correct
+                            ? "mb-2 flex items-center gap-1 text-sm text-emerald-800"
+                            : "mb-2 flex items-center gap-1 text-sm text-(--error)"
+                        }
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 20 20"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <circle cx="10" cy="10" r="9" />
+                          <path
+                            d={
+                              graded.is_correct
+                                ? "m5.5 10 3 3 6-6"
+                                : "m7 7 6 6 M13 7l-6 6"
+                            }
+                          />
+                        </svg>
+                        {graded.is_correct ? copy.right : copy.wrong}
+                      </span>
+                    )}
+                    {q.difficulty && (
+                      <span className="mb-2 block w-fit rounded-full bg-(--soft) px-2 text-sm">
+                        {tr.studyUI.difficulty[q.difficulty]}
+                      </span>
+                    )}
+                    <RichText text={q.text} />
                   </legend>
                   {q.options.map((option) => (
                     <label
@@ -196,7 +180,7 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
                           setAnswers({ ...answers, [q.id]: option.id })
                         }
                       />
-                      {option.text}
+                      <RichText text={option.text} />
                     </label>
                   ))}
                 </fieldset>

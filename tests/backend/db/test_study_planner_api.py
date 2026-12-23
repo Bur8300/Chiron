@@ -20,6 +20,7 @@ from app.db.models import (
     Grade,
     Job,
     SchoolClass,
+    StudentTeacher,
     StudyPlan,
     Subject,
     Topic,
@@ -293,7 +294,7 @@ def test_mock_portal_setup_matches_pln01_through_pln06_and_pln10_pln11(
         planner_service.run_weekly_planning(job_id=None, portal=portal, gateway=gateway, now=MONDAY)
     )
 
-    # Verify global counts match portal-data.md §7.2 (21 ready, 9 no_weak_topics, 36 + 6 items).
+    # Verify global counts match portal-data.md §7.2 (21 remediation, 9 maintenance plans).
     async def check_counts():
         async with session_factory()() as session:
             plans = list(
@@ -303,8 +304,10 @@ def test_mock_portal_setup_matches_pln01_through_pln06_and_pln10_pln11(
 
     plans = _run(check_counts())
     assert len(plans) == 30
-    assert sum(1 for p in plans if p.status == "ready") == 21
-    assert sum(1 for p in plans if p.status == "no_weak_topics") == 9
+    assert sum(1 for p in plans if p.plan_mode == "remediation" and p.status == "ready") == 21
+    assert (
+        sum(1 for p in plans if p.plan_mode == "maintenance" and p.status == "no_weak_topics") == 9
+    )
 
     with TestClient(app) as client:
         # PLN-01: Elif (OGR-1001) has exact 3 items in urgency order + AI steps.
@@ -344,19 +347,19 @@ def test_mock_portal_setup_matches_pln01_through_pln06_and_pln10_pln11(
         assert kerem["status"] == "ready"
         assert "saatlik planın ilk bölümü" in kerem["items"][0]["steps"][0]["text"]
 
-        # PLN-03: Nisa (OGR-1007) has 60.0% in KIM10-U1-T4 -> NOT weak.
+        # PLN-03: Nisa (OGR-1007) has 60.0% in KIM10-U1-T4 -> NOT weak (enters maintenance mode).
         nisa = client.get(
             "/api/v1/study-plans/current", headers=bearer(ids["OGR-1007"], "student")
         ).json()
-        assert "Kimyasal Tepkimelerde Hesaplamalar" not in {
-            i["topic"]["name"] for i in nisa["items"]
-        }
+        assert nisa["plan_mode"] == "maintenance"
+        assert sum(i["hours"] for i in nisa["items"]) == 3
 
-        # PLN-04: Arda (OGR-1027) has 70.0% vs 87.5% with only 4 graded students -> NOT weak.
+        # PLN-04: Arda (OGR-1027) has 70.0% vs 87.5% with only 4 graded -> NOT weak (maintenance).
         arda = client.get(
             "/api/v1/study-plans/current", headers=bearer(ids["OGR-1027"], "student")
         ).json()
-        assert "Homojen ve Heterojen Karışımlar" not in {i["topic"]["name"] for i in arda["items"]}
+        assert arda["plan_mode"] == "maintenance"
+        assert all(i["class_average"] is None for i in arda["items"])
 
         # PLN-05: OGR-1012 (absent from FIZ10-10A-KS1) & OGR-1013 (no grade in KIM10-U2-T1).
         s1013 = client.get(
@@ -364,12 +367,15 @@ def test_mock_portal_setup_matches_pln01_through_pln06_and_pln10_pln11(
         ).json()
         assert "Homojen ve Heterojen Karışımlar" not in {i["topic"]["name"] for i in s1013["items"]}
 
-        # PLN-06: Alp (OGR-1011) -> no_weak_topics, items=[].
+        # PLN-06 (v1.1): Alp (OGR-1011) has no weak topics -> 3h maintenance reinforcement plan.
         alp = client.get(
             "/api/v1/study-plans/current", headers=bearer(ids["OGR-1011"], "student")
         ).json()
         assert alp["status"] == "no_weak_topics"
-        assert alp["items"] == []
+        assert alp["plan_mode"] == "maintenance"
+        assert len(alp["items"]) == 3
+        assert sum(i["hours"] for i in alp["items"]) == 3
+        assert all(i["reason"] == "maintenance" and not i["is_deferred"] for i in alp["items"])
 
     # PLN-11: Running weekly planning a second time for the same week is idempotent (still 30 rows).
     _run(
@@ -966,3 +972,663 @@ def test_phase2_deadline_uses_post_semaphore_clock_and_rejects_english_steps(
         # s3 skipped gateway due to overall deadline -> kept Turkish defaults.
         p3 = client.get("/api/v1/study-plans/current", headers=bearer(s3, "student")).json()
         assert "2 saatlik planın ilk bölümü" in p3["items"][0]["steps"][0]["text"]
+
+
+def test_v2_hour_cap_maintenance_adherence_feedback_and_teacher_notes(
+    app_database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End-to-end PostgreSQL tests for #186: hour cap, deferred backlog, maintenance, adherence
+    history, prior-week feedback, and FR-07 teacher guidance notes."""
+    sub_kim, sub_fiz, sub_mat = _uid(401), _uid(402), _uid(403)
+    cls_id = _uid(410)
+    crs_kim, crs_fiz, crs_mat = _uid(421), _uid(422), _uid(423)
+    u_kim, u_fiz, u_mat = _uid(431), _uid(432), _uid(433)
+    t_k1, t_k2, t_f1, t_m1 = _uid(441), _uid(442), _uid(443), _uid(444)
+    a_old, a_new = _uid(451), _uid(452)
+    s_weak, s_strong, s_other = _uid(461), _uid(462), _uid(463)
+    teacher_kim, teacher_other = _uid(471), _uid(472)
+
+    async def seed():
+        async with session_factory()() as session:
+            session.add_all(
+                [
+                    Subject(id=sub_kim, name="Kimya"),
+                    Subject(id=sub_fiz, name="Fizik"),
+                    Subject(id=sub_mat, name="Matematik"),
+                    SchoolClass(
+                        id=cls_id,
+                        portal_class_id="10-A",
+                        name="10-A",
+                        grade_level=10,
+                        section="A",
+                    ),
+                ]
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    Course(
+                        id=crs_kim,
+                        portal_course_id="KIM10",
+                        name="Kimya 10",
+                        subject_id=sub_kim,
+                        grade_level=10,
+                    ),
+                    Course(
+                        id=crs_fiz,
+                        portal_course_id="FIZ10",
+                        name="Fizik 10",
+                        subject_id=sub_fiz,
+                        grade_level=10,
+                    ),
+                    Course(
+                        id=crs_mat,
+                        portal_course_id="MAT10",
+                        name="Matematik 10",
+                        subject_id=sub_mat,
+                        grade_level=10,
+                    ),
+                ]
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    Unit(id=u_kim, portal_unit_id="KU1", course_id=crs_kim, position=1, name="KU"),
+                    Unit(id=u_fiz, portal_unit_id="FU1", course_id=crs_fiz, position=1, name="FU"),
+                    Unit(id=u_mat, portal_unit_id="MU1", course_id=crs_mat, position=1, name="MU"),
+                ]
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    Topic(id=t_k1, portal_topic_id="K1", unit_id=u_kim, position=1, name="Kimya 1"),
+                    Topic(id=t_k2, portal_topic_id="K2", unit_id=u_kim, position=2, name="Kimya 2"),
+                    Topic(id=t_f1, portal_topic_id="F1", unit_id=u_fiz, position=1, name="Fizik 1"),
+                    Topic(id=t_m1, portal_topic_id="M1", unit_id=u_mat, position=1, name="Mat 1"),
+                ]
+            )
+            session.add_all(
+                [
+                    User(
+                        id=s_weak,
+                        portal_id="OGR-V2-1",
+                        role="student",
+                        first_name="Deniz",
+                        last_name="Kaya",
+                        class_id=cls_id,
+                    ),
+                    User(
+                        id=s_strong,
+                        portal_id="OGR-V2-2",
+                        role="student",
+                        first_name="Alp",
+                        last_name="Avcı",
+                        class_id=cls_id,
+                    ),
+                    User(
+                        id=s_other,
+                        portal_id="OGR-V2-3",
+                        role="student",
+                        first_name="Ece",
+                        last_name="Demir",
+                        class_id=cls_id,
+                    ),
+                    User(
+                        id=teacher_kim,
+                        portal_id="OGT-V2-1",
+                        role="teacher",
+                        first_name="Ayşe",
+                        last_name="Yılmaz",
+                        subject_id=sub_kim,
+                    ),
+                    User(
+                        id=teacher_other,
+                        portal_id="OGT-V2-2",
+                        role="teacher",
+                        first_name="Mehmet",
+                        last_name="Can",
+                        subject_id=sub_fiz,
+                    ),
+                ]
+            )
+            await session.flush()
+            # teacher_kim teaches Kimya ONLY to s_weak (NOT s_other).
+            session.add(
+                StudentTeacher(student_id=s_weak, course_id=crs_kim, teacher_id=teacher_kim)
+            )
+            session.add_all(
+                [
+                    Assessment(
+                        id=a_old,
+                        portal_assessment_id="A-OLD",
+                        course_id=crs_kim,
+                        class_id=cls_id,
+                        teacher_id=teacher_kim,
+                        title="Eski Sınav",
+                        type="exam",
+                        date=date(2026, 10, 1),
+                    ),
+                    Assessment(
+                        id=a_new,
+                        portal_assessment_id="A-NEW",
+                        course_id=crs_kim,
+                        class_id=cls_id,
+                        teacher_id=teacher_kim,
+                        title="Yeni Sınav",
+                        type="exam",
+                        date=date(2026, 11, 10),
+                    ),
+                ]
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    AssessmentTopic(assessment_id=a_old, topic_id=t_k1, max_points=100),
+                    AssessmentTopic(assessment_id=a_new, topic_id=t_k2, max_points=100),
+                    AssessmentTopic(assessment_id=a_new, topic_id=t_f1, max_points=100),
+                    AssessmentTopic(assessment_id=a_new, topic_id=t_m1, max_points=100),
+                ]
+            )
+            await session.flush()
+            # s_weak: 4 weak topics totaling 11h (K1:4h, K2:3h, F1:2h, M1:2h).
+            # s_strong: all strong (K1:95% oldest, K2:75%, F1:80%, M1:90%) -> maintenance K2, F1, K1
+            session.add_all(
+                [
+                    Grade(assessment_id=a_old, topic_id=t_k1, student_id=s_weak, points=20),
+                    Grade(assessment_id=a_new, topic_id=t_k2, student_id=s_weak, points=35),
+                    Grade(assessment_id=a_new, topic_id=t_f1, student_id=s_weak, points=42),
+                    Grade(assessment_id=a_new, topic_id=t_m1, student_id=s_weak, points=45),
+                    Grade(assessment_id=a_old, topic_id=t_k1, student_id=s_strong, points=95),
+                    Grade(assessment_id=a_new, topic_id=t_k2, student_id=s_strong, points=75),
+                    Grade(assessment_id=a_new, topic_id=t_f1, student_id=s_strong, points=80),
+                    Grade(assessment_id=a_new, topic_id=t_m1, student_id=s_strong, points=90),
+                ]
+            )
+            await session.commit()
+
+    _run(seed())
+
+    w1 = datetime(2026, 11, 16, 6, 5, tzinfo=ISTANBUL)
+    w2 = datetime(2026, 11, 23, 6, 5, tzinfo=ISTANBUL)
+    w3 = datetime(2026, 11, 30, 6, 5, tzinfo=ISTANBUL)
+
+    with TestClient(app) as client:
+        # 1. Student configures weekly cap to 8h (leaving 3h deferred out of 11h).
+        r_pref = client.put(
+            "/api/v1/me/study-preferences",
+            headers=bearer(s_weak, "student"),
+            json={"weekly_hour_cap": 8},
+        )
+        assert r_pref.status_code == 200
+        assert r_pref.json() == {"weekly_hour_cap": 8}
+
+        # Run Week 1.
+        monkeypatch.setattr(planner_service, "_utcnow", lambda: w1)
+        _run(planner_service.run_weekly_planning(gateway=FakeGateway(), now=w1))
+
+        # Week 1 weak student: balanced (K1 4h + F1 2h + M1 2h = 8h active; K2 3h deferred).
+        p1 = client.get("/api/v1/study-plans/current", headers=bearer(s_weak, "student")).json()
+        assert p1["plan_mode"] == "remediation"
+        assert p1["weekly_hour_cap"] == 8
+        assert p1["adherence_rate"] == 0.0
+        active_w1 = [i for i in p1["items"] if not i["is_deferred"]]
+        deferred_w1 = [i for i in p1["items"] if i["is_deferred"]]
+        assert [i["topic"]["name"] for i in active_w1] == ["Kimya 1", "Fizik 1", "Mat 1"]
+        assert [i["topic"]["name"] for i in deferred_w1] == ["Kimya 2"]
+        # Deferred item keeps default steps while active items got AI steps.
+        assert active_w1[0]["steps"][0]["text"].startswith("AI tekrar:")
+        assert "3 saatlik planın ilk bölümü" in deferred_w1[0]["steps"][0]["text"]
+
+        # Verify strong student's maintenance plan: lowest 2 (Kimya 2, Fizik 1) + oldest (Kimya 1).
+        ps = client.get("/api/v1/study-plans/current", headers=bearer(s_strong, "student")).json()
+        assert ps["status"] == "no_weak_topics"
+        assert ps["plan_mode"] == "maintenance"
+        assert all(i["reason"] == "maintenance" for i in ps["items"])
+        assert [i["topic"]["name"] for i in ps["items"]] == ["Kimya 2", "Fizik 1", "Kimya 1"]
+        assert sum(i["hours"] for i in ps["items"]) == 3
+
+        # 2. Student marks 1 of 6 active steps done (16.67% adherence); another student gets 404.
+        first_step_id = active_w1[0]["steps"][0]["id"]
+        assert (
+            client.patch(
+                f"/api/v1/study-plans/steps/{first_step_id}",
+                headers=bearer(s_strong, "student"),
+                json={"completed": True},
+            ).status_code
+            == 404
+        )
+        r_done = client.patch(
+            f"/api/v1/study-plans/steps/{first_step_id}",
+            headers=bearer(s_weak, "student"),
+            json={"completed": True},
+        )
+        assert r_done.status_code == 200
+        assert r_done.json()["completed_at"] is not None
+
+        # Mark all steps of K1 and F1 done? No — keep M1 unfinished and K1 partially done
+        # so adherence stays < 50% (2/6 = 33.33%) AND K1+F1+M1 stay unfinished.
+        second_step_id = active_w1[0]["steps"][1]["id"]
+        assert (
+            client.patch(
+                f"/api/v1/study-plans/steps/{second_step_id}",
+                headers=bearer(s_weak, "student"),
+                json={"completed": True},
+            ).status_code
+            == 200
+        )
+        # Now K1 is finished (2/2), F1 & M1 unfinished (0/2 each) -> 2/6 = 33.33% adherence.
+        p1_after = client.get(
+            "/api/v1/study-plans/current", headers=bearer(s_weak, "student")
+        ).json()
+        assert p1_after["adherence_rate"] == 33.33
+
+        # 3. Teacher guidance notes (FR-07 isolation).
+        # Wrong subject -> 403.
+        assert (
+            client.post(
+                f"/api/v1/teacher/students/{s_weak}/study-plan-notes",
+                headers=bearer(teacher_kim, "teacher"),
+                json={
+                    "course_id": str(crs_fiz),
+                    "week_start": "2026-11-16",
+                    "note_text": "Fizik notu",
+                },
+            ).status_code
+            == 403
+        )
+        # Unassigned student -> 404 (avoid leaking student existence per access-privacy.md).
+        assert (
+            client.post(
+                f"/api/v1/teacher/students/{s_other}/study-plan-notes",
+                headers=bearer(teacher_kim, "teacher"),
+                json={
+                    "course_id": str(crs_kim),
+                    "week_start": "2026-11-16",
+                    "note_text": "Atanmamış öğrenci",
+                },
+            ).status_code
+            == 404
+        )
+        # Missing week plan -> 404.
+        assert (
+            client.post(
+                f"/api/v1/teacher/students/{s_weak}/study-plan-notes",
+                headers=bearer(teacher_kim, "teacher"),
+                json={
+                    "course_id": str(crs_kim),
+                    "week_start": "2026-10-05",
+                    "note_text": "Eski hafta",
+                },
+            ).status_code
+            == 404
+        )
+        # Topic from another course -> 404.
+        assert (
+            client.post(
+                f"/api/v1/teacher/students/{s_weak}/study-plan-notes",
+                headers=bearer(teacher_kim, "teacher"),
+                json={
+                    "course_id": str(crs_kim),
+                    "topic_id": str(t_f1),
+                    "week_start": "2026-11-16",
+                    "note_text": "Yanlış dersin konusu",
+                },
+            ).status_code
+            == 404
+        )
+        # Assigned teacher & own subject (+ valid optional topic_id) -> 201 and visible on plan.
+        r_note = client.post(
+            f"/api/v1/teacher/students/{s_weak}/study-plan-notes",
+            headers=bearer(teacher_kim, "teacher"),
+            json={
+                "course_id": str(crs_kim),
+                "topic_id": str(t_k1),
+                "week_start": "2026-11-16",
+                "note_text": "Kimya 1 sorularına öncelik verelim.",
+            },
+        )
+        assert r_note.status_code == 201
+        note_body = r_note.json()
+        assert note_body["teacher_name"] == "Ayşe Yılmaz"
+        assert note_body["course_id"] == str(crs_kim)
+        assert note_body["topic_id"] == str(t_k1)
+        p1_with_note = client.get(
+            "/api/v1/study-plans/current", headers=bearer(s_weak, "student")
+        ).json()
+        assert len(p1_with_note["notes"]) == 1
+        assert p1_with_note["notes"][0]["note_text"] == "Kimya 1 sorularına öncelik verelim."
+        assert p1_with_note["notes"][0]["topic_id"] == str(t_k1)
+
+        # 4. Run Week 2: unfinished topics from Week 1 (Fizik 1, Mat 1) jump ahead of Kimya 1.
+        monkeypatch.setattr(planner_service, "_utcnow", lambda: w2)
+        _run(planner_service.run_weekly_planning(gateway=None, now=w2))
+        p2 = client.get("/api/v1/study-plans/current", headers=bearer(s_weak, "student")).json()
+        assert p2["weekly_hour_cap"] == 8  # only 1 low week so far
+        assert p2["items"][0]["topic"]["name"] == "Fizik 1"
+        assert p2["items"][1]["topic"]["name"] == "Mat 1"
+
+        # Leave Week 2 at 0% adherence (<50% for 2 consecutive weeks) -> Week 3 adapts!
+        monkeypatch.setattr(planner_service, "_utcnow", lambda: w3)
+        _run(planner_service.run_weekly_planning(gateway=None, now=w3))
+        p3 = client.get("/api/v1/study-plans/current", headers=bearer(s_weak, "student")).json()
+        assert p3["weekly_hour_cap"] == 6  # reduced by 2h after 2 consecutive <50% weeks!
+        assert "15 dakikalık" in p3["items"][0]["steps"][0]["text"]
+
+        # 5. History endpoint (GET /api/v1/study-plans) newest-first + cursor pagination.
+        hist_page1 = client.get("/api/v1/study-plans?limit=2", headers=bearer(s_weak, "student"))
+        assert hist_page1.status_code == 200
+        h1 = hist_page1.json()
+        assert [p["week_start"] for p in h1["items"]] == ["2026-11-30", "2026-11-23"]
+        assert h1["next_cursor"] == "2026-11-23"
+
+        hist_page2 = client.get(
+            f"/api/v1/study-plans?limit=2&cursor={h1['next_cursor']}",
+            headers=bearer(s_weak, "student"),
+        )
+        assert hist_page2.status_code == 200
+        h2 = hist_page2.json()
+        assert [p["week_start"] for p in h2["items"]] == ["2026-11-16"]
+        assert h2["next_cursor"] is None
+        assert h2["items"][0]["adherence_rate"] == 33.33
+        assert len(h2["items"][0]["notes"]) == 1
+
+        # Invalid cursor -> 422.
+        assert (
+            client.get(
+                "/api/v1/study-plans?cursor=not-a-date", headers=bearer(s_weak, "student")
+            ).status_code
+            == 422
+        )
+
+
+def test_v2_regressions_rerun_delayed_ai_two_hour_cap_and_nonconsecutive_weeks(
+    app_database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression coverage for:
+    1. Same-week plan regeneration preserves teacher notes and completed steps.
+    2. Delayed Phase 2 AI step upgrade preserves student progress made after Phase 1.
+    3. A 2-hour weekly cap never produces more than 2 active hours even with a 4h topic.
+    4. Nonconsecutive low-adherence weeks (with a missing week in between) do not reduce cap.
+    """
+    sub_id, cls_id, crs_id, unit_id = _uid(501), _uid(502), _uid(503), _uid(504)
+    t1, t2, assess_id = _uid(511), _uid(512), _uid(521)
+    student_id, teacher_id = _uid(531), _uid(532)
+
+    async def seed():
+        async with session_factory()() as session:
+            session.add_all(
+                [
+                    Subject(id=sub_id, name="Kimya"),
+                    SchoolClass(
+                        id=cls_id,
+                        portal_class_id="10-A",
+                        name="10-A",
+                        grade_level=10,
+                        section="A",
+                    ),
+                ]
+            )
+            await session.flush()
+            session.add(
+                Course(
+                    id=crs_id,
+                    portal_course_id="KIM10",
+                    name="Kimya 10",
+                    subject_id=sub_id,
+                    grade_level=10,
+                )
+            )
+            await session.flush()
+            session.add(
+                Unit(id=unit_id, portal_unit_id="KU1", course_id=crs_id, position=1, name="KU")
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    Topic(id=t1, portal_topic_id="K1", unit_id=unit_id, position=1, name="Mol"),
+                    Topic(id=t2, portal_topic_id="K2", unit_id=unit_id, position=2, name="Gazlar"),
+                ]
+            )
+            session.add_all(
+                [
+                    User(
+                        id=student_id,
+                        portal_id="OGR-REG-1",
+                        role="student",
+                        first_name="Deniz",
+                        last_name="Kaya",
+                        class_id=cls_id,
+                        weekly_hour_cap=10,
+                    ),
+                    User(
+                        id=teacher_id,
+                        portal_id="OGT-REG-1",
+                        role="teacher",
+                        first_name="Ayşe",
+                        last_name="Yılmaz",
+                        subject_id=sub_id,
+                    ),
+                ]
+            )
+            await session.flush()
+            session.add(
+                StudentTeacher(student_id=student_id, course_id=crs_id, teacher_id=teacher_id)
+            )
+            session.add(
+                Assessment(
+                    id=assess_id,
+                    portal_assessment_id="AREG",
+                    course_id=crs_id,
+                    class_id=cls_id,
+                    teacher_id=teacher_id,
+                    title="Sınav",
+                    type="exam",
+                    date=date(2026, 10, 15),
+                )
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    AssessmentTopic(assessment_id=assess_id, topic_id=t1, max_points=100),
+                    AssessmentTopic(assessment_id=assess_id, topic_id=t2, max_points=100),
+                ]
+            )
+            await session.flush()
+            # K1 = 20% (4h weak), K2 = 45% (2h weak).
+            session.add_all(
+                [
+                    Grade(assessment_id=assess_id, topic_id=t1, student_id=student_id, points=20),
+                    Grade(assessment_id=assess_id, topic_id=t2, student_id=student_id, points=45),
+                ]
+            )
+            await session.commit()
+
+    _run(seed())
+
+    w1 = datetime(2026, 11, 2, 6, 5, tzinfo=ISTANBUL)
+    w3 = datetime(2026, 11, 16, 6, 5, tzinfo=ISTANBUL)
+    w4 = datetime(2026, 11, 23, 6, 5, tzinfo=ISTANBUL)
+
+    # 1 & 2. Delayed Phase 2 AI upgrades step text WITHOUT erasing progress completed mid-flight.
+    class ProgressMidFlightGateway:
+        async def complete(self, sid, purpose, messages, deadline, job_id):
+            del purpose, deadline, job_id
+            # Simulate the student checking off the first Phase 1 step while AI is still running.
+            async with session_factory()() as session:
+                plan = await planner_service.get_current_study_plan(
+                    session, sid, week_start=date(2026, 11, 2)
+                )
+                assert plan is not None
+                first_step_id = plan["items"][0]["steps"][0]["id"]
+                await planner_service.update_study_plan_step(
+                    session, sid, first_step_id, completed=True
+                )
+            user_payload = json.loads(messages[1]["content"])
+            reply = {
+                item["topic_id"]: [
+                    {
+                        "kind": "review_topic",
+                        "text": f"AI tekrar: {item['topic_name']} konusunu özetle.",
+                    },
+                    {
+                        "kind": "practice_questions",
+                        "text": f"AI alıştırma: {item['topic_name']} için test çöz.",
+                    },
+                ]
+                for item in user_payload["weak_topics"]
+            }
+            return Answer(
+                text=json.dumps(reply, ensure_ascii=False),
+                provider="evren",
+                model="deepseek",
+                prompt_tokens=100,
+                completion_tokens=40,
+            )
+
+    monkeypatch.setattr(planner_service, "_utcnow", lambda: w1)
+    _run(planner_service.run_weekly_planning(gateway=ProgressMidFlightGateway(), now=w1))
+
+    with TestClient(app) as client:
+        p1 = client.get("/api/v1/study-plans/current", headers=bearer(student_id, "student")).json()
+        step0 = p1["items"][0]["steps"][0]
+        assert step0["text"].startswith("AI tekrar:")
+        assert step0["completed_at"] is not None
+        saved_step_id = step0["id"]
+        saved_completed_at = step0["completed_at"]
+
+        # Add a teacher note on Week 1, then regenerate Week 1 -> both note & progress survive!
+        r_note = client.post(
+            f"/api/v1/teacher/students/{student_id}/study-plan-notes",
+            headers=bearer(teacher_id, "teacher"),
+            json={
+                "course_id": str(crs_id),
+                "week_start": "2026-11-02",
+                "note_text": "Mol konusundaki soruları tekrar edelim.",
+            },
+        )
+        assert r_note.status_code == 201
+
+        _run(planner_service.run_weekly_planning(gateway=None, now=w1))
+        p1_rerun = client.get(
+            "/api/v1/study-plans/current", headers=bearer(student_id, "student")
+        ).json()
+        assert p1_rerun["items"][0]["steps"][0]["id"] == saved_step_id
+        assert p1_rerun["items"][0]["steps"][0]["completed_at"] == saved_completed_at
+        assert len(p1_rerun["notes"]) == 1
+        assert p1_rerun["notes"][0]["note_text"] == "Mol konusundaki soruları tekrar edelim."
+
+        # 4. Nonconsecutive low-adherence weeks (Week 1 = 25%, Week 2 skipped, Week 3 = 0%)
+        # must NOT reduce Week 4's cap or switch to compact steps.
+        monkeypatch.setattr(planner_service, "_utcnow", lambda: w3)
+        _run(planner_service.run_weekly_planning(gateway=None, now=w3))
+        monkeypatch.setattr(planner_service, "_utcnow", lambda: w4)
+        _run(planner_service.run_weekly_planning(gateway=None, now=w4))
+        p4 = client.get("/api/v1/study-plans/current", headers=bearer(student_id, "student")).json()
+        assert p4["weekly_hour_cap"] == 10
+        assert "15 dakikalık" not in p4["items"][0]["steps"][0]["text"]
+
+        # 3. A 2-hour weekly cap never produces more than 2 active hours even for a 4h topic.
+        assert (
+            client.put(
+                "/api/v1/me/study-preferences",
+                headers=bearer(student_id, "student"),
+                json={"weekly_hour_cap": 2},
+            ).status_code
+            == 200
+        )
+        _run(planner_service.run_weekly_planning(gateway=None, now=w4))
+        p4_cap2 = client.get(
+            "/api/v1/study-plans/current", headers=bearer(student_id, "student")
+        ).json()
+        active_cap2 = [i for i in p4_cap2["items"] if not i["is_deferred"]]
+        assert sum(i["hours"] for i in active_cap2) == 2
+        assert len(active_cap2) == 1
+        assert active_cap2[0]["hours"] == 2
+        assert all(i["is_deferred"] for i in p4_cap2["items"][1:])
+
+        # 5. Concurrent step completion during same-week regeneration never loses progress.
+        monkeypatch.setattr(planner_service, "_utcnow", lambda: w1)
+        p1_before = client.get(
+            "/api/v1/study-plans/current", headers=bearer(student_id, "student")
+        ).json()
+        # Step 0 is already completed (1/4 = 25%). Mark step 1 concurrently while regenerating w1.
+        second_step_id = uuid.UUID(p1_before["items"][0]["steps"][1]["id"])
+
+        async def run_concurrent_regen_and_patch():
+            orig_factory = planner_service.session_factory()
+            entered_regen_read = asyncio.Event()
+            release_regen = asyncio.Event()
+            first_session = {"used": False}
+
+            class PausingSession:
+                def __init__(self, inner):
+                    self._inner = inner
+
+                async def __aenter__(self):
+                    self._s = await self._inner.__aenter__()
+                    return self
+
+                async def __aexit__(self, *exc):
+                    return await self._inner.__aexit__(*exc)
+
+                async def execute(self, *args, **kwargs):
+                    res = await self._s.execute(*args, **kwargs)
+                    if not first_session["used"]:
+                        first_session["used"] = True
+                        entered_regen_read.set()
+                        await release_regen.wait()
+                    return res
+
+                def __getattr__(self, name):
+                    return getattr(self._s, name)
+
+            async def student_patch():
+                await entered_regen_read.wait()
+                # Start PATCH while regeneration holds the StudyPlan row lock.
+                async with orig_factory() as patch_session:
+                    patch_task = asyncio.create_task(
+                        planner_service.update_study_plan_step(
+                            patch_session, student_id, second_step_id, completed=True
+                        )
+                    )
+                    # Yield so patch_task reaches the FOR UPDATE wait before releasing regen.
+                    await asyncio.sleep(0.15)
+                    release_regen.set()
+                    return await patch_task
+
+            async def regen():
+                monkeypatch.setattr(
+                    planner_service,
+                    "session_factory",
+                    lambda: lambda: PausingSession(orig_factory()),
+                )
+                try:
+                    return await planner_service._save_phase1_plan(
+                        student_id,
+                        date(2026, 11, 2),
+                        None,
+                        has_grades=True,
+                        items=planner_service.build_planned_items(
+                            await _load_student_stats(orig_factory, student_id)
+                        ),
+                    )
+                finally:
+                    monkeypatch.setattr(planner_service, "session_factory", session_factory)
+
+            _, patched = await asyncio.gather(regen(), student_patch())
+            return patched
+
+        async def _load_student_stats(factory, sid):
+            async with factory() as s:
+                return (await planner_service._load_topic_stats(s))[sid]
+
+        patched_step = _run(run_concurrent_regen_and_patch())
+        assert patched_step is not None
+        assert patched_step["completed_at"] is not None
+
+        p1_after_race = client.get(
+            "/api/v1/study-plans/current", headers=bearer(student_id, "student")
+        ).json()
+        assert p1_after_race["adherence_rate"] == 50.0
+        assert p1_after_race["items"][0]["steps"][0]["completed_at"] is not None
+        assert p1_after_race["items"][0]["steps"][1]["completed_at"] is not None

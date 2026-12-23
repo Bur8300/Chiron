@@ -88,7 +88,6 @@ def test_staff_cannot_open_the_private_data_of_an_assigned_student(client, path,
 # ---------------------------------------------------------------- B: assigned quizzes (#185)
 
 
-@pytest.mark.xfail(strict=True, reason="#185: teacher quiz assignments are not built yet")
 def test_assignment_results_have_only_the_assigned_quiz(client, db):
     db(ASSIGNED)
 
@@ -105,7 +104,6 @@ def test_assignment_results_have_only_the_assigned_quiz(client, db):
     assert OWN_QUIZ not in response.text
 
 
-@pytest.mark.xfail(strict=True, reason="#185: teacher quiz assignments are not built yet")
 def test_the_assignment_list_has_no_self_study_quizzes(client, db):
     db(ASSIGNED)
 
@@ -116,7 +114,6 @@ def test_the_assignment_list_has_no_self_study_quizzes(client, db):
     assert OWN_QUIZ not in response.text
 
 
-@pytest.mark.xfail(strict=True, reason="#185: teacher quiz assignments are not built yet")
 def test_another_teacher_cannot_see_the_assignment_results(client, db):
     db(ASSIGNED)
     path = f"/api/v1/teacher/quiz-assignments/{ASSIGNMENT}/results"
