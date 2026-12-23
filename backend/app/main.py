@@ -94,6 +94,7 @@ app.include_router(passages.router)
 app.include_router(summaries.router)
 app.include_router(quizzes.router)
 app.include_router(study_plans.router)
+app.include_router(study_plans.teacher_router)
 app.include_router(teacher_mentor.router)
 app.include_router(teacher_sources.router)
 
