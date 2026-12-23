@@ -202,7 +202,9 @@ export const tr = {
     issued: (count: number, total: number) =>
       `Kod üretilen: ${count} / ${total} kişi.` +
       (count < total ? " Etkin hesaplara aktivasyon kodu üretilmez." : ""),
-    once: "Kodlar yalnızca şimdi gösterilir. Pencereyi kapatmadan kopyala veya yazdır.",
+    once: (print: boolean) =>
+      "Kodlar yalnızca şimdi gösterilir. Pencereyi kapatmadan kopyala" +
+      (print ? " veya yazdır." : "."),
     empty: "Bu listede etkinleştirilmeyi bekleyen hesap yok.",
     person: "Ad soyad",
     portalId: "Portal kimliği",
@@ -210,7 +212,8 @@ export const tr = {
     expires: (date: string) => "Son kullanım: " + date,
     copy: "Kopyala",
     copied: "Kopyalandı",
-    copyFailed: "Kopyalanamadı. Kodları elle not al veya yazdır.",
+    copyFailed: (print: boolean) =>
+      "Kopyalanamadı. Kodları elle not al" + (print ? " veya yazdır." : "."),
     print: "Yazdır",
     close: "Kapat",
     error: "Kod üretilemedi. Tekrar dene.",

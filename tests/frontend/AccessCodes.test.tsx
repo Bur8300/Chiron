@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../frontend/src/App";
+import * as platform from "../../frontend/src/mobile/platform";
 import { runBackHandlers } from "../../frontend/src/mobile/back-stack";
 
 // One-time codes for students and teachers (FR-02, FR-07, UI-08, UI-09, #195).
@@ -30,7 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(role: "teacher" | "administrator", path: string, answer: () => Response | Promise<Response>) {
+function mount(role: "teacher" | "administrator", path: string, answer: (request: Request) => Response | Promise<Response>) {
   const writes: Request[] = [];
   vi.stubGlobal("scrollTo", vi.fn());
   const fetch = vi.fn(async (r: Request) => {
@@ -47,7 +48,7 @@ function mount(role: "teacher" | "administrator", path: string, answer: () => Re
       });
     if (r.method === "POST") {
       writes.push(r.clone());
-      return answer();
+      return answer(r);
     }
     if (url.pathname.endsWith("/assignments")) return Response.json(tree);
     return Response.json([elif, can].map((student) => ({ student, topics: [] })));
@@ -228,6 +229,77 @@ test("the dialog stays open until the answer arrives", async () => {
   send(Response.json(code("s1", "Elif Aksoy", "GGGG-8888"), { status: 201 }));
   await within(dialog).findByText("GGGG-8888");
   expect(document.activeElement?.textContent).toBe("Tek kullanımlık kod");
+  await userEvent.click(close);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("only Kapat closes the dialog when it shows codes", async () => {
+  mount("teacher", students, () =>
+    Response.json(code("s1", "Elif Aksoy", "HHHH-9999"), { status: 201 }),
+  );
+  const dialog = (await openFor("Elif Aksoy")) as HTMLDialogElement;
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  await within(dialog).findByText("HHHH-9999");
+  // Escape and the back button of the phone would lose the codes.
+  const cancel = new Event("cancel", { cancelable: true });
+  act(() => void dialog.dispatchEvent(cancel));
+  expect(cancel.defaultPrevented).toBe(true);
   act(() => expect(runBackHandlers()).toBe(true));
+  act(() => dialog.close());
+  expect(dialog.open).toBe(true);
+  within(dialog).getByText("HHHH-9999");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kapat" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the back button closes the dialog when there are no codes to lose", async () => {
+  mount("teacher", students, () => Response.json([], { status: 201 }));
+  await openFor("Elif Aksoy");
+  act(() => expect(runBackHandlers()).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "Toplu aktivasyon kodu üret" }));
+  await userEvent.click(screen.getByRole("button", { name: "Kodları üret" }));
+  await screen.findByText(/etkinleştirilmeyi bekleyen hesap yok/);
+  act(() => expect(runBackHandlers()).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the native application has no print button", async () => {
+  mount("teacher", students, () =>
+    Response.json(code("s1", "Elif Aksoy", "JJJJ-2222"), { status: 201 }),
+  );
+  const dialog = await openFor("Elif Aksoy");
+  // From here only: the sign-in of the native application is different.
+  vi.spyOn(platform, "isNativePlatform").mockReturnValue(true);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  await within(dialog).findByText("JJJJ-2222");
+  within(dialog).getByRole("button", { name: "Kopyala" });
+  expect(within(dialog).queryByRole("button", { name: "Yazdır" })).toBeNull();
+  // The text must not tell the user to print.
+  expect(dialog.textContent).not.toMatch(/yazdır/i);
+});
+
+test.each([
+  ["one student", "Kod üret", "Kodu üret"],
+  ["a group", "Toplu aktivasyon kodu üret", "Kodları üret"],
+])("a request that stalls for %s ends with a message", async (_, open, send) => {
+  const limit = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+  mount(
+    "teacher",
+    students,
+    (request) =>
+      new Promise<Response>((_, reject) =>
+        request.signal.addEventListener("abort", () => reject(request.signal.reason)),
+      ),
+  );
+  await userEvent.click((await screen.findAllByRole("button", { name: open }))[0]);
+  const dialog = screen.getByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: send }));
+  expect(timeout).toHaveBeenCalledWith(60_000);
+  act(() => limit.abort(new DOMException("time", "TimeoutError")));
+  expect((await within(dialog).findByRole("alert")).textContent).toMatch(/Yanıt alınamadı/);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kapat" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });

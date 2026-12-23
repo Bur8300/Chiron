@@ -92,7 +92,7 @@ for (const width of [360, 1360]) {
   });
 }
 
-test("Escape does not close the dialog during a request", async ({ page }) => {
+test("Escape does not close the dialog during a request or when it shows codes", async ({ page }) => {
   await fakeApi(page);
   let answer!: () => void;
   const wait = new Promise<void>((resolve) => (answer = resolve));
@@ -110,6 +110,8 @@ test("Escape does not close the dialog during a request", async ({ page }) => {
   answer();
   await expect(dialog.getByText("K7M2-QX01")).toBeVisible();
   await expect(dialog.getByRole("heading")).toBeFocused();
-  await page.keyboard.press("Escape");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+  await expect(dialog.getByText("K7M2-QX01")).toBeVisible();
+  await dialog.getByRole("button", { name: "Kapat" }).click();
   await expect(dialog).toHaveCount(0);
 });

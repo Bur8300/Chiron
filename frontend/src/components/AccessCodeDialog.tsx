@@ -4,6 +4,7 @@ import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
 import { registerBackHandler } from "../mobile/back-stack";
+import { isNativePlatform } from "../mobile/platform";
 
 type Schema = components["schemas"];
 type Purpose = Schema["AccessCodePurpose"];
@@ -13,6 +14,8 @@ export type CodeTarget =
 
 const c = tr.accessCodes;
 const purposes: Purpose[] = ["activation", "password_reset"];
+// A request that stalls must not lock the dialog.
+const REQUEST_LIMIT_MS = 60_000;
 const date = new Intl.DateTimeFormat("tr-TR", {
   dateStyle: "long",
   timeStyle: "short",
@@ -39,17 +42,22 @@ export function AccessCodeDialog({
   const [codes, setCodes] = useState<Schema["IssuedAccessCode"][]>();
   const [copy, setCopy] = useState("");
   const group = target.kind === "group";
+  const shown = !!codes?.length;
+  // The server makes the codes also when the user leaves, and the old codes stop. The API
+  // shows the codes only once. So only the close button closes the dialog when it shows codes.
+  const locked = busy || shown;
+  const closing = useRef(false);
+  // The WebView of the native application does not support window.print().
+  const canPrint = !isNativePlatform();
 
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
-    // The server makes the codes also when the user leaves, and the old codes stop.
-    // So the dialog stays open until the answer arrives.
     return registerBackHandler(() => {
-      if (!busy) element?.close();
+      if (!locked) element?.close();
       return true;
     });
-  }, [busy]);
+  }, [locked]);
 
   // The button that had the focus is gone when the codes arrive.
   useEffect(() => {
@@ -59,15 +67,18 @@ export function AccessCodeDialog({
   async function issue() {
     setBusy(true);
     setError("");
+    const signal = AbortSignal.timeout(REQUEST_LIMIT_MS);
     try {
       const { data, error } =
         target.kind === "group"
           ? await api.client.POST("/api/v1/users/access-codes/bulk", {
               body: { purpose, user_ids: target.ids },
+              signal,
             })
           : await api.client.POST("/api/v1/users/{user_id}/access-codes", {
               params: { path: { user_id: target.id } },
               body: { purpose },
+              signal,
             });
       if (data) setCodes(Array.isArray(data) ? data : [data]);
       else setError(error?.detail || c.error);
@@ -88,7 +99,7 @@ export function AccessCodeDialog({
       );
       setCopy(c.copied);
     } catch {
-      setCopy(c.copyFailed);
+      setCopy(c.copyFailed(canPrint));
     }
   }
 
@@ -97,9 +108,11 @@ export function AccessCodeDialog({
       ref={dialog}
       className="code-dialog"
       aria-labelledby="code-dialog-title"
-      onCancel={(event) => busy && event.preventDefault()}
+      onCancel={(event) => locked && event.preventDefault()}
       // A browser can close the dialog by force after a second Escape.
-      onClose={() => (busy ? dialog.current?.showModal() : onClose())}
+      onClose={() =>
+        locked && !closing.current ? dialog.current?.showModal() : onClose()
+      }
     >
       <h2
         ref={title}
@@ -152,11 +165,11 @@ export function AccessCodeDialog({
           {c.empty}
         </p>
       )}
-      {codes && codes.length > 0 && (
+      {shown && (
         <>
           {group && <p className="mt-2">{c.issued(codes.length, target.ids.length)}</p>}
           <p role="status" className="code-actions mt-4 font-semibold">
-            {c.once}
+            {c.once(canPrint)}
           </p>
           <table className="code-table mt-4 w-full text-left text-sm">
             <thead>
@@ -195,15 +208,20 @@ export function AccessCodeDialog({
           type="button"
           className="choice"
           disabled={busy}
-          onClick={() => dialog.current?.close()}
+          onClick={() => {
+            closing.current = true;
+            dialog.current?.close();
+          }}
         >
           {c.close}
         </button>
-        {codes && codes.length > 0 && (
+        {shown && (
           <>
-            <button type="button" className="choice" onClick={() => window.print()}>
-              {c.print}
-            </button>
+            {canPrint && (
+              <button type="button" className="choice" onClick={() => window.print()}>
+                {c.print}
+              </button>
+            )}
             <button type="button" className="primary-button" onClick={copyCodes}>
               {c.copy}
             </button>
