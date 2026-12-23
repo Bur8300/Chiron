@@ -15,6 +15,7 @@ const c = tr.accessCodes;
 const purposes: Purpose[] = ["activation", "password_reset"];
 const date = new Intl.DateTimeFormat("tr-TR", {
   dateStyle: "long",
+  timeStyle: "short",
   timeZone: "Europe/Istanbul",
 });
 
@@ -31,6 +32,7 @@ export function AccessCodeDialog({
 }) {
   const { api } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const [purpose, setPurpose] = useState<Purpose>("activation");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,11 +43,18 @@ export function AccessCodeDialog({
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
+    // The server makes the codes also when the user leaves, and the old codes stop.
+    // So the dialog stays open until the answer arrives.
     return registerBackHandler(() => {
-      element?.close();
+      if (!busy) element?.close();
       return true;
     });
-  }, []);
+  }, [busy]);
+
+  // The button that had the focus is gone when the codes arrive.
+  useEffect(() => {
+    if (codes) title.current?.focus();
+  }, [codes]);
 
   async function issue() {
     setBusy(true);
@@ -88,9 +97,16 @@ export function AccessCodeDialog({
       ref={dialog}
       className="code-dialog"
       aria-labelledby="code-dialog-title"
-      onClose={onClose}
+      onCancel={(event) => busy && event.preventDefault()}
+      // A browser can close the dialog by force after a second Escape.
+      onClose={() => (busy ? dialog.current?.showModal() : onClose())}
     >
-      <h2 id="code-dialog-title" className="text-xl font-bold">
+      <h2
+        ref={title}
+        id="code-dialog-title"
+        tabIndex={-1}
+        className="text-xl font-bold outline-none"
+      >
         {group ? c.bulkTitle : c.title}
       </h2>
       <p className="mt-2 wrap-anywhere">
@@ -138,6 +154,7 @@ export function AccessCodeDialog({
       )}
       {codes && codes.length > 0 && (
         <>
+          {group && <p className="mt-2">{c.issued(codes.length, target.ids.length)}</p>}
           <p role="status" className="code-actions mt-4 font-semibold">
             {c.once}
           </p>
@@ -177,6 +194,7 @@ export function AccessCodeDialog({
         <button
           type="button"
           className="choice"
+          disabled={busy}
           onClick={() => dialog.current?.close()}
         >
           {c.close}

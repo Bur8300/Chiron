@@ -91,3 +91,25 @@ for (const width of [360, 1360]) {
     await expect(page.getByText("K7M2-QX01")).toHaveCount(0);
   });
 }
+
+test("Escape does not close the dialog during a request", async ({ page }) => {
+  await fakeApi(page);
+  let answer!: () => void;
+  const wait = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/access-codes/bulk", async (route) => {
+    await wait;
+    await route.fallback();
+  });
+  await page.goto("/ogretmen/ogrenciler");
+  await page.getByRole("button", { name: "Toplu aktivasyon kodu üret" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Kodları üret" }).click();
+  await expect(dialog.getByRole("button", { name: "Üretiliyor…" })).toBeDisabled();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  answer();
+  await expect(dialog.getByText("K7M2-QX01")).toBeVisible();
+  await expect(dialog.getByRole("heading")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});

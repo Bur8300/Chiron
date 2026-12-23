@@ -1,9 +1,10 @@
 import "./dialog";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../frontend/src/App";
+import { runBackHandlers } from "../../frontend/src/mobile/back-stack";
 
 // One-time codes for students and teachers (FR-02, FR-07, UI-08, UI-09, #195).
 const chem = { id: "c", name: "Kimya" };
@@ -29,7 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(role: "teacher" | "administrator", path: string, answer: () => Response) {
+function mount(role: "teacher" | "administrator", path: string, answer: () => Response | Promise<Response>) {
   const writes: Request[] = [];
   vi.stubGlobal("scrollTo", vi.fn());
   const fetch = vi.fn(async (r: Request) => {
@@ -86,7 +87,8 @@ test("a teacher issues an activation code for one student", async () => {
   await within(dialog).findByText("K7M2-QX9P");
   within(dialog).getByText("OGR-s1");
   within(dialog).getByText(/yalnızca şimdi gösterilir/);
-  within(dialog).getByText(/6 Ocak 2027/);
+  // The code stops at this time, not at the end of the day.
+  within(dialog).getByText(/6 Ocak 2027.*12:00/);
   expect(writes).toHaveLength(1);
   expect(writes[0].url).toMatch(/\/api\/v1\/users\/s1\/access-codes$/);
   expect(await writes[0].json()).toEqual({ purpose: "activation" });
@@ -141,6 +143,7 @@ test("a teacher issues codes only for the selected class", async () => {
   expect(within(dialog).queryByRole("radio")).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: "Kodları üret" }));
   await within(dialog).findByText("CCCC-4444");
+  within(dialog).getByText(/Kod üretilen: 1 \/ 1 kişi/);
   expect(writes[0].url).toMatch(/\/api\/v1\/users\/access-codes\/bulk$/);
   expect(await writes[0].json()).toEqual({ purpose: "activation", user_ids: ["s2"] });
 });
@@ -191,6 +194,9 @@ test("an administrator issues codes for a teacher and for all students", async (
   await userEvent.click(await screen.findByRole("button", { name: "Toplu aktivasyon kodu üret" }));
   await userEvent.click(screen.getByRole("button", { name: "Kodları üret" }));
   await screen.findByText("FFFF-7777");
+  // One of the two accounts was left out, and the administrator can see it.
+  screen.getByText(/Kod üretilen: 1 \/ 2 kişi/);
+  screen.getByText(/Etkin hesaplara aktivasyon kodu üretilmez/);
   expect(await writes[0].json()).toEqual({ purpose: "activation", user_ids: ["s1", "s2"] });
   await userEvent.click(screen.getByRole("button", { name: "Kapat" }));
 
@@ -200,4 +206,28 @@ test("an administrator issues codes for a teacher and for all students", async (
   within(dialog).getByText(/Murat Ercan/);
   await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
   expect(writes[1].url).toMatch(/\/users\/t1\/access-codes$/);
+});
+
+test("the dialog stays open until the answer arrives", async () => {
+  let send!: (response: Response) => void;
+  mount("teacher", students, () => new Promise<Response>((resolve) => (send = resolve)));
+  const dialog = (await openFor("Elif Aksoy")) as HTMLDialogElement;
+  await userEvent.click(within(dialog).getByRole("button", { name: "Kodu üret" }));
+  // The server makes the code also when the user leaves, and the old code stops.
+  const close = within(dialog).getByRole("button", { name: "Kapat" }) as HTMLButtonElement;
+  expect(close.disabled).toBe(true);
+  const cancel = new Event("cancel", { cancelable: true });
+  act(() => void dialog.dispatchEvent(cancel));
+  expect(cancel.defaultPrevented).toBe(true);
+  act(() => expect(runBackHandlers()).toBe(true));
+  expect(dialog.open).toBe(true);
+  // A browser can close the dialog by force after a second Escape.
+  act(() => dialog.close());
+  expect(dialog.open).toBe(true);
+
+  send(Response.json(code("s1", "Elif Aksoy", "GGGG-8888"), { status: 201 }));
+  await within(dialog).findByText("GGGG-8888");
+  expect(document.activeElement?.textContent).toBe("Tek kullanımlık kod");
+  act(() => expect(runBackHandlers()).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

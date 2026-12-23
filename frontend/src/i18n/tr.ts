@@ -196,6 +196,9 @@ export const tr = {
     issue: "Kodu üret",
     issueBulk: "Kodları üret",
     issuing: "Üretiliyor…",
+    issued: (count: number, total: number) =>
+      `Kod üretilen: ${count} / ${total} kişi.` +
+      (count < total ? " Etkin hesaplara aktivasyon kodu üretilmez." : ""),
     once: "Kodlar yalnızca şimdi gösterilir. Pencereyi kapatmadan kopyala veya yazdır.",
     empty: "Bu listede etkinleştirilmeyi bekleyen hesap yok.",
     person: "Ad soyad",
