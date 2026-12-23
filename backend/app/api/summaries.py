@@ -20,6 +20,7 @@ from app.api.problems import ProblemError, check_token_limit
 from app.db.models import (
     Job,
     Source,
+    StudentTeacher,
     Summary,
     SummaryShare,
     SummarySource,
@@ -191,7 +192,7 @@ async def summaries_out(
 async def _accessible_summary(
     session: AsyncSession, summary_id: uuid.UUID, user: User
 ) -> tuple[Summary, bool]:
-    """Own summary or a summary shared with this student by a teacher."""
+    """Own summary or a summary shared by a teacher still assigned to this student in the course."""
     own = await session.scalar(
         select(Summary).where(Summary.id == summary_id, Summary.student_id == user.id)
     )
@@ -200,6 +201,12 @@ async def _accessible_summary(
     shared = await session.scalar(
         select(Summary)
         .join(SummaryShare, SummaryShare.summary_id == Summary.id)
+        .join(
+            StudentTeacher,
+            (StudentTeacher.teacher_id == SummaryShare.shared_by)
+            & (StudentTeacher.student_id == user.id)
+            & (StudentTeacher.course_id == Summary.course_id),
+        )
         .where(Summary.id == summary_id, SummaryShare.student_id == user.id)
     )
     if shared is not None:
@@ -209,16 +216,27 @@ async def _accessible_summary(
 
 @router.get("/courses/{course_id}/summaries", response_model=list[SummaryOut])
 async def list_summaries(course: OwnCourse, user: Student, session: Session) -> list[SummaryOut]:
+    active_share = (
+        select(SummaryShare.summary_id)
+        .join(
+            StudentTeacher,
+            (StudentTeacher.teacher_id == SummaryShare.shared_by)
+            & (StudentTeacher.student_id == user.id)
+            & (StudentTeacher.course_id == Summary.course_id),
+        )
+        .where(
+            SummaryShare.summary_id == Summary.id,
+            SummaryShare.student_id == user.id,
+        )
+        .correlate(Summary)
+        .exists()
+    )
     rows = list(
         await session.execute(
-            select(Summary, SummaryShare.student_id.is_not(None).label("is_shared"))
-            .outerjoin(
-                SummaryShare,
-                (SummaryShare.summary_id == Summary.id) & (SummaryShare.student_id == user.id),
-            )
+            select(Summary, active_share.label("is_shared"))
             .where(
                 Summary.course_id == course.id,
-                or_(Summary.student_id == user.id, SummaryShare.student_id == user.id),
+                or_(Summary.student_id == user.id, active_share),
             )
             .order_by(Summary.created_at.desc(), Summary.id)
         )

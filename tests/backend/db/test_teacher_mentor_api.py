@@ -308,7 +308,10 @@ def test_teacher_quiz_draft_review_remove_publish_and_results_flow(client, db, f
         f"/api/v1/teacher/quizzes/{draft_summary['id']}/questions/{keep_id}",
         headers=teacher_headers,
     )
-    assert (floor_resp.status_code, floor_resp.json()["code"]) == (409, "quiz_not_editable")
+    assert (floor_resp.status_code, floor_resp.json()["code"]) == (
+        409,
+        "quiz_not_editable",
+    )
 
     # Publish to class 10-A.
     pub_resp = client.post(
@@ -335,7 +338,10 @@ def test_teacher_quiz_draft_review_remove_publish_and_results_flow(client, db, f
         f"/api/v1/teacher/quizzes/{draft_summary['id']}/questions/{keep_id}",
         headers=teacher_headers,
     )
-    assert (post_pub_del.status_code, post_pub_del.json()["code"]) == (409, "quiz_not_editable")
+    assert (post_pub_del.status_code, post_pub_del.json()["code"]) == (
+        409,
+        "quiz_not_editable",
+    )
 
     # Teacher lists assignments.
     listed_resp = client.get("/api/v1/teacher/quiz-assignments", headers=teacher_headers)
@@ -479,7 +485,10 @@ def test_teacher_summary_creation_sharing_pdf_and_student_access(client, db, fak
     not_ready = client.get(
         f"/api/v1/teacher/summaries/{summary['id']}/pdf", headers=teacher_headers
     )
-    assert (not_ready.status_code, not_ready.json()["code"]) == (409, "summary_not_ready")
+    assert (not_ready.status_code, not_ready.json()["code"]) == (
+        409,
+        "summary_not_ready",
+    )
 
     # Run summary job.
     run_job(summary["job"]["id"])
@@ -553,7 +562,10 @@ def test_teacher_summary_creation_sharing_pdf_and_student_access(client, db, fak
 
     monkeypatch.setattr(teacher_mentor_module, "get_storage", lambda: BrokenStorage())
     err_resp = client.get(f"/api/v1/teacher/summaries/{summary['id']}/pdf", headers=teacher_headers)
-    assert (err_resp.status_code, err_resp.json()["code"]) == (503, "storage_unavailable")
+    assert (err_resp.status_code, err_resp.json()["code"]) == (
+        503,
+        "storage_unavailable",
+    )
 
 
 def test_student_can_create_quiz_from_teacher_shared_source(client, db, fake_llm):
@@ -621,7 +633,10 @@ def test_teacher_mentor_enforces_roles_fr07_isolation_limits_and_validation(clie
         json={"source_ids": [SOURCE_A]},
         headers=teacher_headers,
     )
-    assert (private_src.status_code, private_src.json()["code"]) == (404, "source_not_found")
+    assert (private_src.status_code, private_src.json()["code"]) == (
+        404,
+        "source_not_found",
+    )
 
     # 4. Target XOR validation (both or neither class_id/student_ids -> 422).
     for bad_body in (
@@ -702,4 +717,75 @@ def test_teacher_mentor_enforces_roles_fr07_isolation_limits_and_validation(clie
         json={"source_ids": [TEACHER_SOURCE]},
         headers=teacher_headers,
     )
-    assert (limit_resp.status_code, limit_resp.json()["code"]) == (429, "token_limit_reached")
+    assert (limit_resp.status_code, limit_resp.json()["code"]) == (
+        429,
+        "token_limit_reached",
+    )
+
+
+def test_reassigned_student_loses_shared_summary_and_old_teacher_loses_quiz_results(
+    client, db, fake_llm
+):
+    """FR-07 / access-privacy.md 6.2: moving a student to another teacher revokes both sides."""
+    teacher_headers = _auth(TEACHER, "teacher")
+    fake_llm.reply(PRIMARY_MODEL, as_json(SUMMARY_REPLY))
+    summary = client.post(
+        f"/api/v1/teacher/courses/{COURSE}/summaries",
+        json={"source_ids": [TEACHER_SOURCE], "student_ids": [STUDENT]},
+        headers=teacher_headers,
+    ).json()
+    run_job(summary["job"]["id"])
+
+    fake_llm.reply(PRIMARY_MODEL, as_json(_balanced_questions(5)))
+    draft = client.post(
+        f"/api/v1/teacher/courses/{COURSE}/quizzes",
+        json={"source_ids": [TEACHER_SOURCE], "question_count": 5},
+        headers=teacher_headers,
+    ).json()
+    run_job(draft["job"]["id"])
+    assignment_id = client.post(
+        f"/api/v1/teacher/quizzes/{draft['id']}/publish",
+        json={"student_ids": [STUDENT, OTHER_STUDENT]},
+        headers=teacher_headers,
+    ).json()["id"]
+
+    # Before reassignment: STUDENT sees shared summary and TEACHER sees STUDENT in results.
+    assert (
+        client.get(f"/api/v1/summaries/{summary['id']}", headers=headers(STUDENT)).status_code
+        == 200
+    )
+    before_results = client.get(
+        f"/api/v1/teacher/quiz-assignments/{assignment_id}/results",
+        headers=teacher_headers,
+    ).json()
+    assert {a["student"]["id"] for a in before_results["attempts"]} == {
+        STUDENT,
+        OTHER_STUDENT,
+    }
+
+    # Reassign STUDENT in this course to another teacher.
+    db(
+        f"UPDATE student_teachers SET teacher_id = '{OTHER_TEACHER}' "
+        f"WHERE student_id = '{STUDENT}' AND course_id = '{COURSE}'"
+    )
+
+    # 1. Reassigned student loses list/get/PDF access to old teacher's shared summary.
+    assert client.get(f"/api/v1/courses/{COURSE}/summaries", headers=headers(STUDENT)).json() == []
+    assert (
+        client.get(f"/api/v1/summaries/{summary['id']}", headers=headers(STUDENT)).status_code
+        == 404
+    )
+    assert (
+        client.get(f"/api/v1/summaries/{summary['id']}/pdf", headers=headers(STUDENT)).status_code
+        == 404
+    )
+
+    # 2. Old teacher no longer sees the moved student in assignment list or results.
+    after_list = client.get("/api/v1/teacher/quiz-assignments", headers=teacher_headers).json()
+    assert after_list[0]["student_ids"] == [OTHER_STUDENT]
+    after_results = client.get(
+        f"/api/v1/teacher/quiz-assignments/{assignment_id}/results",
+        headers=teacher_headers,
+    ).json()
+    assert [a["student"]["id"] for a in after_results["attempts"]] == [OTHER_STUDENT]
+    assert after_results["assignment"]["student_ids"] == [OTHER_STUDENT]

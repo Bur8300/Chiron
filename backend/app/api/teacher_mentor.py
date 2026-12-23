@@ -614,6 +614,13 @@ async def list_teacher_quiz_assignments(
     ids = [assignment.id for assignment in assignments]
     rows = await session.execute(
         select(QuizAttempt.assignment_id, QuizAttempt.student_id)
+        .join(QuizAssignment, QuizAssignment.id == QuizAttempt.assignment_id)
+        .join(
+            StudentTeacher,
+            (StudentTeacher.teacher_id == teacher.id)
+            & (StudentTeacher.student_id == QuizAttempt.student_id)
+            & (StudentTeacher.course_id == QuizAssignment.course_id),
+        )
         .where(QuizAttempt.assignment_id.in_(ids))
         .order_by(QuizAttempt.student_id)
     )
@@ -645,6 +652,12 @@ async def get_teacher_quiz_assignment_results(
         await session.execute(
             select(User, SchoolClass.name, Quiz)
             .join(QuizAttempt, QuizAttempt.student_id == User.id)
+            .join(
+                StudentTeacher,
+                (StudentTeacher.teacher_id == teacher.id)
+                & (StudentTeacher.student_id == QuizAttempt.student_id)
+                & (StudentTeacher.course_id == assignment.course_id),
+            )
             .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
             .outerjoin(SchoolClass, SchoolClass.id == User.class_id)
             .where(QuizAttempt.assignment_id == assignment.id)
