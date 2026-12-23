@@ -251,6 +251,8 @@ export class MockApi {
       case "GET /sources/upload":
         this.sources = this.sources.map((s) => ({ ...s, status: "ready" }));
         return json(this.sources.find((s) => s.id === "upload"));
+      case "GET /me/token-usage":
+        return json({ used_tokens: 20, limit_tokens: 100, resets_at: now });
       case "GET /courses/:id/questions":
         return json<Schema["QuestionPage"]>({
           items: this.answers,
