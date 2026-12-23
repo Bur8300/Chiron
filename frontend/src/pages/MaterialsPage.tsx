@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
+import { NativeFileOpenError } from "../mobile/files";
 import { QuizPanel } from "./QuizPanel";
 
 type Schema = components["schemas"];
@@ -329,15 +330,31 @@ function JobRow({
   files: string;
   open: () => void;
 }) {
-  const { api } = useAuth();
+  const { api, mobile } = useAuth();
   const [job, setJob] = useState(item.job);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resumeTick, setResumeTick] = useState(0);
   const startRequest = useMaterialRequest();
+  useEffect(() => {
+    const onResume = () => {
+      if (job.status !== "done" && job.status !== "failed") {
+        setError("");
+        setResumeTick((n) => n + 1);
+      }
+    };
+    window.addEventListener("chiron:resume", onResume);
+    window.addEventListener("chiron:reconnect", onResume);
+    return () => {
+      window.removeEventListener("chiron:resume", onResume);
+      window.removeEventListener("chiron:reconnect", onResume);
+    };
+  }, [job.status]);
   useEffect(() => {
     if (error || job.status === "done" || job.status === "failed") return;
     const controller = new AbortController();
     const { signal } = controller;
+    const delay = resumeTick > 0 ? 0 : 2000;
     const timer = setTimeout(async () => {
       try {
         const { data } = await api.client.GET("/api/v1/jobs/{job_id}", {
@@ -349,12 +366,12 @@ function JobRow({
       } catch {
         if (!signal.aborted) setError(copy.loadError);
       }
-    }, 2000);
+    }, delay);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [api, job, error]);
+  }, [api, job, error, resumeTick]);
   async function act() {
     setBusy(true);
     setError("");
@@ -374,14 +391,22 @@ function JobRow({
           setError(copy.failed);
           return;
         }
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(data);
-        link.download = "Chiron-" + item.id + ".pdf";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        if (mobile.files) {
+          await mobile.files.openSummaryPdf(item.id, data);
+        } else {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(data);
+          link.download = "Chiron-" + item.id + ".pdf";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }
       }
-    } catch {
-      setError(copy.failed);
+    } catch (err) {
+      if (err instanceof NativeFileOpenError && err.code === "no_viewer") {
+        setError(tr.mobile.noPdfViewer);
+      } else {
+        setError(copy.failed);
+      }
     } finally {
       setBusy(false);
     }

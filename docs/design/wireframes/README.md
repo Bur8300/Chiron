@@ -2,7 +2,7 @@
 
 **Activity:** WBS-11.3. **Issue:** [#32](https://github.com/Bur8300/Chiron/issues/32).
 **Owner:** Abdullah Faruk Özbek. **Reviewer:** Hasan Yalçın Arıkanoğlu.
-**Date:** Updated 2 December 2026. **Status:** Faruk approved publication of the staff additions on 2 December. Hasan's review is pending. Earlier student layouts retain their review history below.
+**Status:** The team merged the [student layouts](https://github.com/Bur8300/Chiron/pull/41) and the [staff and account layouts](https://github.com/Bur8300/Chiron/pull/110). This handoff update is a draft.
 
 ## Scope and prototype
 
@@ -10,14 +10,14 @@ The original slice covers login, account activation and the student pages.
 The 29 November additions cover teacher and administrator dashboards and account management.
 The supplied team message calls these UI-08 and UI-09. These report labels do not replace the UC or FR identifiers.
 The 2 December update adds a shared account screen for all roles.
-The full issue remains open until review, publication and the prototype handoff are complete. A PR for this slice must say `Refs #32`.
+The prototype covers 12 screens in two sizes. See the [validation record](../../testing/staff-wireframes.md) for the navigation checks.
 
 Open the [clickable navigation prototype](index.html) locally.
 GitHub's file view shows its source, not the running prototype.
 From this folder, run `python3 -m http.server 4174 --bind 127.0.0.1` and open `http://127.0.0.1:4174`.
 Choose a screen, then choose desktop or phone.
 The prototype changes screens; it does not implement login, uploads, questions or quizzes.
-An externally hosted prototype URL remains a handoff item if required by the reviewer.
+The repository includes the prototype and its assets. No external hosting is necessary to run it.
 
 The image exports are SVG, so they remain sharp when zoomed.
 Run `python3 generate.py` to recreate them from the reviewed screen definitions.
@@ -80,7 +80,7 @@ Requirements Analysis was released on 29 November from its document branch. PR #
 
 Codex drafted these wireframes and notes from Requirements Specification v1.0.
 Faruk reviewed the original draft before publication. Hasan approved PR #41 on 12 November and left follow-up comments.
-Faruk approved publication of the 13 November revisions. Hasan's follow-up review is pending.
+Faruk approved publication of the 13 November revisions. The team merged PR #41.
 No usability study, SUS score or customer approval is claimed.
 
 ## Validation
@@ -133,7 +133,7 @@ The screenshot uses WBS-11.4 for its analysis-report context; these reusable wir
 
 The image controls are drawings. The prototype supports screen and size navigation only; it does not implement saving, deletion or authentication.
 The sample identities, rates and token counts illustrate layout and are not student records or measured results.
-Faruk approved publication on 2 December. Hasan must review the additions. See [validation](../../testing/staff-wireframes.md).
+Faruk approved publication on 2 December. Hasan approved the revised PR #110 before merge. See [validation](../../testing/staff-wireframes.md).
 
 ## Account and navigation update on 2 December
 
