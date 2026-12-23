@@ -346,7 +346,7 @@ test("teacher uploads/shares source, handles 409 limit, deletes source, creates/
   await userEvent.click(within(matDialog).getByRole("button", { name: "Özet oluştur ve paylaş" }));
   await within(matDialog).findByText(/paylaşıldı/);
   await userEvent.click(within(matDialog).getAllByRole("button", { name: "PDF indir" })[0]);
-  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
   await userEvent.click(within(matDialog).getByRole("button", { name: "Kapat" }));
 
   // 3. FR-44: Assigned quiz results + topic & question breakdown.
