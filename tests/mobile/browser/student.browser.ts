@@ -17,7 +17,7 @@ test("student signs in, opens a course and uploads a PDF", async ({
 
   await page.getByRole("button", { name: /Kimya 10/ }).tap();
   await expect(page.getByText("Kimyasal bağlar")).toBeVisible();
-  await expect(page.getByText(bookName)).toBeVisible();
+  await expect(page.getByTitle(bookName)).toBeVisible();
   await expectFitsPhone(page);
 
   await page.getByRole("link", { name: "Kaynakları yönet" }).tap();
@@ -137,7 +137,7 @@ test("student opens the study plan and goes to the course sources", async ({
   await expectFitsPhone(page);
   await step.tap();
   await expect(page).toHaveURL(/\/ogrenci\/kaynaklar\?course=chem-10$/);
-  await expect(page.getByText(bookName)).toBeVisible();
+  await expect(page.getByTitle(bookName)).toBeVisible();
 
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(

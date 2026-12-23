@@ -121,6 +121,9 @@ export const tr = {
     score: "Puanın",
     answer: "Yanıtın",
     blank: "Boş",
+    right: "Doğru",
+    wrong: "Yanlış",
+    pendingCount: (count: number) => count + " bekleyen sınav",
     correct: "Doğru yanıt",
     submissionError:
       "Sonuç doğrulanamadı. Kayıtlı sonucu kontrol etmek için sınavı yeniden aç.",
