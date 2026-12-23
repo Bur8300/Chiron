@@ -381,9 +381,10 @@ The table counts test IDs, not pytest cases. An ID passes when all of its cases 
 | Code base | Run | Covered lines | Measurable lines | Line coverage |
 |---|---|---:|---:|---:|
 | Backend `app` | RUN-11 | 5,460 | 5,605 | 97.41% |
-| Frontend `src` | RUN-12 | — | — | 87.05% |
+| Frontend `src` | RUN-12 | 1,002 | 1,151 | 87.05% |
+| **Total** | | **6,462** | **6,756** | **95.65%** |
 
-The full reports are artifacts of run 51145580425. The CI log gives only the percentage of the frontend, so the table has no total. `NFR-22` applies to the backend, which is above 80%. CI fails the backend job below 80% (`fail_under = 80`). CI shows 96.52%, because it also counts branches.
+The full reports are artifacts of run 51145580425. The total comes from the sums of the lines. `NFR-22` applies to the backend, which is above 80%. CI fails the backend job below 80% (`fail_under = 80`). CI shows 96.52%, because it also counts branches.
 
 ### 4.2 Test Execution Results
 
