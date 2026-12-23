@@ -41,6 +41,7 @@ def questions(count: int = 8, passage_ref: str | None = None, topic_ref: str | N
                 "text": f"Soru {n}: Atom ve bağlar hakkında hangisi doğrudur?",
                 "topic_ref": topic_ref or f"T{n % 2 + 1}",
                 "passage_ref": passage_ref or f"P{n % PASSAGE_COUNT + 1}",
+                "difficulty": ("easy", "medium", "hard")[n % 3],
                 "options": [
                     {"text": f"Doğru cevap {n}", "is_correct": True},
                     {"text": f"Yanlış cevap {n}a", "is_correct": False},

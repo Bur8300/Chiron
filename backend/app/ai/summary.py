@@ -47,6 +47,7 @@ from app.db.models import (
     SummaryTopic,
     Topic,
     Unit,
+    User,
 )
 from app.db.session import session_factory
 from app.services.deletion import record_files
@@ -92,6 +93,7 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
         if summary is None:
             return  # The student deleted the account while the job waited.
         course = await session.get(Course, summary.course_id)
+        owner_role = await session.scalar(select(User.role).where(User.id == job.user_id))
         sources = list(
             await session.scalars(
                 select(Source)
@@ -133,6 +135,7 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
         raise _error("topics_not_found")
     by_index = {passage.index: passage for passage in passages}
     used = {passage.source_id for passage in passages}
+    purpose = "teacher_summary" if owner_role == "teacher" else "summary"
 
     def parse(text: str) -> SummaryContent:
         try:
@@ -149,7 +152,7 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
         topics=topics,
         custom_prompt=summary.custom_prompt,
     )
-    answer = await _ask(job, course.id, messages, deadline)
+    answer = await _ask(job, purpose, course.id, messages, deadline)
     try:
         content = parse(answer.text)
     except InvalidSummary as error:
@@ -157,7 +160,7 @@ async def run_summary(job: Job, deadline: datetime | None) -> None:
             raise _error("invalid_ai_output") from error
         log.warning("Summary job %s: invalid answer, one corrective request.", job.id)
         messages += correction_message(answer.text, str(error)[:500])
-        answer = await _ask(job, course.id, messages, deadline)
+        answer = await _ask(job, purpose, course.id, messages, deadline)
         try:
             content = parse(answer.text)
         except InvalidSummary as second:
@@ -197,10 +200,22 @@ async def _search(
         raise _error("ai_unavailable") from error
 
 
-async def _ask(job: Job, course_id: uuid.UUID, messages: list[dict], deadline: datetime) -> Answer:
+async def _ask(
+    job: Job,
+    purpose: str,
+    course_id: uuid.UUID,
+    messages: list[dict],
+    deadline: datetime,
+) -> Answer:
     try:
         return await ai_gateway.get_gateway().complete(
-            job.user_id, "summary", messages, deadline, job.id, course_id
+            job.user_id,
+            purpose,
+            messages,
+            deadline,
+            job.id,
+            course_id,
+            response_format={"type": "json_object"} if purpose == "teacher_summary" else None,
         )
     except TokenLimitReached as error:
         raise _error("token_limit_reached") from error
