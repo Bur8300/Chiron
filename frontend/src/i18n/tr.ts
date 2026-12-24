@@ -309,6 +309,45 @@ export const tr = {
     noteNotFound: "Seçilen hafta için öğrencinin çalışma planı bulunamadı.",
     noteRequired: "Not metni boş olamaz.",
   },
+  accessCodes: {
+    open: "Kod üret",
+    openBulk: "Toplu aktivasyon kodu üret",
+    title: "Tek kullanımlık kod",
+    bulkTitle: "Toplu aktivasyon kodu",
+    allStudents: "Tüm öğrenciler",
+    allTeachers: "Tüm öğretmenler",
+    people: (count: number) => count + " kişi",
+    purpose: "Kod türü",
+    purposes: {
+      activation: "Aktivasyon (ilk giriş)",
+      password_reset: "Şifre sıfırlama",
+    },
+    note: "Yeni kod üretilince aynı türdeki kullanılmamış eski kodlar geçersiz olur.",
+    bulkNote:
+      "Yalnızca henüz etkinleştirilmemiş hesaplara kod üretilir. Bu hesapların kullanılmamış eski kodları geçersiz olur.",
+    issue: "Kodu üret",
+    issueBulk: "Kodları üret",
+    issuing: "Üretiliyor…",
+    issued: (count: number, total: number) =>
+      `Kod üretilen: ${count} / ${total} kişi.` +
+      (count < total ? " Etkin hesaplara aktivasyon kodu üretilmez." : ""),
+    once: (print: boolean) =>
+      "Kodlar yalnızca şimdi gösterilir. Pencereyi kapatmadan kopyala" +
+      (print ? " veya yazdır." : "."),
+    empty: "Bu listede etkinleştirilmeyi bekleyen hesap yok.",
+    person: "Ad soyad",
+    portalId: "Portal kimliği",
+    code: "Kod",
+    expires: (date: string) => "Son kullanım: " + date,
+    copy: "Kopyala",
+    copied: "Kopyalandı",
+    copyFailed: (print: boolean) =>
+      "Kopyalanamadı. Kodları elle not al" + (print ? " veya yazdır." : "."),
+    print: "Yazdır",
+    close: "Kapat",
+    error: "Kod üretilemedi. Tekrar dene.",
+    unknown: "Yanıt alınamadı. Tekrar denersen önceki kodlar geçersiz olur.",
+  },
   analytics: {
     adminDescription: "Ders, sınıf, kullanım amacı ve role göre yapay zekâ token kullanımı.",
     teacherDescription: (subject: string) =>

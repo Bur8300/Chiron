@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
+import { AccessCodeDialog, type CodeTarget } from "../components/AccessCodeDialog";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
 import { MentorSection, type MentorModal } from "./mentor/MentorSection";
@@ -156,6 +157,7 @@ export function DashboardPage() {
   const [filter, setFilter] = useState("");
   const [active, setActive] = useState("");
   const [mentorModal, setMentorModal] = useState<MentorModal>(null);
+  const [codes, setCodes] = useState<CodeTarget>();
   const returnTo = useRef("");
   useEffect(() => {
     const controller = new AbortController();
@@ -227,6 +229,9 @@ export function DashboardPage() {
           onClose={() => setMentorModal(null)}
         />
       )}
+      {codes && (
+        <AccessCodeDialog target={codes} onClose={() => setCodes(undefined)} />
+      )}
       {active && (
         <Detail
           id={active}
@@ -280,6 +285,20 @@ export function DashboardPage() {
                   ))}
                 </select>
               </label>
+              <button
+                type="button"
+                className="choice self-end"
+                disabled={!members.length}
+                onClick={() =>
+                  setCodes({
+                    kind: "group",
+                    ids: members.map((row) => row.student.id),
+                    name: group || tr.accessCodes.allStudents,
+                  })
+                }
+              >
+                {tr.accessCodes.openBulk}
+              </button>
             </div>
           </div>
           {rows.length ? (
@@ -305,6 +324,7 @@ export function DashboardPage() {
                   <tr key={student.id}>
                     <th scope="row" className="py-3 pr-2 sm:p-3">
                       <button
+                        id={"student-" + student.id}
                         className="min-h-11 cursor-pointer text-left font-bold text-(--primary-dark) hover:underline"
                         ref={(button) => {
                           if (button && returnTo.current === student.id) {
@@ -324,6 +344,20 @@ export function DashboardPage() {
                       <span className="block font-normal text-(--muted)">
                         {student.class_name || copy.unclassified}
                       </span>
+                      <button
+                        type="button"
+                        className="text-button min-h-11 text-sm"
+                        aria-describedby={"student-" + student.id}
+                        onClick={() =>
+                          setCodes({
+                            kind: "user",
+                            id: student.id,
+                            name: student.full_name,
+                          })
+                        }
+                      >
+                        {tr.accessCodes.open}
+                      </button>
                     </th>
                     <td className="px-2 py-5 sm:px-3">
                       <Topics topics={topics} />

@@ -44,5 +44,23 @@ The teacher view and the table view follow the HTML prototype of the same packag
 
 ## Limits
 
-This issue covers the two read-only dashboards. Account and assignment changes use a separate route.
+The dashboards show data only. The exception is the one-time codes in the next section. Account and assignment changes use a separate route.
 See the [validation record](../testing/dashboard-pages.md) for integration checks.
+
+## One-time codes (FR-02, UI-08, UI-09, #195)
+
+Teachers and administrators issue one-time codes in a dialog (`AccessCodeDialog.tsx`).
+
+| Page | Button | Codes for |
+|---|---|---|
+| Student dashboard | `Kod üret` in each row | One student: activation or password reset |
+| Student dashboard | `Toplu aktivasyon kodu üret` | The students of the selected class. With no class filter, all students. The subject filter of the administrator has no effect, because it hides students without results |
+| Accounts | `Kod üret` for each person | One student or teacher: activation or password reset |
+| Accounts | `Toplu aktivasyon kodu üret` | All students or all teachers, as in the selected tab |
+
+- **Confirmation:** the dialog sends the request only after `Kodu üret`, because a new code stops the unused codes of the same purpose.
+- **Purpose:** the lists of the API do not show if an account is active. So the user selects the purpose. For the wrong purpose, the dialog shows the message of the API (`409`).
+- **Class:** the page sends `user_ids` and not `class_id`, because the student list has only the name of the class. The API leaves out active accounts and persons outside the scope of the caller (FR-07). The dialog shows the number of codes and the number of persons.
+- **Request:** the dialog stays open until the answer arrives. The server makes the codes also when the user leaves, and the old codes stop. After 60 seconds without an answer, the dialog shows a message and the user can close it.
+- **Codes:** the API shows a code only once. The codes stay only in the memory of the dialog, and they are gone after `Kapat`. Escape and the back button of the phone do not close the dialog when it shows codes. The user can copy or print them.
+- **Print:** the printed page has the title, the name of the group or person, the names, the portal IDs, the codes, the purpose and the end time of the codes. It does not have the rest of the page. The native application has no `Yazdır` button, because its WebView does not support `window.print()`.
