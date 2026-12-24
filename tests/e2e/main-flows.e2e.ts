@@ -182,6 +182,20 @@ test("the student sees the weekly plan of the worker (UC-08, UC-12)", async ({ p
   await expect(
     page.getByRole("heading", { name: "Kimyasal Tepkimelerde Hesaplamalar" }),
   ).toBeVisible();
+
+  await test.step("the student can save and undo step completion (FR-47)", async () => {
+    const step = topic.getByRole("checkbox", { name: /Mol Kavramı konusunu tekrar et/ });
+    await expect(step).not.toBeChecked();
+    await step.click();
+    await expect(step).toBeChecked();
+    await page.reload();
+    await expect(step).toBeChecked();
+    await step.click();
+    await expect(step).not.toBeChecked();
+    await page.reload();
+    await expect(step).toBeVisible();
+    await expect(step).not.toBeChecked();
+  });
 });
 
 test("the teacher sees the results and the token usage of the student (UC-09)", async ({ page }) => {
