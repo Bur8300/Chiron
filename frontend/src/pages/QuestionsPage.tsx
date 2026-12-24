@@ -95,29 +95,31 @@ function CourseQuestions({
   const [switching, setSwitching] = useState(false);
   const [legacy, setLegacy] = useState(false);
   const rail = useRef<HTMLDialogElement>(null);
-  const end = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState(0);
   const thread = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const column = thread.current;
-    if (!opened || !column || !current || typeof ResizeObserver === "undefined")
-      return;
-    // Markdown and fonts can change the height after the conversation opens.
+    if (!opened || !column || typeof ResizeObserver === "undefined") return;
+    // Markdown, fonts and a new answer can change the height. Show the end above the question box.
     const observer = new ResizeObserver(() => {
       if (column.getBoundingClientRect().bottom > window.innerHeight)
         column.scrollIntoView({ block: "end" });
     });
-    const stop = () => observer.disconnect();
     observer.observe(column);
-    const events = ["wheel", "pointerdown", "touchstart", "keydown"];
-    events.forEach((event) =>
-      window.addEventListener(event, stop, { passive: true }),
-    );
-    return () => {
-      stop();
-      events.forEach((event) => window.removeEventListener(event, stop));
+    // Stop when the student scrolls up, away from the end. A tap or a key press does not stop it.
+    let last = window.scrollY;
+    const onScroll = () => {
+      const up = window.scrollY < last;
+      last = window.scrollY;
+      if (up && column.getBoundingClientRect().bottom > window.innerHeight + 1)
+        observer.disconnect();
     };
-  }, [opened, current]);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [opened]);
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
     if (mobileOpen)
@@ -245,6 +247,7 @@ function CourseQuestions({
   async function more() {
     const signal = active.current?.signal;
     if (!cursor || !signal || signal.aborted || older === "loading") return;
+    setOpened(0); // The student reads the start of the conversation now.
     setOlder("loading");
     try {
       const { data } = current
@@ -281,6 +284,7 @@ function CourseQuestions({
     if (disabled || !signal || signal.aborted) return;
     setError("");
     setPartial("");
+    setOpened((n) => n + 1);
     try {
       for await (const event of api.askQuestion(
         course,
@@ -310,9 +314,6 @@ function CourseQuestions({
               })
               .catch(() => {});
           }
-          requestAnimationFrame(() =>
-            end.current?.scrollIntoView?.({ block: "nearest" }),
-          );
           setAnswers((list) => [
             answer,
             ...list.filter((a) => a.id !== answer.id),
@@ -557,7 +558,6 @@ function CourseQuestions({
             {partial}
           </div>
         )}
-        <div ref={end} />
         <form
           className="sticky bottom-[calc(0.5rem+var(--inset-bottom))] min-w-0 rounded-3xl border border-(--border) bg-white p-4 shadow-sm focus-within:border-(--primary) sm:p-5"
           onSubmit={(e) => {

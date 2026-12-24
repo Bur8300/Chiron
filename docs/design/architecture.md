@@ -174,7 +174,7 @@ UC-02 E1 applies only when an administrator moves a student to a teacher: the te
 | FR-08 | `PUT /admin/students/{id}/teacher`, `PUT /admin/students/{id}/administrator`, `PUT /admin/teachers/{id}/administrator` |
 | FR-09 | `DELETE /admin/users/{id}` |
 | FR-10 | `GET /courses`, `GET /courses/{id}` |
-| FR-11 | `POST /auth/login` (reads grades), `GET /grades` |
+| FR-11 | `POST /auth/login` (reads grades) |
 | FR-12 | `POST /admin/imports` |
 | FR-13 to FR-15 | `POST /courses/{id}/sources` |
 | FR-16 | `GET /sources/{id}` (status) |

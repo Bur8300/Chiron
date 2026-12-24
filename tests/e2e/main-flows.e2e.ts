@@ -79,6 +79,8 @@ test("the administrator activates the account and imports the portal (UC-01, UC-
   await expect(page.getByText("İçe aktarma tamamlandı")).toBeVisible(job);
 });
 
+const monthlyUsage = /Aylık token kullanımı · [1-9][\d.]* \/ [1-9][\d.]*/;
+
 test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", async ({ page }) => {
   const pdf = await coursePdf(page);
   await activate(page, "OGR-1001", await activationCode(page, "Elif Aksoy", "Öğrenciler"));
@@ -103,6 +105,8 @@ test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", asyn
     await page.getByLabel("Sorun", { exact: true }).fill("Avogadro sayısı kaç taneciktir?");
     await page.getByRole("button", { name: "Gönder", exact: true }).click();
     await expect(page.getByText(avogadro)).toBeVisible({ timeout: 30_000 });
+    // The answer used tokens, so the quota bar is not at 0 (FR-37).
+    await expect(page.getByText(monthlyUsage)).toBeVisible();
     await page.getByRole("button", { name: /Sayfa 2/ }).click();
     await expect(page.getByText(/İtalyan bilim insanı Amedeo Avogadro/)).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Kapat" }).click();
@@ -156,6 +160,7 @@ test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", asyn
 
   await test.step("the work is still there after a new login", async () => {
     await page.goto("/hesabim");
+    await expect(page.getByText(monthlyUsage)).toBeVisible();
     await page.getByRole("button", { name: "Çıkış yap", exact: true }).click();
     await login(page, "OGR-1001");
     await expect(page).toHaveURL(/\/ogrenci\/dersler$/);

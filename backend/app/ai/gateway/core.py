@@ -62,6 +62,15 @@ class Answer:
     completion_tokens: int
 
 
+@dataclass(frozen=True)
+class MonthlyUsage:
+    """The tokens of a student in the current month, and the monthly limit (FR-37)."""
+
+    used_tokens: int
+    limit_tokens: int
+    resets_at: datetime
+
+
 class _Failure(enum.Enum):
     TRANSIENT = "transient"  # 429, 5xx, connection error, invalid answer: one retry
     TIMEOUT = "timeout"  # next provider at once
@@ -366,6 +375,15 @@ class Gateway:
         `stream` and `complete` check the limits again.
         """
         await self._check_limits(student_id)
+
+    async def monthly_usage(self, student_id: uuid.UUID) -> MonthlyUsage:
+        """The same month and the same limit as `check_limits` (contract `getMyTokenUsage`)."""
+        start, end = month_window(self._clock(), self.settings.timezone)
+        return MonthlyUsage(
+            used_tokens=await self._store.student_tokens_since(student_id, start),
+            limit_tokens=self.settings.monthly_token_limit,
+            resets_at=end,
+        )
 
     async def _check_limits(self, student_id: uuid.UUID) -> None:
         """Section 5.2: the monthly and the daily limit of the student, before the request."""

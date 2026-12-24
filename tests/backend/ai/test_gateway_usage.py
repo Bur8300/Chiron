@@ -353,3 +353,20 @@ def test_evren_usage_under_80_percent_writes_no_warning(harness, caplog):
         job(harness)
 
     assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
+# ------------------------------------------------- usage for the student (section 5.2, FR-37)
+
+
+def test_the_monthly_usage_has_the_tokens_the_limit_and_the_reset_time(harness):
+    harness.store.add(900, at=MONTH_START - timedelta(seconds=1))
+    harness.store.add(100, at=MONTH_START)
+    harness.store.add(20, at=START)
+    harness.store.add(500, at=START, student_id=TEACHER)
+
+    usage = run(harness.gateway.monthly_usage(STUDENT))
+
+    assert usage.used_tokens == 120
+    assert usage.limit_tokens == harness.gateway.settings.monthly_token_limit
+    assert usage.resets_at == NEXT_MONTH
+    assert harness.client.called() == []

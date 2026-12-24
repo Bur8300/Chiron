@@ -365,28 +365,6 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /api/v1/grades:
-    get:
-      tags: [courses]
-      summary: Get the per-topic grades of the student
-      description: |
-        The grades are the ones read from the portal at the last login or weekly planning run (FR-11).
-        `updated_at` shows when the API read them (UC-01 E3).
-      operationId: getMyGrades
-      x-roles: [student]
-      x-access: self
-      responses:
-        "200":
-          description: Per-topic grades.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/GradeList"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
   # ---------------------------------------------------------------- sources
   /api/v1/courses/{course_id}/sources:
     parameters:
@@ -2451,32 +2429,6 @@ components:
           format: uuid
         name:
           type: string
-    GradeList:
-      type: object
-      required: [updated_at, grades]
-      properties:
-        updated_at:
-          type: [string, "null"]
-          format: date-time
-          description: When the API read the grades from the portal. `null` if it never read them.
-        grades:
-          type: array
-          items:
-            $ref: "#/components/schemas/TopicGrade"
-    TopicGrade:
-      type: object
-      required: [topic, course_id, success_rate]
-      properties:
-        topic:
-          $ref: "#/components/schemas/Topic"
-        course_id:
-          type: string
-          format: uuid
-        success_rate:
-          type: number
-          minimum: 0
-          maximum: 100
-          description: Success rate in percent (FR-27).
 
     # ---------------- sources
     SourceFormat:

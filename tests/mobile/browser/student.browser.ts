@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { bookName, passageText, uploadName } from "./mockApi";
 import { expect, expectFitsPhone, openFromMenu, test } from "./phone";
 
@@ -70,6 +71,72 @@ test("student asks a question and opens the cited passage", async ({
   await expectFitsPhone(page);
   await page.getByRole("button", { name: "Kapat" }).tap();
   await expect(page.getByText(passageText)).toBeHidden();
+});
+
+test("a new answer is above the question box in a long conversation", async ({
+  page,
+  api,
+}) => {
+  api.signIn("student");
+  await page.goto("/ogrenci/soru-cevap");
+  await page.getByRole("button", { name: /^Kaynaklar ·/ }).tap();
+  await page
+    .getByRole("combobox", { name: "Ders", exact: true })
+    .selectOption("chem-10");
+  const question = page.locator("#question-text");
+  const send = page.getByRole("button", { name: "Gönder", exact: true });
+  const answers = page.getByRole("article");
+  const aboveTheBox = (locator: Locator) =>
+    expect
+      .poll(() =>
+        locator.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const form = document.querySelector("form.sticky")!;
+          return box.top >= 0 && box.bottom <= form.getBoundingClientRect().top;
+        }),
+      )
+      .toBe(true);
+
+  for (let count = 1; count <= 4; count++) {
+    await question.fill(`Mol nedir? (${count})`);
+    await send.tap();
+    await expect(answers).toHaveCount(count);
+    await expect(answers.last()).toContainText(`Mol nedir? (${count})`);
+    await aboveTheBox(answers.last().getByText("Mol, madde miktarının birimidir"));
+  }
+
+  // Enter sends the question too. This key press must not stop the scroll.
+  await question.fill("Mol nedir? (5)");
+  await question.press("Enter");
+  await expect(answers).toHaveCount(5);
+  await aboveTheBox(answers.last().getByText("Mol, madde miktarının birimidir"));
+
+  // The student also sees that the answer is on the way. A tap does not stop the scroll.
+  let answer = () => {};
+  await page.route("**/courses/*/questions", async (route) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    await route.fallback();
+  });
+  const pending = page.getByText("Yanıt hazırlanıyor");
+  await question.fill("Mol nedir? (6)");
+  await send.tap();
+  await aboveTheBox(pending);
+  await pending.tap();
+  answer();
+  await expect(answers).toHaveCount(6);
+  await expect(answers.last()).toContainText("Mol nedir? (6)");
+  await aboveTheBox(answers.last().getByText("Mol, madde miktarının birimidir"));
+
+  // The page does not move when the student scrolled up to read an earlier answer.
+  await question.fill("Mol nedir? (7)");
+  await send.tap();
+  await aboveTheBox(pending);
+  await page.evaluate(() => window.scrollTo(0, 100));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(100);
+  answer();
+  await expect(answers).toHaveCount(7);
+  await expect(question).toBeEnabled();
+  expect(await page.evaluate(() => window.scrollY)).toBe(100);
 });
 
 test("student creates a summary and downloads the PDF", async ({

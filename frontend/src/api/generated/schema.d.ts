@@ -236,27 +236,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/grades": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get the per-topic grades of the student
-         * @description The grades are the ones read from the portal at the last login or weekly planning run (FR-11).
-         *     `updated_at` shows when the API read them (UC-01 E3).
-         */
-        get: operations["getMyGrades"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/courses/{course_id}/sources": {
         parameters: {
             query?: never;
@@ -1375,21 +1354,6 @@ export interface components {
             id: string;
             name: string;
         };
-        GradeList: {
-            /**
-             * Format: date-time
-             * @description When the API read the grades from the portal. `null` if it never read them.
-             */
-            updated_at: string | null;
-            grades: components["schemas"]["TopicGrade"][];
-        };
-        TopicGrade: {
-            topic: components["schemas"]["Topic"];
-            /** Format: uuid */
-            course_id: string;
-            /** @description Success rate in percent (FR-27). */
-            success_rate: number;
-        };
         /** @enum {string} */
         SourceFormat: "pdf" | "docx" | "pptx";
         Source: {
@@ -2391,28 +2355,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-        };
-    };
-    getMyGrades: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Per-topic grades. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GradeList"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
         };
     };
     listSources: {
