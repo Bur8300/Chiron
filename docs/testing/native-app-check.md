@@ -6,7 +6,7 @@
 | Requirements | FR-38, FR-39, FR-40, FR-41, NFR-16; use case UC-13 |
 | Android | Metin Furkan Amarat |
 | iOS | Hasan Yalçın Arıkanoğlu |
-| Status | **In progress.** iOS check completed on 24.12.2026 (`#104`); Android check pending. |
+| Status | **Completed.** iOS check (`#104`) and Android check (`#93`) completed on 24.12.2026. |
 
 ## Before the check
 
@@ -41,21 +41,27 @@ Write "Passed", "Failed" or "Not run" for each step. Open an issue for each fail
 
 | Step | Android | iOS |
 |---|---|---|
-| Phone and system version | | iPhone 15, iOS 27.2.1 |
-| Android System WebView version (NFR-16: Chrome 111 or later) | | Not applicable |
-| Commit and date | | `aea50eb` + iOS UI fixes (this branch), 24.12.2026 |
-| 1 | Not run | Passed |
-| 2 | Not run | Passed |
-| 3 | Not run | Passed |
-| 4 | Not run | Passed |
-| 5 | Not run | Passed |
-| 6 | Not run | Passed |
-| 7 | Not run | Passed |
-| 8 | Not run | Does not apply |
-| 9 | Not run | Passed |
-| 10 | Not run | Passed |
-| 11 | Not run | Passed |
-| 12 | Not run | Passed |
+| Phone and system version | Samsung Galaxy M31, Android 12 | iPhone 15, iOS 27.2.1 |
+| Android System WebView version (NFR-16: Chrome 111 or later) | 159 | Not applicable |
+| Commit and date | `139ad6d` (PR #246), 24.12.2026 | `aea50eb` + iOS UI fixes (this branch), 24.12.2026 |
+| 1 | Passed | Passed |
+| 2 | Passed | Passed |
+| 3 | Passed | Passed |
+| 4 | Passed | Passed |
+| 5 | Passed | Passed |
+| 6 | Passed | Passed |
+| 7 | Passed | Passed |
+| 8 | Passed | Does not apply |
+| 9 | Passed | Passed |
+| 10 | Passed | Passed |
+| 11 | Passed | Passed |
+| 12 | Passed | Passed |
+
+### Android notes (24.12.2026)
+
+- Tested with the mock accounts `OGR-1027` (student) and `OGT-2004` (teacher). They belong to different administrators.
+- The one-time code dialog of PR #247 was also checked: there is no `Yazdır` button, the back button does not close the dialog, and `Kopyala` copies the name, the portal ID and the code.
+- No problems were found.
 
 ### iOS notes (24.12.2026)
 
