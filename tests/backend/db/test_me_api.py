@@ -5,11 +5,14 @@ WBS-2.2 has the tests of the full access matrix.
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.ai.gateway.usage import month_window
 from app.api.deps import get_own_course
 from app.api.problems import ProblemError
 from app.db.models import User
@@ -17,6 +20,7 @@ from app.db.session import session_factory
 from app.main import app
 from app.services.auth.sessions import create_access_token
 from code_factory import add_code
+from generation_fakes import use_fake_gateway
 
 SUBJECT = "00000000-0000-0000-0000-000000000001"
 CLASS = "00000000-0000-0000-0000-000000000002"
@@ -152,6 +156,44 @@ def test_a_teacher_has_no_own_course(db) -> None:
     with pytest.raises(ProblemError) as error:
         own_course(TEACHER, COURSE)
     assert error.value.status == 404
+
+
+# ---------------------------------------------------------------- token usage (FR-37, #252)
+
+
+def add_usage(db, student: str, tokens: int, at: datetime) -> None:
+    db(
+        "INSERT INTO token_usage (id, student_id, purpose, provider, model, prompt_tokens, "
+        "completion_tokens, cost_usd, created_at) VALUES "
+        f"('{uuid.uuid4()}', '{student}', 'question', 'evren', 'test', {tokens - 10}, 10, 0, "
+        f"'{at.isoformat()}')"
+    )
+
+
+def test_a_student_sees_the_own_token_usage_of_this_month(
+    client, db, monkeypatch, fake_llm
+) -> None:
+    use_fake_gateway(monkeypatch, fake_llm, monthly_limit=1000)
+    start, end = month_window(datetime.now(UTC), ZoneInfo("Europe/Istanbul"))
+    add_usage(db, STUDENT, 400, start - timedelta(seconds=1))
+    add_usage(db, STUDENT, 100, start)
+    add_usage(db, STUDENT, 50, datetime.now(UTC))
+    add_usage(db, NO_CLASS, 300, datetime.now(UTC))
+
+    response = client.get("/api/v1/me/token-usage", headers=bearer(STUDENT))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["used_tokens"], body["limit_tokens"]) == (150, 1000)
+    assert datetime.fromisoformat(body["resets_at"]) == end
+
+
+def test_only_a_student_reads_the_own_token_usage(client) -> None:
+    assert_unauthorized(client.get("/api/v1/me/token-usage"))
+    for user, role in ((TEACHER, "teacher"), (ADMIN, "administrator")):
+        response = client.get("/api/v1/me/token-usage", headers=bearer(user, role))
+        assert response.status_code == 403
+        assert response.json()["code"] == "forbidden"
 
 
 # ---------------------------------------------------------------- shutdown (#222)

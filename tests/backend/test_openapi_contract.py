@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -480,3 +481,19 @@ def test_token_analytics_has_the_filters_and_class_averages(contract: dict) -> N
     assert "by_class" in report["required"]
     by_class = report["properties"]["by_class"]["items"]
     assert {"class_id", "class_name", "average_tokens"} <= set(by_class["required"])
+
+
+def test_the_backend_has_the_operations_of_the_contract(contract: dict) -> None:
+    """A page can call each endpoint of the contract, so no endpoint may be missing (#252)."""
+
+    def route(method: str, path: str) -> tuple[str, str]:
+        return method, re.sub(r"\{[^}]+\}", "{}", path)
+
+    expected = {route(method, path) for path, method, _ in operations(contract)}
+    actual = {
+        route(method, path)
+        for path, item in app.openapi()["paths"].items()
+        for method in item
+        if method in HTTP_METHODS
+    }
+    assert actual == expected

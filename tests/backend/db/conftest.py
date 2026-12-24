@@ -10,6 +10,8 @@ import pytest
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
+from app.ai.gateway import get_gateway
+
 BACKEND_DIR = Path(__file__).resolve().parents[3] / "backend"
 
 
@@ -90,9 +92,12 @@ def app_database(database_url: str, alembic_config: Config, monkeypatch: pytest.
     command.upgrade(alembic_config, "head")
     monkeypatch.setenv("DATABASE_URL", database_url)
     # The engine is cached and belongs to one event loop. Each test starts a new one.
+    # The gateway is cached too, and it keeps the engine for the token usage.
     session_factory.cache_clear()
+    get_gateway.cache_clear()
     yield database_url
     session_factory.cache_clear()
+    get_gateway.cache_clear()
 
 
 @pytest.fixture
