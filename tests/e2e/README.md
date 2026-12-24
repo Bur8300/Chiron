@@ -10,7 +10,7 @@ Only EVREN is a fake (`fake_evren.py`). The real EVREN can refuse a request with
 |---|---|
 | The administrator activates the account and imports the portal | UC-01, UC-02 |
 | The student uploads a PDF, asks questions, downloads a summary and solves a quiz | UC-01, UC-03 to UC-07 |
-| The student sees the weekly plan of the worker | UC-08, UC-12 |
+| The student opens the weekly plan, completes a step and undoes it after a reload (FR-47) | UC-08, UC-12 |
 | The teacher sees the results and the token usage of the student | UC-09 |
 | The administrator changes the teacher of the student, and only the new teacher has access | UC-02, UC-09 |
 
@@ -35,6 +35,6 @@ CI runs the tests in the `image` job.
 
 ## Not in these tests
 
-- **Pages that are not built:** the source upload and the plan note of the teacher, the ticks of the plan steps (#195) and the conversations (#192). Add each flow in the PR of its page.
+- **Other flows:** Teacher source sharing and plan notes (#195) still need full system tests. The student test reopens a saved conversation (#192). It does not test follow-up questions in the same conversation.
 - **The native application:** see the [phone check](../../docs/testing/native-app-check.md).
 - **Phone screens:** `tests/mobile/browser/` checks them with a mocked API.
