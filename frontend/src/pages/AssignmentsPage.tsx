@@ -57,7 +57,8 @@ export function AssignmentsPage() {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [api, job]);
+    // A failed check stops here. `reload` changes `attempt`, and this starts the check again.
+  }, [api, job, attempt]);
   useEffect(() => {
     if (!confirm) return;
     return registerBackHandler(() => {

@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-function mount() {
+function mount(answer?: (r: Request) => Response | undefined) {
   const writes: Request[] = [];
   vi.stubGlobal("scrollTo", vi.fn());
   const fetch = vi.fn(async (r: Request) => {
@@ -42,6 +42,8 @@ function mount() {
         full_name: "Test",
         portal_id: "mock",
       });
+    const answered = answer?.(r);
+    if (answered) return answered;
     if (r.method !== "GET") {
       writes.push(r);
       return new Response(null, { status: 204 });
@@ -81,6 +83,29 @@ test("account deletion requires named confirmation and can be cancelled", async 
   await screen.findByText("Hesap silindi.");
   expect(writes[0].method).toBe("DELETE");
 });
+test("the import check starts again after a failed request", async () => {
+  const job = { id: "j", type: "portal_import", created_at: "2026-12-24T09:00:00Z" };
+  let checks = 0;
+  mount((r) => {
+    if (r.url.endsWith("/admin/imports"))
+      return Response.json({ ...job, status: "waiting" }, { status: 202 });
+    if (!r.url.endsWith("/jobs/j")) return undefined;
+    checks += 1;
+    return checks === 1
+      ? new Response(null, { status: 503 })
+      : Response.json({ ...job, status: "done" });
+  });
+  const start = await screen.findByRole<HTMLButtonElement>("button", {
+    name: "Portaldan yeni hesapları al",
+  });
+  await userEvent.click(start);
+  // The page asks for the job every 2 seconds.
+  await screen.findByRole("alert", {}, { timeout: 4000 });
+  expect(start.disabled).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Listeyi yenile" }));
+  await screen.findByText("İçe aktarma tamamlandı", {}, { timeout: 4000 });
+  expect(start.disabled).toBe(false);
+}, 10_000);
 test("teacher transfer warns that the students remain", async () => {
   const writes = mount();
   await userEvent.click(

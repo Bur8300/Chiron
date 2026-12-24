@@ -588,7 +588,7 @@ paths:
         - `answer.citations` (one): `{"citations": [Citation]}`.
         - `answer.done` (one): the full `QuestionAnswer`. The API saves it in the history (FR-20).
         - `error` (instead of the events above, at any point): a `Problem`. It is the last event, and the API does not save the question.
-          The codes are `ai_unavailable`, `token_limit_reached`, `source_not_found` (a selected source was deleted during the answer) and `internal_error`.
+          The codes are `ai_unavailable`, `token_limit_reached`, `source_not_found` (a selected source was deleted during the answer), `not_found` (the conversation was deleted during the answer) and `internal_error`.
 
         If no passage fits the question, the stream has one `answer.done` event
         with `has_answer: false` and no LLM request is sent (FR-19).
