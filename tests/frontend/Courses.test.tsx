@@ -65,6 +65,10 @@ test("course detail lists topics and preserves the course on the source page", a
   );
   await userEvent.click(await screen.findByRole("button", { name: /Kimya/ }));
   await screen.findByText("Mol");
+  // The page breaks long words anywhere, so the number needs a fixed width ("01", not "0" and "1").
+  const number = screen.getByText("01");
+  expect(number.classList.contains("shrink-0")).toBe(true);
+  expect(number.classList.contains("whitespace-nowrap")).toBe(true);
   await userEvent.click(screen.getByRole("link", { name: /Kaynakları yönet/ }));
   await screen.findByLabelText("Dosya seç");
   expect((screen.getByLabelText("Ders") as HTMLSelectElement).value).toBe("b");
@@ -183,4 +187,17 @@ test("teacher sources are separate and cannot be downloaded or deleted", async (
   await screen.findByText("Ders.pdf");
   expect(screen.queryByText("kitap.pdf")).toBeNull();
   expect(screen.queryByRole("button", { name: /^(İndir|Sil)$/ })).toBeNull();
+});
+test("each source tab has its own text when it is empty", async () => {
+  mount(() => Response.json([]));
+  await screen.findByText("Bu derse henüz kaynak yüklemedin.");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Öğretmen kaynakları" }),
+  );
+  await screen.findByText("Öğretmenin bu derse henüz kaynak paylaşmadı.");
+  expect(screen.queryByText("Bu derse henüz kaynak yüklemedin.")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Kendi kaynaklarım" }),
+  );
+  await screen.findByText("Bu derse henüz kaynak yüklemedin.");
 });

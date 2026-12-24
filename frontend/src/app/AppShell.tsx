@@ -62,7 +62,7 @@ export function AppShell({ role }: { role: Role }) {
 
   return (
     <div
-      className="app-shell min-h-dvh"
+      className="app-shell min-h-[calc(100dvh-var(--inset-top))]"
       onKeyDown={(event) => {
         if (event.key === "Escape" && menuOpen) closeMenu();
       }}

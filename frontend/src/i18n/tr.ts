@@ -61,6 +61,7 @@ export const tr = {
     manage: "Kaynakları yönet",
     files: "Ders kaynakları",
     noFiles: "Bu derse henüz kaynak yüklemedin.",
+    noSharedFiles: "Öğretmenin bu derse henüz kaynak paylaşmadı.",
     pick: "Dosya seç",
     upload: "Yükle",
     uploading: "Yükleniyor…",

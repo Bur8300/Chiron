@@ -35,6 +35,12 @@
   --brand-hover: #B03E28;
   --gutter: 48px;
   --feedback-duration: 160ms;
+  /* Not zero only in the iOS application (coverIosScreen in mobile/platform.ts). */
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
+  scroll-padding-top: var(--inset-top);
 }
 * {
   box-sizing: border-box;
@@ -42,6 +48,19 @@
 body {
   margin: 0;
   min-width: 320px;
+  padding: var(--inset-top) var(--inset-right) 0 var(--inset-left);
+}
+/* The page scrolls behind this strip and not behind the clock and the Dynamic Island. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: var(--inset-top);
+  background: var(--canvas);
+}
+body:has(.sidebar)::before {
+  background: var(--surface);
 }
 a {
   color: inherit;
@@ -104,9 +123,9 @@ p {
 }
 .skip-link {
   position: fixed;
-  top: 12px;
-  left: 12px;
-  transform: translateY(-180%);
+  top: calc(12px + var(--inset-top));
+  left: calc(12px + var(--inset-left));
+  transform: translateY(calc(-180% - var(--inset-top)));
   z-index: 20;
   padding: 12px 20px;
   background: var(--surface);
@@ -430,7 +449,7 @@ h1 {
   display: none;
 }
 .entry-page {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--inset-top));
   background: var(--canvas);
   padding-bottom: 48px;
 }
@@ -979,7 +998,7 @@ h1 {
   .account-page {margin:auto}
   @media(max-width:1023px){.course-spread > div {border:0;padding:20px 0;border-top:1px solid var(--border)}}
   @media(max-width:760px){
-    .sidebar {padding-top:calc(10px + env(safe-area-inset-top))}
+    .sidebar {padding-top:10px}
     .nav-caption {
       display: block;
       margin: 0 13px 6px;
@@ -1045,7 +1064,7 @@ h1 {
  .cover-indicator {border:1px solid currentColor}
  .study-workspace {display:grid;grid-template-columns:280px minmax(0,1fr);gap:clamp(20px,4vw,64px);align-items:start}
  .study-rail,.answer {border:1px solid var(--border);background:white;border-radius:var(--radius-panel);padding:20px;min-width:0}
- .study-rail {position:sticky;top:96px;max-height:calc(100dvh - 116px);overflow:auto}
+ .study-rail {position:sticky;top:calc(96px + var(--inset-top));max-height:calc(100dvh - 116px - var(--inset-top));overflow:auto}
  .study-mobile {display:none}
  .study-text {line-height:1.75}
  .study-text :is(ul,ol) {list-style:revert;padding-inline-start:24px}
@@ -1054,7 +1073,7 @@ h1 {
  .study-text :is(pre,.katex-display) {max-width:100%;overflow:auto;padding:4px}
  .cite {color:var(--primary-dark);background:#edf0fc;margin:6px 2px;text-align:left}
  .study-text .cite {font-size:12px;line-height:1.4;min-height:26px;padding:2px 7px}
- .study-drawer {margin:0 0 0 auto;width:min(340px,100%);height:100dvh;max-height:100dvh;max-width:100%;padding:24px;background:white;color:var(--ink);overflow:auto}
+ .study-drawer {margin:0 0 0 auto;width:min(340px,100%);height:100dvh;max-height:100dvh;max-width:100%;padding:calc(24px + var(--inset-top)) max(24px,var(--inset-right)) 24px 24px;background:white;color:var(--ink);overflow:auto}
  .study-drawer::backdrop {background:rgb(31 36 48 / .18)}
  .upload-band {border-radius:12px}
  .quota-bar {
@@ -1072,13 +1091,13 @@ h1 {
  .study-workspace {grid-template-columns:minmax(0,1fr)}
  .study-rail {display:none}
  .study-mobile {display:block}
- .study-drawer {margin:auto 0 0;width:100%;height:auto;max-height:85dvh;border-radius:18px 18px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+ .study-drawer {margin:auto 0 0;width:100%;height:auto;max-height:85dvh;border-radius:18px 18px 0 0;padding:20px max(18px,var(--inset-right)) calc(20px + var(--inset-bottom)) max(18px,var(--inset-left))}
  .answer {padding:14px}
  }
 }
 
 @layer components {
-  .code-dialog {margin:auto;width:min(560px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border:1px solid var(--border);border-radius:var(--radius-panel);background:var(--surface);color:var(--ink)}
+  .code-dialog {margin:auto;width:min(560px,calc(100% - 32px));max-height:calc(100dvh - 32px - 2 * var(--inset-top));overflow:auto;padding:24px;border:1px solid var(--border);border-radius:var(--radius-panel);background:var(--surface);color:var(--ink)}
   .code-dialog::backdrop {background:rgb(31 36 48 / .35)}
   .code-table :is(th,td) {padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:top}
   .code-table thead {background:var(--soft)}

@@ -73,7 +73,7 @@ function Curriculum({ id }: { id: string }) {
             <ol className="divide-y divide-(--border)">
               {course.units.map((unit, index) => (
                 <li key={unit.id} className="flex gap-4 py-4">
-                  <span className="font-bold text-(--primary)">
+                  <span className="shrink-0 whitespace-nowrap font-bold tabular-nums text-(--primary)">
                     {String(index + 1).padStart(2, "0")}
                   </span>
                   <div>

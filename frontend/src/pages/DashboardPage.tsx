@@ -301,7 +301,7 @@ export function DashboardPage() {
             </div>
             <div className="flex min-w-0 flex-wrap gap-3">
               {!teacher && (
-                <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
+                <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold max-sm:basis-32">
                   {copy.subject}
                   <select
                     className={control}
@@ -317,7 +317,7 @@ export function DashboardPage() {
                   </select>
                 </label>
               )}
-              <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
+              <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold max-sm:basis-32">
                 {copy.group}
                 <select
                   className={control}
@@ -367,7 +367,7 @@ export function DashboardPage() {
               <tbody className="divide-y divide-(--border)">
                 {rows.map(({ student, topics, assigned_quiz_average }) => (
                   <tr key={student.id}>
-                    <th scope="row" className="py-3 pr-2 sm:p-3">
+                    <th scope="row" className="py-3 pr-2 max-sm:align-top sm:p-3">
                       <button
                         id={"student-" + student.id}
                         className="min-h-11 cursor-pointer text-left font-bold text-(--primary-dark) hover:underline"
@@ -404,7 +404,7 @@ export function DashboardPage() {
                     <td className="px-2 py-5 sm:px-3">
                       <Topics topics={topics} />
                     </td>
-                    <td className="p-2 text-right font-semibold tabular-nums sm:p-3">
+                    <td className="p-2 text-right font-semibold tabular-nums max-sm:pt-5 max-sm:align-top sm:p-3">
                       {assigned_quiz_average == null
                         ? copy.none
                         : "%" + number.format(assigned_quiz_average)}
