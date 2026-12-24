@@ -63,6 +63,11 @@ async def get_me(user: CurrentUser, session: Session) -> UserOut:
     )
 
 
+@router.get("/study-preferences", response_model=StudyPreferencesOut)
+async def get_study_preferences(student: Student) -> StudyPreferencesOut:
+    return StudyPreferencesOut(weekly_hour_cap=student.weekly_hour_cap)
+
+
 @router.put("/study-preferences", response_model=StudyPreferencesOut)
 async def update_study_preferences(
     body: StudyPreferencesRequest,

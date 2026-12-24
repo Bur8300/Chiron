@@ -241,3 +241,24 @@ test("assigned quizzes come first and count only outstanding assignments", async
   await userEvent.click(screen.getByText("Kendi pratik sınavlarım"));
   expect(screen.queryByText("Sonucu gör")).toBeNull();
 });
+
+test("polls once right after a resume and then every 2 seconds", async () => {
+  let polls = 0;
+  const running = { ...item, job: { id: "j", status: "running" } };
+  mount("ozetler", (r) => {
+    const { pathname } = new URL(r.url);
+    if (pathname.endsWith("/courses")) return [{ id: "c", name: "Kimya", units: [] }];
+    if (pathname.endsWith("/sources")) return [];
+    if (pathname.endsWith("/summaries")) return [running];
+    if (pathname.endsWith("/quizzes")) return [];
+    if (pathname.endsWith("/jobs/j")) {
+      polls += 1;
+      return running.job;
+    }
+    return [];
+  });
+  await waitFor(() => expect(polls).toBe(1), { timeout: 4000 });
+  window.dispatchEvent(new Event("chiron:resume"));
+  await new Promise((done) => setTimeout(done, 3000));
+  expect(polls).toBe(3);
+}, 10000);

@@ -62,6 +62,7 @@ export function useStudyPlan() {
   const [stepError, setStepError] = useState("");
 
   // Weekly hour cap preference state
+  const [savedCap, setSavedCap] = useState<number | null>(null);
   const [capBusy, setCapBusy] = useState(false);
   const [capMessage, setCapMessage] = useState("");
   const [capError, setCapError] = useState("");
@@ -83,6 +84,16 @@ export function useStudyPlan() {
       })
       .catch(() => {
         if (!signal.aborted) setCurrent("error");
+      });
+
+    api.client
+      .GET("/api/v1/me/study-preferences", { signal })
+      .then(({ data }) => {
+        // A slow answer must not replace a value that the student saved in the meantime.
+        if (!signal.aborted && data) setSavedCap((prev) => prev ?? data.weekly_hour_cap);
+      })
+      .catch(() => {
+        // The banner falls back to the cap of the current plan.
       });
 
     // Optional course lookup for topic card course badges; fails silently in legacy mocks.
@@ -215,11 +226,7 @@ export function useStudyPlan() {
           body: { weekly_hour_cap: weeklyHourCap },
         });
         if (data) {
-          setCurrent((prev) =>
-            typeof prev === "object"
-              ? { ...prev, weekly_hour_cap: data.weekly_hour_cap }
-              : prev,
-          );
+          setSavedCap(data.weekly_hour_cap);
           setCapMessage(copy.hourCapSaved);
         } else {
           setCapError(copy.hourCapError);
@@ -265,6 +272,7 @@ export function useStudyPlan() {
     pendingSteps,
     stepError,
     toggleStep,
+    savedCap,
     capBusy,
     capMessage,
     capError,

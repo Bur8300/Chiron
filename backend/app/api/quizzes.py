@@ -125,6 +125,7 @@ class QuizSummaryOut(BaseModel):
     job: JobOut
     submitted: bool
     score: float | None
+    due_at: datetime | None = None
     created_at: datetime
 
 
@@ -193,6 +194,12 @@ async def _summaries_out(session: AsyncSession, quizzes: list[Quiz]) -> list[Qui
     )
     for source_quiz_id, assignment_id in published_rows:
         assignment_by_quiz.setdefault(source_quiz_id, assignment_id)
+    due_rows = await session.execute(
+        select(QuizAssignment.id, QuizAssignment.due_at).where(
+            QuizAssignment.id.in_(assignment_by_quiz.values())
+        )
+    )
+    due_by_assignment = {assignment_id: due_at for assignment_id, due_at in due_rows}
     return [
         QuizSummaryOut(
             id=quiz.id,
@@ -203,6 +210,7 @@ async def _summaries_out(session: AsyncSession, quizzes: list[Quiz]) -> list[Qui
             job=JobOut.model_validate(jobs[quiz.job_id]),
             submitted=quiz.submitted_at is not None,
             score=float(quiz.score) if quiz.score is not None else None,
+            due_at=due_by_assignment.get(assignment_by_quiz.get(quiz.id)),
             created_at=quiz.created_at,
         )
         for quiz in quizzes

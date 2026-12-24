@@ -58,6 +58,7 @@ function MaterialDialogContent({
   const [quizJob, setQuizJob] = useState<{ quizId: string; jobId: string } | null>(
     null,
   );
+  const [startingQuiz, setStartingQuiz] = useState(false);
   const [draft, setDraft] = useState<TeacherQuizDraft | null>(null);
   const [published, setPublished] = useState<QuizAssignmentSummary | null>(null);
 
@@ -236,7 +237,15 @@ function MaterialDialogContent({
     };
   }, [api, summaryJob]);
 
+  // True also while the request that starts the quiz is on its way.
+  const quizAtRisk = Boolean(quizJob || startingQuiz || (draft && !published));
+
+  function mayDiscardQuiz() {
+    return !quizAtRisk || window.confirm(copy.discardDraft);
+  }
+
   function handleCourseChange(nextId: string) {
+    if (!mayDiscardQuiz()) return;
     const nextCourse = courses.find((c) => c.id === nextId);
     setCourseId(nextId);
     setSources(null);
@@ -271,6 +280,7 @@ function MaterialDialogContent({
       return;
     }
     setBusy(true);
+    setStartingQuiz(true);
     setDraft(null);
     setPublished(null);
     try {
@@ -303,6 +313,7 @@ function MaterialDialogContent({
     } catch {
       setError(copy.jobFailed);
     } finally {
+      setStartingQuiz(false);
       setBusy(false);
     }
   }
@@ -446,12 +457,16 @@ function MaterialDialogContent({
 
   const generating = Boolean(quizJob || summaryJob);
 
+  function handleClose() {
+    if (mayDiscardQuiz()) onClose();
+  }
+
   return (
     <Dialog
       open={open}
       title={copy.materialTitle}
       closeLabel={copy.close}
-      onClose={onClose}
+      onClose={handleClose}
     >
       {!courses.length ? (
         <p className="text-sm text-(--muted)">{copy.noCourses}</p>

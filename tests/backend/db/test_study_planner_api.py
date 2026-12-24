@@ -22,6 +22,7 @@ from app.db.models import (
     SchoolClass,
     StudentTeacher,
     StudyPlan,
+    StudyPlanItem,
     Subject,
     Topic,
     Unit,
@@ -31,7 +32,7 @@ from app.db.session import session_factory
 from app.main import app
 from app.services.auth.sessions import create_access_token
 from app.services.planner import service as planner_service
-from app.services.planner.rules import current_week_start
+from app.services.planner.rules import PlannedStep, current_week_start
 from app.services.portal.adapter import MockPortal
 from app.worker import queue, runner
 
@@ -753,6 +754,175 @@ def test_concurrent_ensure_weekly_job_creates_and_enqueues_only_one_job(
     _run(run_race())
 
 
+def test_a_failed_weekly_job_is_retried_up_to_three_attempts(app_database, redis_url) -> None:
+    """A failed run must not leave the students without a plan until the next Monday."""
+
+    async def set_job(job_id: uuid.UUID, status: str, attempts: int) -> None:
+        async with session_factory()() as session:
+            job = await session.get(Job, job_id)
+            job.status, job.attempts = status, attempts
+            job.error_code, job.error_message = "worker_lost", "Durdu."
+            await session.commit()
+
+    async def scenario() -> None:
+        redis = Redis.from_url(redis_url, decode_responses=True)
+        try:
+            job_id = await planner_service.ensure_weekly_job(redis, now=MONDAY)
+            await redis.delete(queue.QUEUE_KEY)
+
+            # The failed job goes back to the queue. No second job is made for the week.
+            await set_job(job_id, "failed", 1)
+            assert await planner_service.ensure_weekly_job(redis, now=MONDAY) == job_id
+            assert await redis.llen(queue.QUEUE_KEY) == 1
+            async with session_factory()() as session:
+                jobs = list(await session.scalars(select(Job)))
+            assert [(j.id, j.status, j.error_code) for j in jobs] == [(job_id, "waiting", None)]
+
+            # A waiting, running or done job is not queued again.
+            for status in ("waiting", "running", "done"):
+                await set_job(job_id, status, 2)
+                assert await planner_service.ensure_weekly_job(redis, now=MONDAY) is None
+
+            # After three attempts the job stays failed.
+            await set_job(job_id, "failed", 3)
+            assert await planner_service.ensure_weekly_job(redis, now=MONDAY) is None
+            assert await redis.llen(queue.QUEUE_KEY) == 1
+        finally:
+            await redis.aclose()
+
+    _run(scenario())
+
+
+def test_an_old_attempt_of_the_weekly_job_does_not_change_the_new_plan(
+    app_database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Attempt 1 was stuck and continues after attempt 2 saved the plans."""
+    portal = MockPortal("setup")
+    ids = _run(_seed_mock_portal_data(portal))
+    monkeypatch.setattr(planner_service, "_utcnow", lambda: MONDAY)
+    student = ids["OGR-1001"]
+    job_id = _uid(990)
+
+    async def set_job(status: str) -> None:
+        async with session_factory()() as session:
+            job = await session.get(Job, job_id)
+            if job is None:
+                job = Job(id=job_id, type="weekly_planning", week_start=MONDAY_DATE, attempts=2)
+                session.add(job)
+            job.status = status
+            await session.commit()
+
+    def run_attempt(
+        attempt: int, portal: MockPortal, gateway: FakeGateway | None
+    ) -> list[uuid.UUID]:
+        return _run(
+            planner_service.run_weekly_planning(
+                job_id=job_id, attempt=attempt, portal=portal, gateway=gateway, now=MONDAY
+            )
+        )
+
+    async def stored_grades() -> tuple[list, list, list]:
+        async with session_factory()() as session:
+            grades = await session.execute(
+                select(Grade.assessment_id, Grade.topic_id, Grade.student_id, Grade.points)
+            )
+            assessments = await session.scalars(select(Assessment.portal_assessment_id))
+            reads = await session.execute(select(User.id, User.grades_read_at))
+            return (
+                sorted(tuple(row) for row in grades),
+                sorted(assessments),
+                sorted((user_id, str(read_at)) for user_id, read_at in reads),
+            )
+
+    def current_plan() -> dict:
+        with TestClient(app) as client:
+            response = client.get("/api/v1/study-plans/current", headers=bearer(student, "student"))
+        assert response.status_code == 200
+        return response.json()
+
+    # The attempt that owns the job saves the plans, with the AI steps.
+    _run(set_job("running"))
+    grades_at_setup = _run(stored_grades())
+    assert student in run_attempt(2, MockPortal("updated"), FakeGateway())
+    new_grades = _run(stored_grades())
+    assert new_grades[0] != grades_at_setup[0]
+    step = current_plan()["items"][0]["steps"][0]
+    assert step["text"].startswith("AI tekrar:")
+    with TestClient(app) as client:
+        ticked = client.patch(
+            f"/api/v1/study-plans/steps/{step['id']}",
+            headers=bearer(student, "student"),
+            json={"completed": True},
+        )
+    assert ticked.status_code == 200
+    before = current_plan()
+    assert before["items"][0]["steps"][0]["completed_at"] is not None
+
+    # The old attempt saves nothing while the new attempt runs, and also after it is done.
+    for status in ("running", "done"):
+        _run(set_job(status))
+        # Its grades are also older ("setup").
+        assert run_attempt(1, portal, None) == []
+        assert current_plan() == before
+        assert _run(stored_grades()) == new_grades
+
+    # Phase 2 of the old attempt does not replace a step either.
+    async def old_phase_2() -> None:
+        async with session_factory()() as session:
+            plan = await session.scalar(select(StudyPlan).where(StudyPlan.student_id == student))
+            item = await session.scalar(
+                select(StudyPlanItem)
+                .where(StudyPlanItem.plan_id == plan.id)
+                .order_by(StudyPlanItem.position)
+            )
+        old = [PlannedStep(position=1, kind="review_topic", text="Eski adım.")]
+        await planner_service._replace_plan_steps(
+            plan.id,
+            {item.topic_id: item.id},
+            {item.topic_id: old},
+            job_id=job_id,
+            attempt=1,
+        )
+
+    _run(old_phase_2())
+    assert current_plan() == before
+
+
+def test_one_bad_ai_topic_keeps_its_default_steps_only(
+    app_database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LaTeX in the steps of one topic does not remove the AI steps of the other topics."""
+    portal = MockPortal("setup")
+    ids = _run(_seed_mock_portal_data(portal))
+    monkeypatch.setattr(planner_service, "_utcnow", lambda: MONDAY)
+
+    class LatexInFirstTopic(FakeGateway):
+        async def complete(self, student_id, purpose, messages, deadline, job_id):
+            answer = await super().complete(student_id, purpose, messages, deadline, job_id)
+            reply = json.loads(answer.text)
+            next(iter(reply.values()))[0]["text"] = r"Mol ($\Delta$) konusunu tekrar et."
+            return Answer(
+                text=json.dumps(reply, ensure_ascii=False),
+                provider=answer.provider,
+                model=answer.model,
+                prompt_tokens=answer.prompt_tokens,
+                completion_tokens=answer.completion_tokens,
+            )
+
+    _run(
+        planner_service.run_weekly_planning(portal=portal, gateway=LatexInFirstTopic(), now=MONDAY)
+    )
+    with TestClient(app) as client:
+        plan = client.get(
+            "/api/v1/study-plans/current", headers=bearer(ids["OGR-1001"], "student")
+        ).json()
+    first_steps = [item["steps"][0]["text"] for item in plan["items"]]
+    assert len(first_steps) == 3
+    assert not first_steps[0].startswith("AI tekrar:")
+    assert "Delta" not in first_steps[0]
+    assert all(text.startswith("AI tekrar:") for text in first_steps[1:])
+
+
 def test_portal_refresh_replaces_removed_assessments_and_empty_snapshot(app_database) -> None:
     """Refresh deletes removed assessments and empty snapshots while outages keep prior grades."""
     setup_portal = MockPortal("setup")
@@ -1161,6 +1331,9 @@ def test_v2_hour_cap_maintenance_adherence_feedback_and_teacher_notes(
         )
         assert r_pref.status_code == 200
         assert r_pref.json() == {"weekly_hour_cap": 8}
+        # The saved choice can be read back before the next plan uses it.
+        r_saved = client.get("/api/v1/me/study-preferences", headers=bearer(s_weak, "student"))
+        assert (r_saved.status_code, r_saved.json()) == (200, {"weekly_hour_cap": 8})
 
         # Run Week 1.
         monkeypatch.setattr(planner_service, "_utcnow", lambda: w1)

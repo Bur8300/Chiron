@@ -398,3 +398,17 @@ def test_parse_quiz_rejects_missing_or_invalid_difficulty_when_profile_required(
             _topics(),
             difficulty_profile="easy",
         )
+
+
+def _quiz_json(count: int) -> str:
+    return json.dumps({"questions": [_raw_question(n) for n in range(1, count + 1)]})
+
+
+def test_parse_quiz_cuts_extra_questions_to_the_requested_count() -> None:
+    parsed = parse_quiz(_quiz_json(10), _passages(4), _topics(), expected_count=5)
+    assert [q.text for q in parsed] == [_raw_question(n)["text"] for n in range(1, 6)]
+
+
+def test_parse_quiz_rejects_fewer_questions_than_requested() -> None:
+    with pytest.raises(InvalidQuiz, match="exactly 8"):
+        parse_quiz(_quiz_json(6), _passages(4), _topics(), expected_count=8)

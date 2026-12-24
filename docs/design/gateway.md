@@ -121,7 +121,7 @@ The chain is in the configuration, not in the code. A change of a model does not
 
 - The order of the chain and the model names are in a configuration file in `backend/`.
 - Jobs (`complete`) can have another order of the roles (`job_order`). Without it, jobs use the order of the chain. Questions (`stream`) always use the order of the chain (section 8.2).
-- The configuration names the job purposes that ask for a JSON object (`json_purposes`). The gateway then sends `response_format: json_object`. The application still checks the JSON (section 8.2).
+- The configuration names the job purposes that ask for a JSON object (`json_purposes`). The gateway then sends `response_format: json_object`. The application still checks the JSON (section 8.2). The purposes are `summary`, `quiz` and `study_plan`.
 - Each model has a `tier` value in the configuration: `free` or `paid`. The EVREN models are `free`. Section 5.1 uses this value for `cost_usd`.
 - A model can have a `reasoning_effort` value: `none`, `minimal`, `low`, `medium` or `high`. The gateway sends it with each request of that model. With no value, the gateway does not send it, and the provider uses its default.
   - The primary has `none`. With the default thinking step, the first part of an answer came after about 30 seconds (the first-part time-out is 8 seconds, section 4.2). With `none`, it came in 1 to 2 seconds (WBS-8.3 check, 06.12.2026).
@@ -479,6 +479,7 @@ Decisions of the Product Owner (Burak, 21.12.2026):
 | Order of the models for jobs (`complete`) | `gemma-4-31b` first, then `deepseek-v4.1-flash`. Questions (`stream`) keep `deepseek-v4.1-flash` first, because its first part comes quickly. | `job_order` in `gateway.toml` (section 3.3) |
 | Time-out of one job request | 60 seconds. The next provider then has about 60 seconds of the 2 minutes. The Product Owner keeps this value after the review (21.12.2026). The repeat of the spike checks it again. Replaced on 23.12.2026: 90 seconds (section 8.5). | `JOB_REQUEST_TIMEOUT` in `core.py` (#206) |
 | `response_format` of the quiz and summary jobs | `json_object`. The application still checks the JSON (summary-quiz.md, sections 3.2 and 4.1). | `json_purposes` in `gateway.toml` (section 3.3) |
+| `response_format` of the study plan jobs | `json_object`, added on 24.12.2026. In a live test, a LaTeX backslash made the JSON of the study plan invalid, and the student got the default steps. The prompt now also forbids LaTeX, and the application rejects a step with `\` or `$`. | `json_purposes` in `gateway.toml`, `steps_ai.py` |
 | Passage budget | Stays 12,000 tokens. The spike showed no clear gain with less. | No change |
 
 Limits: one night and one book only. Section 8.3 has the repeat on a weekday afternoon.

@@ -41,7 +41,8 @@ function isNoViewerError(error: unknown): boolean {
   const message =
     "message" in error ? String((error as { message?: unknown }).message ?? "") : "";
   return (
-    code === "9" ||
+    // FILE_NOT_SUPPORTED of the file opener plugin. "9" means that the file does not exist.
+    code === "8" ||
     /no[_\s-]*app|no application|activitynotfound|cannot open|no viewer/i.test(
       `${code} ${message}`,
     )

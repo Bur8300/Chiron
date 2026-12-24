@@ -18,6 +18,7 @@ Covers:
 
 import os
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import jsonschema
@@ -316,7 +317,11 @@ def test_teacher_quiz_draft_review_remove_publish_and_results_flow(client, db, f
     # Publish to class 10-A.
     pub_resp = client.post(
         f"/api/v1/teacher/quizzes/{draft_summary['id']}/publish",
-        json={"title": "Bağlar Değerlendirme", "class_id": CLASS},
+        json={
+            "title": "Bağlar Değerlendirme",
+            "class_id": CLASS,
+            "due_at": "2030-01-15T20:00:00Z",
+        },
         headers=teacher_headers,
     )
     assert pub_resp.status_code == 201, pub_resp.text
@@ -379,6 +384,11 @@ def test_teacher_quiz_draft_review_remove_publish_and_results_flow(client, db, f
     assigned_copy = next(q for q in student_quizzes if q["assignment_id"] == assignment["id"])
     assert assigned_copy["job"]["status"] == "done"
     assert assigned_copy["difficulty_profile"] == "hard"
+    # The student sees the due date of the teacher. A self-study quiz has none.
+    _contract_validator("QuizSummary").validate(assigned_copy)
+    assert datetime.fromisoformat(assigned_copy["due_at"]) == datetime(2030, 1, 15, 20, tzinfo=UTC)
+    own_copy = next(q for q in student_quizzes if q["id"] == self_study["id"])
+    assert own_copy["due_at"] is None
 
     # Before submission, student sees 5 questions and NO is_correct field.
     s_quiz = client.get(f"/api/v1/quizzes/{assigned_copy['id']}", headers=headers(STUDENT)).json()

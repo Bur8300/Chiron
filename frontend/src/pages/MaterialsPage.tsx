@@ -1,5 +1,5 @@
 import { useMaterialRequest } from "./useMaterialRequest";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
@@ -418,11 +418,13 @@ function JobRow({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [resumeTick, setResumeTick] = useState(0);
+  const pollNow = useRef(false);
   const startRequest = useMaterialRequest();
   useEffect(() => {
     const onResume = () => {
       if (job.status !== "done" && job.status !== "failed") {
         setError("");
+        pollNow.current = true;
         setResumeTick((n) => n + 1);
       }
     };
@@ -437,7 +439,8 @@ function JobRow({
     if (error || job.status === "done" || job.status === "failed") return;
     const controller = new AbortController();
     const { signal } = controller;
-    const delay = resumeTick > 0 ? 0 : 2000;
+    const delay = pollNow.current ? 0 : 2000;
+    pollNow.current = false;
     const timer = setTimeout(async () => {
       try {
         const { data } = await api.client.GET("/api/v1/jobs/{job_id}", {

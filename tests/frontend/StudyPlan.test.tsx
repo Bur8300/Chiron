@@ -254,6 +254,8 @@ test("v2 study plan supports course badges, step checkboxes, live adherence, hou
         completed_at: body.completed ? "2026-12-28T11:00:00Z" : null,
       });
     }
+    if (url.pathname.endsWith("/me/study-preferences") && r.method === "GET")
+      return Response.json({ weekly_hour_cap: 6 });
     if (url.pathname.endsWith("/me/study-preferences") && r.method === "PUT") {
       const body = (await r.json()) as { weekly_hour_cap: number };
       capCalls.push(body);
@@ -282,6 +284,9 @@ test("v2 study plan supports course badges, step checkboxes, live adherence, hou
     { url: "/api/v1/study-plans/steps/step-1", body: { completed: true } },
   ]);
   expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+
+  // The saved choice (6) is shown, not the cap of this week's plan (10).
+  expect((screen.getByLabelText(/Haftalık süre hedefi/) as HTMLSelectElement).value).toBe("6");
 
   // Update weekly hour cap to 14h.
   await userEvent.selectOptions(screen.getByLabelText(/Haftalık süre hedefi/), "14");
@@ -372,4 +377,40 @@ test("history load error keeps week tabs visible and allows retry", async () => 
   expect(screen.getByRole("tab", { name: "Bu hafta" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
   await screen.findByText("Kimyasal bağlar");
+});
+
+test("a slow answer with the old hour cap does not replace the cap that was just saved", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  let answerOldCap = () => {};
+  const gate = new Promise<void>((resolve) => {
+    answerOldCap = resolve;
+  });
+  const fetch = vi.fn(async (r: Request) => {
+    const path = new URL(r.url).pathname;
+    if (path.endsWith("/refresh"))
+      return Response.json({ access_token: "token", token_type: "bearer", expires_in: 900 });
+    if (path.endsWith("/me"))
+      return Response.json({ id: "1", portal_id: "mock", role: "student", full_name: "Elif" });
+    if (path.endsWith("/courses")) return Response.json([]);
+    if (path.endsWith("/study-plans/current"))
+      return Response.json({ ...plan, weekly_hour_cap: 10 });
+    if (path.endsWith("/me/study-preferences")) {
+      if (r.method === "PUT") return Response.json(await r.json());
+      await gate;
+      return Response.json({ weekly_hour_cap: 6 });
+    }
+    throw new Error("Unexpected: " + path);
+  });
+  render(
+    <MemoryRouter initialEntries={["/ogrenci/calisma-plani"]}>
+      <App fetch={fetch} />
+    </MemoryRouter>,
+  );
+  const cap = (await screen.findByLabelText(/Haftalık süre hedefi/)) as HTMLSelectElement;
+  await userEvent.selectOptions(cap, "14");
+  await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+  await screen.findByText(/Haftalık süre hedefi kaydedildi/);
+  answerOldCap();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(cap.value).toBe("14");
 });

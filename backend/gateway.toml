@@ -12,7 +12,7 @@ job_order = ["secondary", "primary", "external"]
 
 # Jobs that ask the provider for a JSON object (`response_format`). The application still
 # checks the JSON. json_schema was not stable in the spike (gateway.md, section 8.2).
-json_purposes = ["summary", "quiz"]
+json_purposes = ["summary", "quiz", "study_plan"]
 
 [limits]
 # Team decision, 19.12.2026 (gateway.md, section 5.3). The day of a student starts at

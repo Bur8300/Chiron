@@ -656,3 +656,122 @@ test("opening AccessCodeDialog or switching students cancels pending Mentor cour
   });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("closing the material dialog asks first when a quiz draft is not published", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  const harness = createNativeTeacherRuntime();
+  const base = createNativeTeacherFetch();
+  const fetch = vi.fn(async (r: Request) => {
+    const p = new URL(r.url).pathname;
+    if (p.endsWith("/teacher/courses/crs-1/quizzes") && r.method === "POST")
+      return Response.json(makeDraft(5), { status: 202 });
+    if (p.endsWith("/teacher/quizzes/quiz-draft-1")) return Response.json(makeDraft(5));
+    return base(r);
+  });
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={fetch} mobile={harness.runtime} />
+    </MemoryRouter>,
+  );
+
+  // Without a draft the dialog closes at once.
+  await userEvent.click(await screen.findByRole("button", { name: "Quiz / Özet ata" }));
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(confirm).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "Quiz / Özet ata" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("mol-notlari.pdf");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Taslak sınav oluştur" }));
+  await within(dialog).findByText("Taslak sınav önizlemesi");
+
+  // Escape, a click outside and Android Back all ask, and "no" keeps the draft.
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(document.querySelector(".dialog-backdrop")!);
+  harness.pressBack();
+  expect(confirm).toHaveBeenCalledTimes(3);
+  expect(screen.getByText("Taslak sınav önizlemesi")).toBeTruthy();
+
+  confirm.mockReturnValue(true);
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a plan note cannot be written for a week that has no plan yet", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const base = createNativeTeacherFetch();
+  const fetch = vi.fn(async (r: Request) =>
+    new URL(r.url).pathname.endsWith("/dashboard/students/s1")
+      ? Response.json(students[0])
+      : base(r),
+  );
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={fetch} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: /Elif Aksoy/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Çalışma planına not ekle" }));
+  const dialog = await screen.findByRole("dialog");
+  const next = within(dialog).getByRole("button", { name: "Sonraki hafta" }) as HTMLButtonElement;
+  expect(next.disabled).toBe(true);
+
+  // From a past week the teacher can come back to the current week, but not go further.
+  await userEvent.click(within(dialog).getByRole("button", { name: /Önceki hafta/ }));
+  expect(next.disabled).toBe(false);
+  await userEvent.click(next);
+  expect(next.disabled).toBe(true);
+});
+
+test("a quiz that is starting or not published is not lost without a question", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  let answerPost = () => {};
+  const gate = new Promise<void>((resolve) => {
+    answerPost = resolve;
+  });
+  const base = createNativeTeacherFetch();
+  const fetch = vi.fn(async (r: Request) => {
+    const p = new URL(r.url).pathname;
+    if (p.endsWith("/teacher/courses"))
+      return Response.json([...courses, { ...courses[0], id: "crs-2", name: "Kimya 11" }]);
+    if (p.endsWith("/teacher/courses/crs-1/quizzes") && r.method === "POST") {
+      await gate;
+      return Response.json(makeDraft(5), { status: 202 });
+    }
+    if (p.endsWith("/teacher/quizzes/quiz-draft-1")) return Response.json(makeDraft(5));
+    return base(r);
+  });
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={fetch} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Quiz / Özet ata" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("mol-notlari.pdf");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Taslak sınav oluştur" }));
+
+  // The request that starts the quiz has no answer yet.
+  await userEvent.keyboard("{Escape}");
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("dialog")).toBeTruthy();
+
+  answerPost();
+  await within(dialog).findByText("Taslak sınav önizlemesi");
+
+  // "No" keeps the course and the draft. "Yes" changes the course.
+  const course = within(dialog).getByLabelText("Ders") as HTMLSelectElement;
+  await userEvent.selectOptions(course, "crs-2");
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(course.value).toBe("crs-1");
+  expect(within(dialog).getByText("Taslak sınav önizlemesi")).toBeTruthy();
+  confirm.mockReturnValue(true);
+  await userEvent.selectOptions(course, "crs-2");
+  expect(course.value).toBe("crs-2");
+  expect(within(dialog).queryByText("Taslak sınav önizlemesi")).toBeNull();
+});
