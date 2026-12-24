@@ -1,3 +1,4 @@
+import "./dialog";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -586,4 +587,72 @@ test("closing MaterialDialog aborts an in-flight native PDF download so it never
     await new Promise((resolve) => setTimeout(resolve, 25));
   });
   expect(openSummaryPdf).not.toHaveBeenCalled();
+});
+
+test("opening AccessCodeDialog or switching students cancels pending Mentor course load so dialogs never collide", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  let resolveCourses!: (res: Response) => void;
+  const courseSignals: AbortSignal[] = [];
+
+  const baseFetch = createNativeTeacherFetch();
+  const delayedFetch = vi.fn(async (r: Request) => {
+    const p = new URL(r.url).pathname;
+    if (p.endsWith("/teacher/courses")) {
+      courseSignals.push(r.signal);
+      return await new Promise<Response>((resolve) => {
+        resolveCourses = resolve;
+      });
+    }
+    if (p.endsWith("/dashboard/students/s1")) return Response.json(students[0]);
+    if (p.endsWith("/dashboard/students/s2")) return Response.json(students[1]);
+    if (p.endsWith("/access-codes") && r.method === "POST") {
+      return Response.json(
+        {
+          codes: [
+            {
+              user_id: "s1",
+              portal_id: "OGR-1001",
+              full_name: "Elif Aksoy",
+              code: "ABCD-1234",
+              expires_at: "2026-12-25T12:00:00Z",
+            },
+          ],
+        },
+        { status: 201 },
+      );
+    }
+    return baseFetch(r);
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={delayedFetch} />
+    </MemoryRouter>,
+  );
+
+  // 1. Trigger Mentor modal (courses fetch pending), then open AccessCodeDialog.
+  await userEvent.click(await screen.findByRole("button", { name: "Quiz / Özet ata" }));
+  await vi.waitFor(() => expect(courseSignals).toHaveLength(1));
+  await userEvent.click(screen.getAllByRole("button", { name: "Kod üret" })[0]);
+  expect(courseSignals[0].aborted).toBe(true);
+  resolveCourses(Response.json(courses));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: "Tek kullanımlık kod" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Kapat" }));
+
+  // 2. Open student A (Elif), click note while courses fetch is pending, switch back to list.
+  await userEvent.click(screen.getByRole("button", { name: /Elif Aksoy/ }));
+  await screen.findByRole("heading", { name: /Elif Aksoy/ });
+  await userEvent.click(screen.getByRole("button", { name: "Çalışma planına not ekle" }));
+  await vi.waitFor(() => expect(courseSignals).toHaveLength(2));
+  await userEvent.click(screen.getByRole("button", { name: /Listeye dön/ }));
+  expect(courseSignals[1].aborted).toBe(true);
+  resolveCourses(Response.json(courses));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

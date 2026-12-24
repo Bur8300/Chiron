@@ -159,6 +159,19 @@ export function DashboardPage() {
   const [mentorModal, setMentorModal] = useState<MentorModal>(null);
   const [codes, setCodes] = useState<CodeTarget>();
   const returnTo = useRef("");
+  function openMentor(next: Exclude<MentorModal, null>) {
+    setCodes(undefined);
+    setMentorModal(next);
+  }
+  function openCodes(target: CodeTarget) {
+    setMentorModal(null);
+    setCodes(target);
+  }
+  function selectStudent(nextId: string) {
+    setMentorModal(null);
+    setCodes(undefined);
+    setActive(nextId);
+  }
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -223,9 +236,9 @@ export function DashboardPage() {
       {teacher && (
         <MentorSection
           students={students}
-          modal={mentorModal}
+          modal={codes ? null : mentorModal}
           hideToolbar={Boolean(active)}
-          onOpen={setMentorModal}
+          onOpen={openMentor}
           onClose={() => setMentorModal(null)}
         />
       )}
@@ -236,10 +249,10 @@ export function DashboardPage() {
         <Detail
           id={active}
           subject={subject ?? ""}
-          back={() => setActive("")}
+          back={() => selectStudent("")}
           onAddNote={
             teacher
-              ? (studentId) => setMentorModal({ kind: "note", studentId })
+              ? (studentId) => openMentor({ kind: "note", studentId })
               : undefined
           }
         />
@@ -290,7 +303,7 @@ export function DashboardPage() {
                 className="choice self-end"
                 disabled={!members.length}
                 onClick={() =>
-                  setCodes({
+                  openCodes({
                     kind: "group",
                     ids: members.map((row) => row.student.id),
                     name: group || tr.accessCodes.allStudents,
@@ -334,7 +347,7 @@ export function DashboardPage() {
                         }}
                         onClick={() => {
                           returnTo.current = student.id;
-                          setActive(student.id);
+                          selectStudent(student.id);
                         }}
                       >
                         {student.full_name}{" "}
@@ -349,7 +362,7 @@ export function DashboardPage() {
                         className="text-button min-h-11 text-sm"
                         aria-describedby={"student-" + student.id}
                         onClick={() =>
-                          setCodes({
+                          openCodes({
                             kind: "user",
                             id: student.id,
                             name: student.full_name,
