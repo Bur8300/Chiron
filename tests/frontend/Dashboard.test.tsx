@@ -174,3 +174,15 @@ test("no students gives the administrator handoff", async () => {
   mount("teacher", () => Response.json([]));
   await screen.findByText(/yöneticinle iletişime geç/);
 });
+test("the filters keep a readable width on a phone and the button goes to the next line", async () => {
+  mount();
+  const filters = [
+    await screen.findByRole("combobox", { name: "Ders" }),
+    screen.getByRole("combobox", { name: "Sınıf" }),
+  ];
+  for (const filter of filters)
+    expect(filter.closest("label")!.classList.contains("max-sm:basis-32")).toBe(true);
+  expect(
+    filters[0].closest("label")!.parentElement!.classList.contains("flex-wrap"),
+  ).toBe(true);
+});

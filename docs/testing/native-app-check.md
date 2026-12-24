@@ -6,7 +6,7 @@
 | Requirements | FR-38, FR-39, FR-40, FR-41, NFR-16; use case UC-13 |
 | Android | Metin Furkan Amarat |
 | iOS | Hasan Yalçın Arıkanoğlu |
-| Status | **Not started.** The application comes with PR #199. |
+| Status | **In progress.** iOS check completed on 24.12.2026 (`#104`); Android check pending. |
 
 ## Before the check
 
@@ -41,18 +41,24 @@ Write "Passed", "Failed" or "Not run" for each step. Open an issue for each fail
 
 | Step | Android | iOS |
 |---|---|---|
-| Phone and system version | | |
+| Phone and system version | | iPhone 15, iOS 27.2.1 |
 | Android System WebView version (NFR-16: Chrome 111 or later) | | Not applicable |
-| Commit and date | | |
-| 1 | Not run | Not run |
-| 2 | Not run | Not run |
-| 3 | Not run | Not run |
-| 4 | Not run | Not run |
-| 5 | Not run | Not run |
-| 6 | Not run | Not run |
-| 7 | Not run | Not run |
+| Commit and date | | `aea50eb` + iOS UI fixes (this branch), 24.12.2026 |
+| 1 | Not run | Passed |
+| 2 | Not run | Passed |
+| 3 | Not run | Passed |
+| 4 | Not run | Passed |
+| 5 | Not run | Passed |
+| 6 | Not run | Passed |
+| 7 | Not run | Passed |
 | 8 | Not run | Does not apply |
-| 9 | Not run | Not run |
-| 10 | Not run | Not run |
-| 11 | Not run | Not run |
-| 12 | Not run | Not run |
+| 9 | Not run | Passed |
+| 10 | Not run | Passed |
+| 11 | Not run | Passed |
+| 12 | Not run | Passed |
+
+### iOS notes (24.12.2026)
+
+- Tested with `10-B` mock accounts (`OGR-1028`, `OGT-2002`, `YON-3002`) and a sample MEB Kimya 10 PDF (`1.6 MB`); `10-A` demo accounts were not touched.
+- In addition to Step 11, CSV download on AI Token Analytics also opened in the native iOS viewer.
+- The initial run on `aea50eb` surfaced four mobile UI issues (iOS Dynamic Island / status-bar overlap on headers, scroll, and offline banner; `"01"` unit index wrapping to two lines; student empty-state copy shown on the empty teacher sources tab; and narrow admin `Ders` / `Sınıf` filter selects). All four (plus top-aligned staff table names and disabled password autocorrect) were fixed on this branch and re-verified on the same iPhone 15 (`iOS 27.2.1`).

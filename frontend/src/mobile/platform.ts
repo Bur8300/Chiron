@@ -24,6 +24,20 @@ export function getPlatform(): PlatformKind {
   return "web";
 }
 
+/**
+ * Let the page use the full screen in the iOS application, so that `env(safe-area-inset-*)`
+ * gives the size of the status bar and the Dynamic Island. index.css keeps the content clear.
+ *
+ * Do not write `viewport-fit=cover` in index.html: the Android application reads the same tag.
+ * With it, Capacitor (SystemBars.java) stops moving the page below the status bar.
+ */
+export function coverIosScreen(platform: PlatformKind = getPlatform()): void {
+  if (platform !== "ios") return;
+  const viewport = document.querySelector<HTMLMetaElement>("meta[name=viewport]");
+  if (!viewport || viewport.content.includes("viewport-fit")) return;
+  viewport.content += ", viewport-fit=cover";
+}
+
 function envApiBaseUrl(): string | undefined {
   // Direct static access so Vite replaces import.meta.env.VITE_API_BASE_URL at build time.
   return import.meta.env.VITE_API_BASE_URL;

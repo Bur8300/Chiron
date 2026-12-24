@@ -559,7 +559,7 @@ function CourseQuestions({
         )}
         <div ref={end} />
         <form
-          className="sticky bottom-2 min-w-0 rounded-3xl border border-(--border) bg-white p-4 shadow-sm focus-within:border-(--primary) sm:p-5"
+          className="sticky bottom-[calc(0.5rem+var(--inset-bottom))] min-w-0 rounded-3xl border border-(--border) bg-white p-4 shadow-sm focus-within:border-(--primary) sm:p-5"
           onSubmit={(e) => {
             e.preventDefault();
             void send();

@@ -82,7 +82,7 @@ export function Dialog({
 
   return (
     <div
-      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-6"
+      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 pt-[calc(0.75rem+var(--inset-top))] pb-[calc(0.75rem+var(--inset-bottom))] sm:p-6 sm:pt-[calc(1.5rem+var(--inset-top))] sm:pb-[calc(1.5rem+var(--inset-bottom))]"
       onClick={(event) => {
         if (event.target === event.currentTarget) onCloseRef.current();
       }}
@@ -93,7 +93,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="dialog-surface flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-(--border) bg-(--surface) text-(--ink) shadow-2xl"
+        className="dialog-surface flex max-h-[min(90vh,100%)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-(--border) bg-(--surface) text-(--ink) shadow-2xl"
       >
         <div className="no-print flex items-center justify-between gap-3 border-b border-(--border) px-4 py-3 sm:px-6 sm:py-4">
           <h2 id={titleId} className="min-w-0 text-lg font-bold">

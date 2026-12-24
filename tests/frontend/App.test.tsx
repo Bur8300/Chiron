@@ -341,6 +341,9 @@ test("password managers can paste credentials and toggle visibility", async () =
   expect((field as HTMLInputElement).value).toBe("pasted-password");
   await user.click(screen.getByRole("button", { name: "Şifreyi göster" }));
   expect(field.getAttribute("type")).toBe("text");
+  // The phone keyboard must not correct a visible password.
+  expect(field.getAttribute("autocorrect")).toBe("off");
+  expect(field.getAttribute("autocapitalize")).toBe("none");
   await user.click(screen.getByRole("button", { name: "Şifreyi gizle" }));
   expect(field.getAttribute("type")).toBe("password");
 });

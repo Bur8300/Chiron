@@ -241,6 +241,7 @@ export function EntryPage({
                 label={copy.portalId}
                 autoComplete="username"
                 autoCapitalize="none"
+                autoCorrect="off"
                 spellCheck={false}
                 required
                 value={portalId}
@@ -280,6 +281,9 @@ export function EntryPage({
                 name="password"
                 label={activate ? copy.newPassword : copy.password}
                 type={show ? "text" : "password"}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 autoComplete={activate ? "new-password" : "current-password"}
                 required
                 value={password}
@@ -294,6 +298,9 @@ export function EntryPage({
                   name="confirm-password"
                   label={tr.auth.confirm}
                   type={show ? "text" : "password"}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   autoComplete="new-password"
                   required
                   value={confirmation}

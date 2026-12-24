@@ -302,7 +302,9 @@ export function CourseSources({
           )}
           <div aria-live="polite">
             {!visible.length ? (
-              <p className="text-(--muted)">{copy.noFiles}</p>
+              <p className="text-(--muted)">
+                {shared ? copy.noSharedFiles : copy.noFiles}
+              </p>
             ) : (
               <ul className="divide-y divide-(--border)">
                 {visible.map((s) => (
