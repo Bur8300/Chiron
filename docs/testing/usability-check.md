@@ -1,8 +1,8 @@
 # Usability and accessibility check
 
-Abdullah Faruk Özbek owns this draft for [#90](https://github.com/Bur8300/Chiron/issues/90), T-10, WBS-10.4.
-Hasan helps with the sessions. This note records local browser checks on 19 December 2026.
-Human review and student sessions are pending. No SUS score is available.
+Abdullah Faruk Özbek owns [#90](https://github.com/Bur8300/Chiron/issues/90) and Hasan Yalçın Arıkanoğlu owns [#91](https://github.com/Bur8300/Chiron/issues/91) for T-10, WBS-10.4.
+This document records three checks: local browser snapshots on 19 December 2026 (`858846d`), a live 15-page accessibility audit on 24 December 2026 (`52a2fb9`), and five student SUS sessions on 24 December 2026 (`3e6cfab`).
+The unrounded SUS mean across five students is **85.0**, which meets NFR-14 (`>= 70`) and Deliverable D-03.
 
 The [Project Plan](../ProjectPlan.md) and [Requirements Specification](../RequirementsSpec.md)
 define NFR-11 to NFR-15. See the [phone layouts](../design/phone-layouts.md).
@@ -47,8 +47,8 @@ DESIGN_AUDIT=1 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/google-chrome npm ru
 |---|---|
 | NFR-11 | The headings above are Turkish. Live generated content still needs evaluation. |
 | NFR-12 and NFR-13 | The browser tests checked navigation and horizontal overflow. Observe independent student use in the sessions. |
-| NFR-14 | Student responses are pending. The Lighthouse scores do not measure SUS. |
-| NFR-15 | Automated checks covered the menu, Escape, skip link, validation focus and dashboard details. A human must still complete the keyboard-only walkthrough. |
+| NFR-14 | The Lighthouse scores do not measure SUS. Completed in the 24 December 2026 student sessions below (**SUS mean 85.0**, `n = 5`). |
+| NFR-15 | Automated checks covered the menu, Escape, skip link, validation focus and dashboard details; a live 15-page keyboard/ARIA walkthrough ran on 24 December 2026 (`52a2fb9`, recorded below). |
 
 ### Manual walkthrough
 
@@ -83,8 +83,21 @@ Do not count browser checks as student sessions.
 
 | Evidence | Status |
 |---|---|
-| Build, session date and device types | Pending |
-| Student count and completed questionnaires | Pending |
-| SUS score and comparison with NFR-14 | Pending |
-| Tasks that needed help and observed barriers | Pending |
-| Corrections and retest results | Pending |
+| Build, session date and device types | Cloud Run deployment at `3e6cfab`, 24 December 2026; 3 mobile phones and 2 computers (1 PC, 1 MacBook) |
+| Student count and completed questionnaires | 5 students, 5 complete 10-item Turkish SUS questionnaires (individual responses kept outside the repository) |
+| SUS score and comparison with NFR-14 | Unrounded mean **85.0** (range **80.0–90.0**, all 5 scores above 70); **Passed** vs. NFR-14 (`>= 70`) and D-03 |
+| Tasks that needed help and observed barriers | All 5 students completed the 5 tasks without blocking errors. One participant noted that Chiron does not answer questions outside the uploaded book, which matches the source-grounded refusal requirement (FR-19, NFR-07) and highlights the value of keeping that scope clear in the UI. |
+| Corrections and retest results | Real-device mobile layout fixes (`#254`) and quiz option loading stability (`#255`) merged before the student sessions; `/api/v1/me/token-usage` merged in `#253`. Three non-blocking accessibility observations from the 24 December live audit are recorded below. |
+
+## Live accessibility check on 24 December 2026 (`52a2fb9`)
+
+An automated live browser walkthrough (run for `#91`) checked all 15 public, student, teacher (including all 4 Mentor dialogs and access-code dialogs), and administrator pages on the deployed Cloud Run service (`52a2fb9`) using `10-B` mock accounts only.
+Each page was checked at desktop (`1280 × 800`) and phone (`360 px`) widths for landmarks, `lang="tr"`, single `<h1>`, ARIA labels, keyboard `Tab` / `Escape` navigation, focus rings, horizontal overflow, console errors, and HTTP 5xx responses.
+
+- **Result:** 15 / 15 pages passed with `0 px` horizontal overflow at `360 px`, `0` console errors, and `0` HTTP 5xx responses. Authenticated pages expose the `İçeriğe geç` skip link, clear keyboard focus rings, live `role="progressbar"` updates on the weekly study plan, and focus trapping/restoration in all four Mentor dialogs.
+- **Recorded non-blocking observations:**
+  1. `AccessCodeDialog` renders `<dialog open>` without `aria-modal="true"` or `.showModal()`, so background content stays reachable to screen readers while the dialog is open (unlike the four Mentor dialogs).
+  2. `#question-text` on `/ogrenci/soru-cevap` relies on `placeholder` text instead of an explicit `<label>` or `aria-label`.
+  3. On desktop (`1280 × 800`), the decorative orange wave SVG in the `/giris` and `/hesap-etkinlestir` hero panel crosses behind part of the white subtitle text.
+  4. Public entry pages (`/giris`, `/hesap-etkinlestir`) do not include a skip link.
+  5. During the `52a2fb9` check, `GET /api/v1/me/token-usage` returned `404` (silently hidden in the UI); this endpoint was added in `#253`.
