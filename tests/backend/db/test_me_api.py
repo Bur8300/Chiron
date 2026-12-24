@@ -188,6 +188,21 @@ def test_a_student_sees_the_own_token_usage_of_this_month(
     assert datetime.fromisoformat(body["resets_at"]) == end
 
 
+def test_the_token_usage_needs_only_one_database_connection(client, monkeypatch, fake_llm) -> None:
+    """The gateway uses its own session. A request that also keeps the first connection can
+    block the whole pool (#253)."""
+    monkeypatch.setenv("DB_POOL_SIZE", "1")
+    session_factory.cache_clear()
+    use_fake_gateway(monkeypatch, fake_llm)
+    # Without a free connection, the request fails after 1 second and not after 30.
+    session_factory().kw["bind"].pool._timeout = 1
+
+    response = client.get("/api/v1/me/token-usage", headers=bearer(STUDENT))
+
+    assert response.status_code == 200
+    assert response.json()["used_tokens"] == 0
+
+
 def test_only_a_student_reads_the_own_token_usage(client) -> None:
     assert_unauthorized(client.get("/api/v1/me/token-usage"))
     for user, role in ((TEACHER, "teacher"), (ADMIN, "administrator")):

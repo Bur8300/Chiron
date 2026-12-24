@@ -77,8 +77,12 @@ async def get_me(user: CurrentUser, session: Session) -> UserOut:
 
 @router.get("/token-usage", response_model=TokenBudgetOut)
 async def get_my_token_usage(
-    student: Student, gateway: Annotated[Gateway, Depends(get_gateway)]
+    student: Student, session: Session, gateway: Annotated[Gateway, Depends(get_gateway)]
 ) -> TokenBudgetOut:
+    # Give the connection back to the pool. The gateway uses its own short session, so without
+    # this commit each request holds one connection and waits for a second one (deployment.md,
+    # section 4). Do not use `session` below this line.
+    await session.commit()
     return TokenBudgetOut.model_validate(await gateway.monthly_usage(student.id))
 
 
