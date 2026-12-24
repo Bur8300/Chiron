@@ -36,6 +36,7 @@ type WeekBannerProps = {
   onOpenHistory: () => void;
   onLoadMore: () => void;
   onRetryHistory: () => void;
+  savedCap: number | null;
   capBusy: boolean;
   capMessage: string;
   capError: string;
@@ -58,6 +59,7 @@ export function WeekBanner({
   onOpenHistory,
   onLoadMore,
   onRetryHistory,
+  savedCap,
   capBusy,
   capMessage,
   capError,
@@ -70,7 +72,7 @@ export function WeekBanner({
   const isMaintenance = plan?.plan_mode === "maintenance";
   const showTopicsMeta = activeItems.length > 0;
 
-  const initialCap = fallbackPlan.weekly_hour_cap ?? 10;
+  const initialCap = savedCap ?? fallbackPlan.weekly_hour_cap ?? 10;
   const [draftCap, setDraftCap] = useState<number | null>(null);
   const capValue = draftCap ?? initialCap;
 

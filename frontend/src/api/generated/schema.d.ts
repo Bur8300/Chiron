@@ -180,7 +180,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get the weekly study hour cap of the student
+         * @description The saved choice of the student. The cap of the current plan can be different.
+         */
+        get: operations["getStudyPreferences"];
         /**
          * Update the weekly study hour cap of the student
          * @description Sets the weekly study hour cap (2 to 25 hours, default 10) used by the weekly planner.
@@ -1663,6 +1667,11 @@ export interface components {
             submitted: boolean;
             /** @description Score in percent. `null` before the submission. */
             score?: number | null;
+            /**
+             * Format: date-time
+             * @description Due date of a published quiz. `null` if there is none.
+             */
+            due_at?: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -2282,6 +2291,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenBudget"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getStudyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The study preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPreferences"];
                 };
             };
             401: components["responses"]["Unauthorized"];

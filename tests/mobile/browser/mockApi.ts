@@ -341,6 +341,8 @@ export class MockApi {
           items: [plan],
           next_cursor: null,
         });
+      case "GET /me/study-preferences":
+        return json<Schema["StudyPreferences"]>({ weekly_hour_cap: 10 });
       case "PUT /me/study-preferences": {
         const body = request.postDataJSON() as Schema["StudyPreferencesRequest"];
         return json<Schema["StudyPreferences"]>({

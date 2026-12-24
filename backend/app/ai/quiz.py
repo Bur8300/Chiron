@@ -243,6 +243,7 @@ def parse_quiz(
     *,
     rng: random.Random | None = None,
     difficulty_profile: DifficultyProfile | None = None,
+    expected_count: int | None = None,
 ) -> list[ValidatedQuestion]:
     """Validate model JSON with Pydantic v2, check grounding and Bloom profile, and shuffle."""
     fenced = _FENCE.match(text)
@@ -255,7 +256,10 @@ def parse_quiz(
 
     # Cap to MAX_QUESTIONS before validating so extra trailing items do not reject a valid 10-item
     # prefix, while still rejecting payloads with fewer than MIN_QUESTIONS items.
-    trimmed_payload = {**raw_payload, "questions": raw_payload["questions"][:MAX_QUESTIONS]}
+    limit = expected_count or MAX_QUESTIONS
+    trimmed_payload = {**raw_payload, "questions": raw_payload["questions"][:limit]}
+    if expected_count is not None and len(trimmed_payload["questions"]) < expected_count:
+        raise InvalidQuiz(f"The quiz must have exactly {expected_count} questions.")
     try:
         draft = _QuizDraftPayload.model_validate(trimmed_payload)
     except ValidationError as error:
@@ -390,6 +394,7 @@ async def run_quiz(job: Job, deadline: datetime | None) -> None:
                 by_passage,
                 by_topic,
                 difficulty_profile=profile,
+                expected_count=requested_count,
             )
             break
         except InvalidQuiz as error:

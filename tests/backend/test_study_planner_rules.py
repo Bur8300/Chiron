@@ -818,6 +818,7 @@ def test_v2_study_plan_routes_auth_validation_and_responses(
     app.dependency_overrides[deps.get_session] = dummy_session
     try:
         with TestClient(app) as client:
+            assert client.get("/api/v1/me/study-preferences").status_code == 403
             assert (
                 client.put("/api/v1/me/study-preferences", json={"weekly_hour_cap": 10}).status_code
                 == 403
@@ -852,3 +853,156 @@ def test_v2_study_plan_routes_auth_validation_and_responses(
             assert_matches_schema(body, "StudyPlanNote")
     finally:
         app.dependency_overrides.clear()
+
+
+def _steps_json(review_text: str, *, escape: bool = True) -> str:
+    """The AI answer for two topics. Only the first topic has `review_text`."""
+    text = json.dumps(review_text, ensure_ascii=False) if escape else f'"{review_text}"'
+    practice = '{"kind": "practice_questions", "text": "Konu ile ilgili 10 soru çöz."}'
+    return (
+        f'{{"{_uid(101)}": [{{"kind": "review_topic", "text": {text}}}, {practice}], '
+        f'"{_uid(102)}": [{{"kind": "review_topic", "text": "Konuyu tekrar et."}}, {practice}]}}'
+    )
+
+
+def _two_items() -> list[rules.PlannedItem]:
+    return rules.build_planned_items(
+        [
+            _stat(topic_id=101, portal_topic_id="KIM10-U1-T2", success_rate="45.00"),
+            _stat(topic_id=102, portal_topic_id="KIM10-U1-T3", success_rate="50.00"),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1s² 2s² 2p⁶ dizilimini tekrar et.",
+        "x⁴ ve x⁵ içeren örnekleri incele.",
+        "φ ve ε kavramlarını tekrar et.",
+        "Diskriminant (Δ) konusunu tekrar et.",
+    ],
+)
+def test_ai_steps_accept_exponents_and_greek_letters(text: str) -> None:
+    parsed = steps_ai.parse_ai_steps(_steps_json(text), _two_items())
+    assert parsed is not None
+    assert parsed[_uid(101)][0].text == text
+
+
+@pytest.mark.parametrize(
+    "text", [r"Diskriminant ($\Delta$) konusunu tekrar et.", "Привет konusunu çalış."]
+)
+def test_one_bad_topic_keeps_the_ai_steps_of_the_other_topics(text: str) -> None:
+    parsed = steps_ai.parse_ai_steps(_steps_json(text), _two_items())
+    assert parsed is not None
+    assert set(parsed) == {_uid(102)}
+
+
+def test_an_unescaped_latex_backslash_is_not_valid_json() -> None:
+    raw = _steps_json(r"Diskriminant ($\Delta$) konusunu tekrar et.", escape=False)
+    assert steps_ai.parse_ai_steps(raw, _two_items()) is None
+
+
+def test_the_steps_prompt_forbids_latex() -> None:
+    assert "LaTeX" in steps_ai.build_steps_messages(_two_items())[0]["content"]
+
+
+def test_the_weekly_job_uses_the_shared_portal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.planner import worker
+    from app.services.portal import setup
+
+    portal = object()
+    monkeypatch.setattr(setup, "get_portal", lambda: portal)
+    assert worker._default_portal() is portal
+
+
+@pytest.mark.anyio
+async def test_the_weekly_job_gives_its_attempt_to_the_planner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The planner needs the attempt to stop an old worker (study-planner.md section 1)."""
+    from app.db.models import Job
+    from app.services.planner import worker
+
+    calls: list[dict] = []
+
+    async def fake_run(**kwargs) -> list[uuid.UUID]:
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(worker, "run_weekly_planning", fake_run)
+    monkeypatch.setattr(worker, "_default_gateway", lambda: None)
+    job = Job(id=_uid(9), type="weekly_planning", attempts=2)
+    await worker.handle_weekly_planning(job, None)
+    assert [(call["job_id"], call["attempt"]) for call in calls] == [(_uid(9), 2)]
+
+
+@pytest.mark.anyio
+async def test_a_planner_run_without_a_job_needs_no_owner_check() -> None:
+    """The plans after a portal import have no job. The check must not read the database."""
+    assert await service._owns_job(None, None, None)  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_an_old_attempt_saves_no_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    class NoOwnerSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def scalar(self, statement):
+            assert "FROM jobs" in str(statement)  # No other table is read after the check.
+            return None
+
+    monkeypatch.setattr(service, "session_factory", lambda: NoOwnerSession)
+    saved = await service._save_phase1_plan(
+        _uid(1), date(2026, 11, 16), None, True, [], job_id=_uid(9), attempt=1
+    )
+    assert saved is None
+    await service._replace_plan_steps(_uid(2), {}, {}, job_id=_uid(9), attempt=1)
+
+
+@pytest.mark.anyio
+async def test_an_old_attempt_writes_no_grades(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check comes after the portal call and before the first write."""
+    from app.db.models import SchoolClass
+
+    events: list[str] = []
+
+    class NoOwnerSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def scalars(self, statement):
+            assert "FROM classes" in str(statement)
+            return [SchoolClass(id=_uid(5), portal_class_id="10-A")]
+
+        async def scalar(self, statement):
+            assert "FROM jobs" in str(statement)
+            events.append("check")
+            return None
+
+        async def execute(self, statement):
+            raise AssertionError("An old attempt must not write.")
+
+        commit = execute
+
+    class Portal:
+        async def get_class_grades(self, class_id: str) -> dict:
+            events.append("portal")
+            return {"assessments": [], "grades": []}
+
+    monkeypatch.setattr(service, "session_factory", lambda: NoOwnerSession)
+    refreshed = await service.refresh_grades_from_portal(
+        Portal(),  # type: ignore[arg-type]
+        now=datetime(2026, 11, 16, tzinfo=UTC),
+        job_id=_uid(9),
+        attempt=1,
+    )
+    assert refreshed is False
+    assert events == ["portal", "check"]

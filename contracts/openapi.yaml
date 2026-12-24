@@ -274,6 +274,24 @@ paths:
           $ref: "#/components/responses/Forbidden"
 
   /api/v1/me/study-preferences:
+    get:
+      tags: [me]
+      summary: Get the weekly study hour cap of the student
+      description: The saved choice of the student. The cap of the current plan can be different.
+      operationId: getStudyPreferences
+      x-roles: [student]
+      x-access: self
+      responses:
+        "200":
+          description: The study preferences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyPreferences"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     put:
       tags: [me]
       summary: Update the weekly study hour cap of the student
@@ -2994,6 +3012,10 @@ components:
           minimum: 0
           maximum: 100
           description: Score in percent. `null` before the submission.
+        due_at:
+          type: [string, "null"]
+          format: date-time
+          description: Due date of a published quiz. `null` if there is none.
         created_at:
           type: string
           format: date-time

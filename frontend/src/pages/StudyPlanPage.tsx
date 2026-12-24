@@ -103,6 +103,7 @@ export function StudyPlanPage() {
               onOpenHistory={state.openHistory}
               onLoadMore={state.loadMoreHistory}
               onRetryHistory={state.reloadHistory}
+              savedCap={state.savedCap}
               capBusy={state.capBusy}
               capMessage={state.capMessage}
               capError={state.capError}

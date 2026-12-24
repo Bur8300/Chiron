@@ -22,8 +22,9 @@ _TURKISH_CHARS = frozenset("çğıİöşüÇĞÖŞÜ")
 _WORD_RE = re.compile(r"[A-Za-zçğıİöşüÇĞÖŞÜ]+")
 _NON_LATIN_RE = re.compile(
     r"[^\x20-\x7eçğıİöşüÇĞÖŞÜâîûÂÎÛ’‘“”–—•…°€₺′″"
-    r"ΔπΩαβγθλμρσω²³¹⁰⁻⁺₀-₉√±×÷·≤≥≠≈∞→←⇌∈⊆∩∪]"
+    r"Α-Ωα-ω²³¹⁰⁴-⁹ⁿ⁻⁺₀-₉√±×÷·≤≥≠≈∞→←⇌∈⊆∩∪∑∫∆]"
 )
+_LATEX_RE = re.compile(r"[\\$]")
 _ENGLISH_WORDS = frozenset(
     {
         "the",
@@ -162,7 +163,8 @@ _TURKISH_WORDS = frozenset(
 SYSTEM_PROMPT = (
     "Sen Türkiye'deki lise öğrencileri için haftalık çalışma planı hazırlayan bir eğitim "
     "asistanısın. Sadece Türkçe yaz. Yanıtın yalnızca geçerli bir JSON nesnesi olsun; "
-    "ek açıklama veya markdown ekleme. JSON anahtarları verilen her topic_id olmalı, "
+    "ek açıklama veya markdown ekleme. LaTeX, $ işareti ve ters eğik çizgi kullanma; "
+    "sembolleri doğrudan yaz (Δ, √, x²). JSON anahtarları verilen her topic_id olmalı, "
     "her topic_id için tam olarak iki adım dönmeli: "
     '1) {"kind": "review_topic", "text": "..."} (konu tekrarı, en fazla 240 karakter) '
     '2) {"kind": "practice_questions", "text": "..."} '
@@ -238,7 +240,7 @@ def _has_control_chars(text: str) -> bool:
 
 def _is_turkish_step(text: str) -> bool:
     """Enforce Turkish output (study-planner.md §4.1, NFR-11) and reject English/non-Latin text."""
-    if _has_control_chars(text) or _NON_LATIN_RE.search(text):
+    if _has_control_chars(text) or _NON_LATIN_RE.search(text) or _LATEX_RE.search(text):
         return False
     words = [w.casefold() for w in _WORD_RE.findall(text)]
     if not words:
@@ -253,10 +255,29 @@ def _is_turkish_step(text: str) -> bool:
     return has_turkish_char or turkish_hits >= 1
 
 
+def _valid_steps(raw_steps: object) -> list[PlannedStep] | None:
+    """Return the two steps of one topic, or None if one of them is not valid."""
+    if not isinstance(raw_steps, list) or len(raw_steps) != 2:
+        return None
+    validated: list[PlannedStep] = []
+    for idx, expected_kind in enumerate(EXPECTED_KINDS):
+        step = raw_steps[idx]
+        if not isinstance(step, dict) or step.get("kind") != expected_kind:
+            return None
+        text = step.get("text")
+        if not isinstance(text, str):
+            return None
+        normalized = text.strip()
+        if not normalized or len(normalized) > MAX_STEP_CHARS or not _is_turkish_step(normalized):
+            return None
+        validated.append(PlannedStep(position=idx + 1, kind=expected_kind, text=normalized))
+    return validated
+
+
 def parse_ai_steps(
     raw_text: str, items: Sequence[PlannedItem]
 ) -> dict[uuid.UUID, list[PlannedStep]] | None:
-    """Validate LLM JSON strictly; return None on any schema or content violation."""
+    """Return the valid topics only. A topic that is missing here keeps its default steps."""
     cleaned = raw_text.strip()
     fence = _FENCE_RE.match(cleaned)
     if fence:
@@ -271,27 +292,10 @@ def parse_ai_steps(
 
     result: dict[uuid.UUID, list[PlannedStep]] = {}
     for item in items:
-        raw_steps = data.get(str(item.topic_id))
-        if not isinstance(raw_steps, list) or len(raw_steps) != 2:
-            return None
-        validated: list[PlannedStep] = []
-        for idx, expected_kind in enumerate(EXPECTED_KINDS):
-            step = raw_steps[idx]
-            if not isinstance(step, dict) or step.get("kind") != expected_kind:
-                return None
-            text = step.get("text")
-            if not isinstance(text, str):
-                return None
-            normalized = text.strip()
-            if (
-                not normalized
-                or len(normalized) > MAX_STEP_CHARS
-                or not _is_turkish_step(normalized)
-            ):
-                return None
-            validated.append(PlannedStep(position=idx + 1, kind=expected_kind, text=normalized))
-        result[item.topic_id] = validated
-    return result
+        steps = _valid_steps(data.get(str(item.topic_id)))
+        if steps is not None:
+            result[item.topic_id] = steps
+    return result or None
 
 
 async def generate_ai_steps(

@@ -301,6 +301,7 @@ export const tr = {
     weekLabel: "Hafta başlangıcı (Pazartesi)",
     prevWeek: "Önceki hafta",
     nextWeek: "Sonraki hafta",
+    discardDraft: "Yayınlanmamış quiz taslağı kaybolacak. Kapatılsın mı?",
     noteTextLabel: "Rehber notu (en fazla 500 karakter)",
     notePlaceholder: "Örn. Bu hafta Mol Kavramı örnek sorularına öncelik verelim.",
     saveNote: "Notu kaydet",

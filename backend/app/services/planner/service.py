@@ -131,8 +131,35 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-async def refresh_grades_from_portal(portal: PortalAdapter, *, now: datetime) -> bool:
-    """Refresh stored class grades from the portal (FR-11). Returns False if portal is down."""
+async def _owns_job(session: AsyncSession, job_id: uuid.UUID | None, attempt: int | None) -> bool:
+    """Lock the job and check that this attempt still runs it, like `_save` in app/ai/quiz.py.
+
+    A worker that was stuck can continue after the sweeper failed its job and a new attempt
+    started. Its old grades and plans must not replace the new ones. A run without a job (portal
+    import) has nothing to check.
+    """
+    if job_id is None or attempt is None:
+        return True
+    owner = await session.scalar(
+        select(Job.id)
+        .where(Job.id == job_id, Job.status == "running", Job.attempts == attempt)
+        .with_for_update()
+    )
+    return owner is not None
+
+
+async def refresh_grades_from_portal(
+    portal: PortalAdapter,
+    *,
+    now: datetime,
+    job_id: uuid.UUID | None = None,
+    attempt: int | None = None,
+) -> bool:
+    """Refresh stored class grades from the portal (FR-11).
+
+    Return False, and keep the stored grades, if the portal is down or if this attempt does not
+    own the job anymore.
+    """
     async with session_factory()() as session:
         classes = list(await session.scalars(select(SchoolClass).order_by(SchoolClass.id)))
         if not classes:
@@ -146,6 +173,10 @@ async def refresh_grades_from_portal(portal: PortalAdapter, *, now: datetime) ->
                 )
         except PortalUnavailableError:
             log.warning("Portal unavailable during weekly grade refresh; keeping stored grades.")
+            return False
+
+        # After the portal calls, because the worker can be stuck there.
+        if not await _owns_job(session, job_id, attempt):
             return False
 
         courses_by_portal = {
@@ -384,8 +415,13 @@ async def _save_phase1_plan(
     *,
     plan_mode: PlanMode = "remediation",
     weekly_hour_cap: int = DEFAULT_WEEKLY_HOUR_CAP,
-) -> tuple[uuid.UUID, dict[uuid.UUID, uuid.UUID]]:
-    """Save or update one student's plan in place, preserving teacher notes and completed steps."""
+    job_id: uuid.UUID | None = None,
+    attempt: int | None = None,
+) -> tuple[uuid.UUID, dict[uuid.UUID, uuid.UUID]] | None:
+    """Save or update one student's plan in place, preserving teacher notes and completed steps.
+
+    Return None, and save nothing, if this attempt does not own the job anymore.
+    """
     if not has_grades:
         status = "no_grades"
     elif plan_mode == "maintenance" or not items:
@@ -393,6 +429,8 @@ async def _save_phase1_plan(
     else:
         status = "ready"
     async with session_factory()() as session:
+        if not await _owns_job(session, job_id, attempt):
+            return None
         plan = await session.scalar(
             select(StudyPlan)
             .where(
@@ -475,9 +513,14 @@ async def _replace_plan_steps(
     plan_id: uuid.UUID,
     topic_to_item_id: dict[uuid.UUID, uuid.UUID],
     ai_steps: dict[uuid.UUID, list[PlannedStep]],
+    *,
+    job_id: uuid.UUID | None = None,
+    attempt: int | None = None,
 ) -> None:
     """Update Phase 1 step text in place so student `completed_at` progress and IDs stay intact."""
     async with session_factory()() as session:
+        if not await _owns_job(session, job_id, attempt):
+            return
         locked_plan = await session.scalar(
             select(StudyPlan.id).where(StudyPlan.id == plan_id).with_for_update()
         )
@@ -498,7 +541,7 @@ async def _replace_plan_steps(
         )
         by_item_kind = {(step.item_id, step.kind): step for step in existing_steps}
         for topic_id, item_id in topic_to_item_id.items():
-            for ai_step in ai_steps[topic_id]:
+            for ai_step in ai_steps.get(topic_id, []):
                 existing = by_item_kind.get((item_id, ai_step.kind))
                 if existing is not None:
                     existing.text = ai_step.text
@@ -508,6 +551,7 @@ async def _replace_plan_steps(
 async def run_weekly_planning(
     *,
     job_id: uuid.UUID | None = None,
+    attempt: int | None = None,
     portal: PortalAdapter | None = None,
     gateway: CompleteGateway | None = None,
     now: datetime | None = None,
@@ -522,7 +566,7 @@ async def run_weekly_planning(
     overall_deadline = deadline or (current + runner.LOST_WORKER_LIMIT)
 
     if portal is not None:
-        await refresh_grades_from_portal(portal, now=current)
+        await refresh_grades_from_portal(portal, now=current, job_id=job_id, attempt=attempt)
 
     async with session_factory()() as session:
         student_query = select(User.id, User.grades_read_at, User.weekly_hour_cap).where(
@@ -563,7 +607,7 @@ async def run_weekly_planning(
             plan_mode = "remediation"
             items = []
 
-        plan_id, topic_to_item_id = await _save_phase1_plan(
+        saved = await _save_phase1_plan(
             student_id,
             week_start,
             grades_read_at,
@@ -571,7 +615,13 @@ async def run_weekly_planning(
             items=items,
             plan_mode=plan_mode,
             weekly_hour_cap=effective_cap,
+            job_id=job_id,
+            attempt=attempt,
         )
+        if saved is None:
+            log.warning("Attempt %s of job %s is old. The run stops.", attempt, job_id)
+            return processed
+        plan_id, topic_to_item_id = saved
         processed.append(student_id)
         active_items = [item for item in items if not item.is_deferred]
         if active_items:
@@ -610,7 +660,9 @@ async def run_weekly_planning(
                     compact=use_compact,
                 )
                 if ai_steps is not None:
-                    await _replace_plan_steps(pid, item_map, ai_steps)
+                    await _replace_plan_steps(
+                        pid, item_map, ai_steps, job_id=job_id, attempt=attempt
+                    )
 
         await asyncio.gather(*(upgrade_one(*target) for target in phase2_targets))
 
@@ -639,6 +691,9 @@ async def generate_plans_for_missing_students(
     return await run_weekly_planning(portal=None, gateway=gateway, now=current, student_ids=missing)
 
 
+MAX_WEEKLY_ATTEMPTS = 3
+
+
 async def ensure_weekly_job(redis: Redis, *, now: datetime | None = None) -> uuid.UUID | None:
     """Create and enqueue at most one `weekly_planning` job per Istanbul week (deployment.md §8)."""
     current = now or _utcnow()
@@ -649,16 +704,28 @@ async def ensure_weekly_job(redis: Redis, *, now: datetime | None = None) -> uui
 
     async with session_factory()() as session:
         existing = await session.scalar(
-            select(Job.id).where(
+            select(Job)
+            .where(
                 Job.type == "weekly_planning",
                 or_(
                     Job.week_start == week_start,
                     (Job.created_at >= start) & (Job.created_at < end),
                 ),
             )
+            .order_by(Job.created_at.desc())
+            .limit(1)
+            .with_for_update()
         )
         if existing is not None:
-            return None
+            if existing.status != "failed" or existing.attempts >= MAX_WEEKLY_ATTEMPTS:
+                return None
+            existing.status = "waiting"
+            existing.error_code = existing.error_message = None
+            existing.started_at = existing.finished_at = None
+            retry_id = existing.id
+            await session.commit()
+            await queue.enqueue(redis, retry_id)
+            return retry_id
         job = Job(
             id=uuid.uuid4(),
             user_id=None,

@@ -343,6 +343,7 @@ def test_v1_1_teacher_mentor_and_token_analytics_contracts(contract: dict) -> No
     for op_id, access in (
         ("listStudyPlans", "self"),
         ("updateStudyPlanStep", "own"),
+        ("getStudyPreferences", "self"),
         ("updateStudyPreferences", "self"),
     ):
         op = operation(contract, op_id)

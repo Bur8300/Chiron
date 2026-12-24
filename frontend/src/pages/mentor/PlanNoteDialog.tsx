@@ -171,7 +171,7 @@ function PlanNoteContent({
               <button
                 type="button"
                 className="min-h-11 rounded-lg border border-(--border) bg-(--canvas) px-3 text-sm font-semibold hover:bg-(--soft)"
-                disabled={busy}
+                disabled={busy || weekStart >= currentMondayIso()}
                 onClick={() => setWeekStart((w) => shiftWeek(w, 1))}
               >
                 {copy.nextWeek}

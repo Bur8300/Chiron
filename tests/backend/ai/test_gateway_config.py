@@ -233,4 +233,4 @@ def test_the_repository_runs_jobs_on_gemma_first_with_json():
         "openai/gemma-4-31b",
         "openai/deepseek-v4.1-flash",
     ]
-    assert settings.json_purposes == ("summary", "quiz")
+    assert settings.json_purposes == ("summary", "quiz", "study_plan")

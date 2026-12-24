@@ -76,9 +76,17 @@ test("MOB-07 unit: Capacitor file bridge writes Base64 PDF to Directory.Cache wi
     recursive: true,
   });
 
-  open.mockRejectedValueOnce({ code: "9", message: "No application can perform this action" });
+  // The codes of the plugin: "8" is FILE_NOT_SUPPORTED (no viewer), "9" is FILE_NOT_FOUND.
+  open.mockRejectedValueOnce({
+    code: "8",
+    message: "Activity not found: No Activity found to handle Intent",
+  });
   await expect(bridge.openSummaryPdf("sum-2", pdf)).rejects.toMatchObject({
     name: "NativeFileOpenError",
+    code: "no_viewer",
+  });
+  open.mockRejectedValueOnce({ code: "9", message: "File not found" });
+  await expect(bridge.openSummaryPdf("sum-3", pdf)).rejects.not.toMatchObject({
     code: "no_viewer",
   });
 });
