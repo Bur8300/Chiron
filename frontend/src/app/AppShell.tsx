@@ -25,6 +25,10 @@ export function AppShell({ role }: { role: Role }) {
 
   useEffect(() => {
     // A same-page link also closes the menu. Do not leave focus in hidden navigation.
+    // A page that already moved the focus to its own content keeps it.
+    const main = document.querySelector("main");
+    const focused = document.activeElement;
+    if (focused !== main && main?.contains(focused)) return;
     document.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [location.key]);
 

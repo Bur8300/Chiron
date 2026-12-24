@@ -1,5 +1,5 @@
 import { useMaterialRequest } from "./useMaterialRequest";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
@@ -17,6 +17,14 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const score = useRef<HTMLHeadingElement>(null);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    // The submit button is below the questions, and the score is above them.
+    if (!sent) return;
+    score.current?.focus({ preventScroll: true });
+    score.current?.scrollIntoView?.({ block: "center" });
+  }, [sent]);
   const startRequest = useMaterialRequest();
   useEffect(() => {
     const controller = new AbortController();
@@ -59,8 +67,10 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
           },
         },
       );
-      if (data) setQuiz({ ...quiz, submitted: true, result: data });
-      else setError(error?.detail || copy.submissionError);
+      if (data) {
+        setQuiz({ ...quiz, submitted: true, result: data });
+        setSent(true);
+      } else setError(error?.detail || copy.submissionError);
     } catch {
       setError(copy.submissionError);
     } finally {
@@ -98,7 +108,11 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
               className="grid gap-2 rounded-xl bg-(--soft) p-5"
               role="status"
             >
-              <h2 className="text-2xl font-bold text-(--primary-dark)">
+              <h2
+                ref={score}
+                tabIndex={-1}
+                className="text-2xl font-bold text-(--primary-dark) outline-none"
+              >
                 {copy.score} %{result.score}
               </h2>
               {result.topic_scores.map((row) => (

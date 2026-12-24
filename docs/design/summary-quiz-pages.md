@@ -46,6 +46,7 @@ The page disables submission while the request is in progress.
 If the response is lost, the student can reopen the quiz to check the saved state.
 The page never submits the answers automatically.
 It displays the server score, topic totals, selected answers and correct options (FR-23 and FR-24).
+After the submission, the page scrolls to the score and moves the focus to it.
 The student can open each citation to read the original passage.
 A submitted quiz opens in read-only mode.
 

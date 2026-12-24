@@ -19,6 +19,7 @@ Each student row shows the topic names, rates and bars on the same 0 to 100 scal
 The printed percentage provides the same information as the bar.
 Selecting a name requests the student detail from the API.
 A denied request shows an access message. The page does not use cached grades for that detail.
+The open detail is a step in the browser history. The Back button of the browser and the back button of the phone return to the list (FR-41).
 Returning to the list keeps the filters and restores keyboard focus to the student.
 Each topic rate has a trend arrow (`↑`, `↓` or `→`) when the API gives a trend.
 A text for screen readers says the same thing. A topic without a trend has no arrow.

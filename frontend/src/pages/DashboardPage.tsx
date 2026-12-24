@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { AccessCodeDialog, type CodeTarget } from "../components/AccessCodeDialog";
 import { Icon } from "../components/Icon";
 import { tr } from "../i18n/tr";
+import { registerBackHandler } from "../mobile/back-stack";
 import { MentorSection, type MentorModal } from "./mentor/MentorSection";
 
 type Student = components["schemas"]["StudentPerformance"];
@@ -74,8 +76,22 @@ function Detail({
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
+  const left = useRef(false);
+  function leave() {
+    // The list opens a moment later. A second press must not go back one more step.
+    if (!left.current) back();
+    left.current = true;
+  }
+  const goBack = useRef(leave);
+  useEffect(() => {
+    goBack.current = leave;
+  });
   useEffect(() => {
     button.current?.focus();
+    return registerBackHandler(() => {
+      goBack.current();
+      return true;
+    });
   }, []);
   useEffect(() => {
     const controller = new AbortController();
@@ -100,7 +116,7 @@ function Detail({
   }, [api, id, attempt]);
   return (
     <section className={panel}>
-      <button ref={button} className="text-button" onClick={back}>
+      <button ref={button} className="text-button" onClick={leave}>
         {copy.back}
       </button>
       {error ? (
@@ -155,7 +171,10 @@ export function DashboardPage() {
   const [attempt, setAttempt] = useState(0);
   const [group, setGroup] = useState("");
   const [filter, setFilter] = useState("");
-  const [active, setActive] = useState("");
+  // The open student is a step in the browser history, so Back returns to the list (FR-41).
+  const location = useLocation();
+  const navigate = useNavigate();
+  const active: string = location.state?.student ?? "";
   const [mentorModal, setMentorModal] = useState<MentorModal>(null);
   const [codes, setCodes] = useState<CodeTarget>();
   const returnTo = useRef("");
@@ -167,10 +186,10 @@ export function DashboardPage() {
     setMentorModal(null);
     setCodes(target);
   }
-  function selectStudent(nextId: string) {
+  const [shown, setShown] = useState(active);
+  if (shown !== active) {
+    setShown(active);
     setMentorModal(null);
-    setCodes(undefined);
-    setActive(nextId);
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -249,7 +268,7 @@ export function DashboardPage() {
         <Detail
           id={active}
           subject={subject ?? ""}
-          back={() => selectStudent("")}
+          back={() => void navigate(-1)}
           onAddNote={
             teacher
               ? (studentId) => openMentor({ kind: "note", studentId })
@@ -347,7 +366,7 @@ export function DashboardPage() {
                         }}
                         onClick={() => {
                           returnTo.current = student.id;
-                          selectStudent(student.id);
+                          void navigate(location, { state: { student: student.id } });
                         }}
                       >
                         {student.full_name}{" "}
