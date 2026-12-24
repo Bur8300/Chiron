@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../app/auth-context";
 import type { components } from "../api/generated/schema";
+import { AccessCodeDialog, type CodeTarget } from "../components/AccessCodeDialog";
 import { tr } from "../i18n/tr";
 import { registerBackHandler } from "../mobile/back-stack";
 type Tree = components["schemas"]["AssignmentTree"];
@@ -18,6 +19,7 @@ export function AssignmentsPage() {
   const [teachers, setTeachers] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Person>();
+  const [codes, setCodes] = useState<CodeTarget>();
   const [job, setJob] = useState<components["schemas"]["Job"]>();
   useEffect(() => {
     const abort = new AbortController();
@@ -94,8 +96,12 @@ export function AssignmentsPage() {
   tree?.unassigned_students.forEach((s) => people.set(s.id, s));
   const panel =
     "grid min-w-0 gap-4 study-panel p-5";
+  const listed: Person[] = teachers ? (tree?.teachers ?? []) : [...people.values()];
   return (
     <div className="page-content wrap-anywhere">
+      {codes && (
+        <AccessCodeDialog target={codes} onClose={() => setCodes(undefined)} />
+      )}
       <div className="page-heading">
         <h1 tabIndex={-1}>{tr.pages.accounts.title}</h1>
         <p className="page-description">{tr.pages.accounts.description}</p>
@@ -167,9 +173,38 @@ export function AssignmentsPage() {
               ))}
             </div>
             {teachers && <p>{c.warning}</p>}
-            {(teachers ? tree.teachers : [...people.values()]).map((person) => (
+            {listed.length > 0 && (
+              <button
+                type="button"
+                className="choice w-fit"
+                onClick={() =>
+                  setCodes({
+                    kind: "group",
+                    ids: listed.map((person) => person.id),
+                    name: teachers
+                      ? tr.accessCodes.allTeachers
+                      : tr.accessCodes.allStudents,
+                  })
+                }
+              >
+                {tr.accessCodes.openBulk}
+              </button>
+            )}
+            {listed.map((person) => (
               <section className="person-row grid min-w-0 gap-4 py-5" key={person.id}>
-                <h2 className="text-xl font-bold">{person.full_name}</h2>
+                <h2 id={"person-" + person.id} className="text-xl font-bold">
+                  {person.full_name}
+                </h2>
+                <button
+                  type="button"
+                  className="choice w-fit"
+                  aria-describedby={"person-" + person.id}
+                  onClick={() =>
+                    setCodes({ kind: "user", id: person.id, name: person.full_name })
+                  }
+                >
+                  {tr.accessCodes.open}
+                </button>
                 {!teachers &&
                   [
                     ...new Map(
@@ -292,9 +327,7 @@ export function AssignmentsPage() {
                 )}
               </section>
             ))}
-            {!(teachers ? tree.teachers.length : people.size) && (
-              <p>{c.empty}</p>
-            )}
+            {!listed.length && <p>{c.empty}</p>}
           </>
         )}
       </div>

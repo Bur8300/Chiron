@@ -4,7 +4,7 @@
 //
 // The tests use one school and run in this order, because the teacher sees the work of the
 // student. After a failure, Playwright skips the rest.
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const password = "mavi-kalem-42";
 const file = "mol-kavrami.pdf";
@@ -32,26 +32,29 @@ async function login(page: Page, portalId: string) {
   await submit.click();
 }
 
-/** The administrator gives a one-time code through the API: the page for it is not built (#195). */
-async function activationCode(request: APIRequestContext, fullName: string) {
-  const session = await request.post("/api/v1/auth/login", {
-    data: { portal_id: "YON-3001", password },
-  });
-  await expect(session).toBeOK();
-  const headers = { Authorization: `Bearer ${(await session.json()).access_token}` };
-  const tree = await (await request.get("/api/v1/admin/assignments", { headers })).json();
-  type Person = { id: string; full_name: string };
-  const people: Person[] = tree.teachers.flatMap((t: Person & { students: Person[] }) => [
-    t,
-    ...t.students,
-  ]);
-  const { id } = people.find((person) => person.full_name === fullName)!;
-  const issued = await request.post(`/api/v1/users/${id}/access-codes`, {
-    headers,
-    data: { purpose: "activation" },
-  });
-  await expect(issued).toBeOK();
-  return (await issued.json()).code as string;
+/** The administrator gives a one-time code on the accounts page (UC-02, UI-09). */
+async function activationCode(page: Page, fullName: string, tab: "Öğrenciler" | "Öğretmenler") {
+  await login(page, "YON-3001");
+  await expect(page).toHaveURL(/\/yonetici\//);
+  await page.goto("/yonetici/hesaplar");
+  await page.getByRole("tab", { name: tab }).click();
+  await page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: fullName, exact: true }) })
+    .getByRole("button", { name: "Kod üret", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Tek kullanımlık kod" });
+  await dialog.getByRole("button", { name: "Kodu üret" }).click();
+  const code = await dialog.getByText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/).textContent();
+  await dialog.getByRole("button", { name: "Kapat" }).click();
+  await logout(page);
+  return code!;
+}
+
+async function logout(page: Page) {
+  await page.goto("/hesabim");
+  await page.getByRole("button", { name: "Çıkış yap", exact: true }).click();
+  await expect(page).toHaveURL(/\/giris$/);
 }
 
 /** A PDF with two pages of real text. The text is written for this test. */
@@ -76,12 +79,9 @@ test("the administrator activates the account and imports the portal (UC-01, UC-
   await expect(page.getByText("İçe aktarma tamamlandı")).toBeVisible(job);
 });
 
-test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", async ({
-  page,
-  request,
-}) => {
+test("the student uploads a PDF and works with it (UC-01, UC-03 to UC-07)", async ({ page }) => {
   const pdf = await coursePdf(page);
-  await activate(page, "OGR-1001", await activationCode(request, "Elif Aksoy"));
+  await activate(page, "OGR-1001", await activationCode(page, "Elif Aksoy", "Öğrenciler"));
   await expect(page).toHaveURL(/\/ogrenci\/dersler$/);
 
   await test.step("upload a source", async () => {
@@ -184,11 +184,8 @@ test("the student sees the weekly plan of the worker (UC-08, UC-12)", async ({ p
   ).toBeVisible();
 });
 
-test("the teacher sees the results and the token usage of the student (UC-09)", async ({
-  page,
-  request,
-}) => {
-  await activate(page, "OGT-2001", await activationCode(request, "Murat Ercan"));
+test("the teacher sees the results and the token usage of the student (UC-09)", async ({ page }) => {
+  await activate(page, "OGT-2001", await activationCode(page, "Murat Ercan", "Öğretmenler"));
   await expect(page).toHaveURL(/\/ogretmen\/ogrenciler$/);
   const row = studentRow(page);
   await expect(row.getByText("Mol Kavramı")).toBeVisible();
@@ -206,7 +203,7 @@ test("the teacher sees the results and the token usage of the student (UC-09)", 
   await expect(usage.getByText("3.300", { exact: true })).toBeVisible();
 });
 
-test("a new teacher of the student gets the access (UC-02, UC-09)", async ({ page, request }) => {
+test("a new teacher of the student gets the access (UC-02, UC-09)", async ({ page }) => {
   await login(page, "YON-3001");
   await expect(page).toHaveURL(/\/yonetici\//);
   await page.goto("/yonetici/hesaplar");
@@ -216,14 +213,12 @@ test("a new teacher of the student gets the access (UC-02, UC-09)", async ({ pag
   await page.getByRole("button", { name: "Kaydet" }).click();
   await expect(page.getByText("Değişiklik kaydedildi.")).toBeVisible();
   await expect(teacher.locator("option:checked")).toHaveText("Gülşen Tekin");
-  await page.goto("/hesabim");
-  await page.getByRole("button", { name: "Çıkış yap", exact: true }).click();
+  await logout(page);
 
-  await activate(page, "OGT-2002", await activationCode(request, "Gülşen Tekin"));
+  await activate(page, "OGT-2002", await activationCode(page, "Gülşen Tekin", "Öğretmenler"));
   await expect(page).toHaveURL(/\/ogretmen\/ogrenciler$/);
   await expect(studentRow(page)).toBeVisible();
-  await page.goto("/hesabim");
-  await page.getByRole("button", { name: "Çıkış yap", exact: true }).click();
+  await logout(page);
 
   await login(page, "OGT-2001");
   await expect(page).toHaveURL(/\/ogretmen\/ogrenciler$/);
