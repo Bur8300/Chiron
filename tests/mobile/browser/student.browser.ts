@@ -111,20 +111,32 @@ test("a new answer is above the question box in a long conversation", async ({
   await expect(answers).toHaveCount(5);
   await aboveTheBox(answers.last().getByText("Mol, madde miktarının birimidir"));
 
-  // The student also sees that the answer is on the way.
+  // The student also sees that the answer is on the way. A tap does not stop the scroll.
   let answer = () => {};
-  const wait = new Promise<void>((resolve) => (answer = resolve));
   await page.route("**/courses/*/questions", async (route) => {
-    await wait;
+    await new Promise<void>((resolve) => (answer = resolve));
     await route.fallback();
   });
+  const pending = page.getByText("Yanıt hazırlanıyor");
   await question.fill("Mol nedir? (6)");
   await send.tap();
-  await aboveTheBox(page.getByText("Yanıt hazırlanıyor"));
+  await aboveTheBox(pending);
+  await pending.tap();
   answer();
   await expect(answers).toHaveCount(6);
   await expect(answers.last()).toContainText("Mol nedir? (6)");
   await aboveTheBox(answers.last().getByText("Mol, madde miktarının birimidir"));
+
+  // The page does not move when the student scrolled up to read an earlier answer.
+  await question.fill("Mol nedir? (7)");
+  await send.tap();
+  await aboveTheBox(pending);
+  await page.evaluate(() => window.scrollTo(0, 100));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(100);
+  answer();
+  await expect(answers).toHaveCount(7);
+  await expect(question).toBeEnabled();
+  expect(await page.evaluate(() => window.scrollY)).toBe(100);
 });
 
 test("student creates a summary and downloads the PDF", async ({

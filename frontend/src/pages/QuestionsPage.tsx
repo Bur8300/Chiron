@@ -105,18 +105,19 @@ function CourseQuestions({
       if (column.getBoundingClientRect().bottom > window.innerHeight)
         column.scrollIntoView({ block: "end" });
     });
-    const stop = () => observer.disconnect();
     observer.observe(column);
-    const events = ["wheel", "pointerdown", "touchstart", "keydown"];
-    events.forEach((event) =>
-      // Capture: the Enter key that sent the question has already passed here.
-      window.addEventListener(event, stop, { passive: true, capture: true }),
-    );
+    // Stop when the student scrolls up, away from the end. A tap or a key press does not stop it.
+    let last = window.scrollY;
+    const onScroll = () => {
+      const up = window.scrollY < last;
+      last = window.scrollY;
+      if (up && column.getBoundingClientRect().bottom > window.innerHeight + 1)
+        observer.disconnect();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      stop();
-      events.forEach((event) =>
-        window.removeEventListener(event, stop, { capture: true }),
-      );
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
     };
   }, [opened]);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -246,6 +247,7 @@ function CourseQuestions({
   async function more() {
     const signal = active.current?.signal;
     if (!cursor || !signal || signal.aborted || older === "loading") return;
+    setOpened(0); // The student reads the start of the conversation now.
     setOlder("loading");
     try {
       const { data } = current
