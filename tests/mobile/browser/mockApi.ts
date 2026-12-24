@@ -264,13 +264,17 @@ export class MockApi {
         const body = request.postDataJSON() as Schema["QuestionRequest"];
         const answer: Schema["QuestionAnswer"] = {
           ...body,
-          id: "answer",
+          id: `answer-${this.answers.length + 1}`,
+          conversation_id: "conversation",
           has_answer: true,
           answer: "Mol, madde miktarının birimidir [1].",
           citations: [citation],
-          created_at: now,
+          // The page sorts the answers by time.
+          created_at: new Date(
+            Date.parse(now) + this.answers.length * 60_000,
+          ).toISOString(),
         };
-        this.answers = [answer];
+        this.answers = [...this.answers, answer];
         return route.fulfill({
           contentType: "text/event-stream",
           body:
