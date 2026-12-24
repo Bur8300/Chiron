@@ -281,7 +281,7 @@ for (const width of [1360, 360]) {
     await expect(table.getByRole("button", { name: /Elif Aksoy/ })).toBeFocused();
     await page.goForward();
     await back.click();
-    await expect(table).toBeVisible();
+    await expect(table.getByRole("button", { name: /Elif Aksoy/ })).toBeFocused();
     await expect(page).toHaveURL(/ogretmen\/ogrenciler$/);
 
     if (width === 360) await page.getByRole("button", { name: "Menüyü aç" }).click();

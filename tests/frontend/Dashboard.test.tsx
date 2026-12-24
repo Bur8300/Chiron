@@ -135,6 +135,18 @@ test.each(["teacher", "administrator"])(
     expect(runBackHandlers()).toBe(false);
   },
 );
+test("two fast taps on a student open the detail only one time", async () => {
+  mount("teacher");
+  const student = await screen.findByRole("button", { name: /Örnek Bir/ });
+  // Both taps arrive before the page shows the detail.
+  act(() => {
+    student.click();
+    student.click();
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Listeye dön" }));
+  await screen.findByRole("button", { name: /Örnek Bir/ });
+  expect(screen.queryByRole("button", { name: "Listeye dön" })).toBeNull();
+});
 test("the back button closes an open dialog before the detail", async () => {
   mount("teacher");
   await userEvent.click(await screen.findByRole("button", { name: /Örnek Bir/ }));

@@ -189,7 +189,19 @@ export function DashboardPage() {
   const [shown, setShown] = useState(active);
   if (shown !== active) {
     setShown(active);
+    // The code dialog stays open, because it shows the codes only once.
     setMentorModal(null);
+  }
+  const opening = useRef(false);
+  useEffect(() => {
+    opening.current = false;
+    if (active) returnTo.current = active;
+  }, [active, location.key]);
+  function openStudent(student: string) {
+    // The detail opens a moment later. A second tap must not add one more step.
+    if (opening.current) return;
+    opening.current = true;
+    void navigate(location, { state: { student } });
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -266,6 +278,7 @@ export function DashboardPage() {
       )}
       {active && (
         <Detail
+          key={location.key}
           id={active}
           subject={subject ?? ""}
           back={() => void navigate(-1)}
@@ -364,10 +377,7 @@ export function DashboardPage() {
                             returnTo.current = "";
                           }
                         }}
-                        onClick={() => {
-                          returnTo.current = student.id;
-                          void navigate(location, { state: { student: student.id } });
-                        }}
+                        onClick={() => openStudent(student.id)}
                       >
                         {student.full_name}{" "}
                         <span className="sr-only">{copy.details}</span>
