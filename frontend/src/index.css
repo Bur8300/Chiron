@@ -24,6 +24,9 @@
   --surface: #fff;
   --border: #E6E1D8;
   --soft: #F3EFE8;
+  --brand-soft: #fbece8;
+  --brand-accent: #9e3c25;
+  --academic-blue-soft: #edf0fc;
   --input-border: #7c8292;
   --error: #ae2434;
   --radius-control: 8px;
@@ -1015,7 +1018,13 @@ h1 {
   .question-sheet {border:1px solid var(--border);border-radius:var(--radius-panel);background:var(--surface)}
   .question-sheet textarea {min-height:150px;line-height:1.7}
   .plan-topic,.person-row {border-top:1px solid var(--ink)}
-  .week-strip {border-radius:5px;}
+  .week-strip {border-radius:12px;}
+  .teacher-note-callout {
+    border:1px solid color-mix(in srgb, var(--brand-accent) 35%, transparent);
+    border-left:4px solid var(--brand-accent);
+    background:var(--brand-soft);
+    border-radius:var(--radius-panel);
+  }
   .person-row h2 {letter-spacing:-.5px}
   @media(min-width:1150px) {
     .person-row {grid-template-columns:1fr 1fr;align-items:end}

@@ -336,6 +336,27 @@ export class MockApi {
       }
       case "GET /study-plans/current":
         return json(plan);
+      case "GET /study-plans":
+        return json<Schema["StudyPlanPage"]>({
+          items: [plan],
+          next_cursor: null,
+        });
+      case "PUT /me/study-preferences": {
+        const body = request.postDataJSON() as Schema["StudyPreferencesRequest"];
+        return json<Schema["StudyPreferences"]>({
+          weekly_hour_cap: body.weekly_hour_cap,
+        });
+      }
+    }
+    if (call.startsWith("PATCH /study-plans/steps/")) {
+      const stepId = call.split("/").pop() ?? "step";
+      const body = request.postDataJSON() as Schema["UpdateStudyStepRequest"];
+      return json<Schema["StudyStep"]>({
+        id: stepId,
+        kind: "review_topic",
+        text: "İyonik bağları tekrar et.",
+        completed_at: body.completed ? now : null,
+      });
     }
   }
 
@@ -367,6 +388,17 @@ export class MockApi {
         return json(rows);
       case "GET /dashboard/students/elif":
         return json(rows[0]);
+      case "GET /teacher/courses":
+        return json<Schema["TeacherCourse"][]>([
+          {
+            id: "kimya-10",
+            name: "Kimya 10",
+            subject: chemistry,
+            classes: [{ id: "10-a", name: "10-A" }],
+          },
+        ]);
+      case "GET /teacher/quiz-assignments":
+        return json<Schema["QuizAssignmentSummary"][]>([]);
     }
     if (!administrator) return;
     switch (call) {

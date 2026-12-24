@@ -130,3 +130,246 @@ test("network errors can be retried without inventing a plan", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
   await screen.findByText("Kimyasal bağlar");
 });
+
+test("v2 study plan supports course badges, step checkboxes, live adherence, hour cap, teacher notes, deferred backlog and week history", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const patchCalls: { url: string; body: unknown }[] = [];
+  const capCalls: unknown[] = [];
+  const v2Plan = {
+    week_start: "2026-12-28",
+    grades_read_at: "2026-12-27T22:30:00Z",
+    created_at: "2026-12-28T03:00:00Z",
+    status: "ready",
+    plan_mode: "remediation",
+    weekly_hour_cap: 10,
+    adherence_rate: 0,
+    notes: [
+      {
+        id: "n1",
+        teacher_id: "t1",
+        teacher_name: "Murat Ercan",
+        course_id: "chem",
+        week_start: "2026-12-28",
+        note_text: "İyonik bağ örneklerine odaklan.",
+        created_at: "2026-12-28T09:00:00Z",
+      },
+    ],
+    items: [
+      {
+        topic: { id: "a", name: "Kimyasal bağlar" },
+        course_id: "chem",
+        reason: "below_threshold",
+        success_rate: 45,
+        class_average: null,
+        hours: 2,
+        is_deferred: false,
+        steps: [
+          {
+            id: "step-1",
+            kind: "review_topic",
+            text: "İyonik bağları tekrar et.",
+            completed_at: null,
+          },
+          {
+            id: "step-2",
+            kind: "practice_questions",
+            text: "İki örnek çöz.",
+            completed_at: null,
+          },
+        ],
+      },
+      {
+        topic: { id: "def", name: "Karışımlar" },
+        course_id: "chem",
+        reason: "below_threshold",
+        success_rate: 52,
+        class_average: null,
+        hours: 3,
+        is_deferred: true,
+        steps: [
+          {
+            id: "step-def",
+            kind: "review_topic",
+            text: "Karışımları özetle.",
+            completed_at: null,
+          },
+        ],
+      },
+    ],
+  };
+  const pastPlan = {
+    ...v2Plan,
+    week_start: "2026-12-21",
+    adherence_rate: 100,
+    notes: [],
+    items: [
+      {
+        topic: { id: "old", name: "Mol Kavramı" },
+        course_id: "chem",
+        reason: "below_threshold",
+        success_rate: 40,
+        class_average: null,
+        hours: 2,
+        is_deferred: false,
+        steps: [
+          {
+            id: "step-old",
+            kind: "review_topic",
+            text: "Mol özetini oku.",
+            completed_at: "2026-12-22T10:00:00Z",
+          },
+        ],
+      },
+    ],
+  };
+
+  const fetch = vi.fn(async (r: Request) => {
+    const url = new URL(r.url);
+    if (url.pathname.endsWith("/refresh"))
+      return Response.json({
+        access_token: "token",
+        token_type: "bearer",
+        expires_in: 900,
+      });
+    if (url.pathname.endsWith("/me"))
+      return Response.json({
+        id: "1",
+        portal_id: "mock",
+        role: "student",
+        full_name: "Elif",
+      });
+    if (url.pathname.endsWith("/courses"))
+      return Response.json([{ id: "chem", name: "Kimya 10", subject: { id: "s", name: "Kimya" } }]);
+    if (url.pathname.endsWith("/study-plans/current")) return Response.json(v2Plan);
+    if (url.pathname.endsWith("/study-plans") && r.method === "GET") {
+      return Response.json({ items: [v2Plan, pastPlan], next_cursor: null });
+    }
+    if (url.pathname.includes("/study-plans/steps/") && r.method === "PATCH") {
+      const body = (await r.json()) as { completed: boolean };
+      patchCalls.push({ url: url.pathname, body });
+      return Response.json({
+        id: "step-1",
+        kind: "review_topic",
+        text: "İyonik bağları tekrar et.",
+        completed_at: body.completed ? "2026-12-28T11:00:00Z" : null,
+      });
+    }
+    if (url.pathname.endsWith("/me/study-preferences") && r.method === "PUT") {
+      const body = (await r.json()) as { weekly_hour_cap: number };
+      capCalls.push(body);
+      return Response.json(body);
+    }
+    throw new Error("Unexpected: " + url.pathname);
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/ogrenci/calisma-plani"]}>
+      <App fetch={fetch} />
+    </MemoryRouter>,
+  );
+
+  // Course badge, teacher note, active hours (2 saat — excludes 3h deferred topic).
+  await screen.findByText("Murat Ercan");
+  await screen.findByText("İyonik bağ örneklerine odaklan.");
+  expect(screen.getAllByText("Kimya 10").length).toBeGreaterThan(0);
+  expect(screen.getByText(/1 konu · 2 saat/)).toBeTruthy();
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
+
+  // Toggle first step checkbox -> live adherence jumps from 0% to 50%.
+  const checkbox = screen.getByRole("checkbox", { name: /İyonik bağları/ });
+  await userEvent.click(checkbox);
+  expect(patchCalls).toEqual([
+    { url: "/api/v1/study-plans/steps/step-1", body: { completed: true } },
+  ]);
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+
+  // Update weekly hour cap to 14h.
+  await userEvent.selectOptions(screen.getByLabelText(/Haftalık süre hedefi/), "14");
+  await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+  await screen.findByText(/Haftalık süre hedefi kaydedildi/);
+  expect(capCalls).toEqual([{ weekly_hour_cap: 14 }]);
+
+  // Expand deferred backlog.
+  await userEvent.click(screen.getByRole("button", { name: "Göster" }));
+  await screen.findByText("Karışımlar");
+
+  // Switch to past weeks and view previous week's plan.
+  await userEvent.click(screen.getByRole("tab", { name: "Önceki haftalar" }));
+  await screen.findByText("Mol Kavramı");
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
+});
+
+test("maintenance mode renders review topics even when status is no_weak_topics", async () => {
+  mount(() =>
+    Response.json({
+      ...plan,
+      status: "no_weak_topics",
+      plan_mode: "maintenance",
+      items: [
+        {
+          topic: { id: "m1", name: "Atom Modelleri" },
+          course_id: "chem",
+          reason: "maintenance",
+          success_rate: 88,
+          class_average: null,
+          hours: 2,
+          is_deferred: false,
+          steps: [
+            {
+              id: "ms1",
+              kind: "review_topic",
+              text: "Atom modellerini gözden geçir.",
+              completed_at: null,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+
+  await screen.findByText("Atom Modelleri");
+  expect(screen.getAllByText("Pekiştirme modu").length).toBeGreaterThan(0);
+  expect(screen.getByText("Pekiştirme tekrarı")).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+});
+
+test("history load error keeps week tabs visible and allows retry", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  let historyRuns = 0;
+  const fetch = vi.fn(async (r: Request) => {
+    const url = new URL(r.url);
+    if (url.pathname.endsWith("/refresh"))
+      return Response.json({
+        access_token: "token",
+        token_type: "bearer",
+        expires_in: 900,
+      });
+    if (url.pathname.endsWith("/me"))
+      return Response.json({
+        id: "1",
+        portal_id: "mock",
+        role: "student",
+        full_name: "Elif",
+      });
+    if (url.pathname.endsWith("/courses")) return Response.json([]);
+    if (url.pathname.endsWith("/study-plans/current")) return Response.json(plan);
+    if (url.pathname.endsWith("/study-plans")) {
+      if (historyRuns++ === 0) return new Response(null, { status: 500 });
+      return Response.json({ items: [plan], next_cursor: null });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  render(
+    <MemoryRouter initialEntries={["/ogrenci/calisma-plani"]}>
+      <App fetch={fetch} />
+    </MemoryRouter>,
+  );
+
+  await screen.findByText("Kimyasal bağlar");
+  await userEvent.click(screen.getByRole("tab", { name: "Önceki haftalar" }));
+  await screen.findByText(/Geçmiş planlar yüklenemedi/);
+  expect(screen.getByRole("tab", { name: "Bu hafta" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
+  await screen.findByText("Kimyasal bağlar");
+});

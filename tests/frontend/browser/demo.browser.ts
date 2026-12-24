@@ -94,7 +94,7 @@ const plan = {
       success_rate: 45,
       class_average: null,
       hours: 2,
-      steps: [{ kind: "review_topic", text: "Mol ve Avogadro sayısını tekrar et." }],
+      steps: [{ id: "step-1", kind: "review_topic", text: "Mol ve Avogadro sayısını tekrar et." }],
     },
   ],
 };
@@ -301,14 +301,12 @@ test.describe("demo screens that are not built yet", () => {
   test.beforeEach(async ({ page }) => fakeApi(page));
 
   test("act 2: the teacher can upload a source for the students (#195)", async ({ page }) => {
-    test.fail(true, "#195: the teacher pages are not built yet");
     await login(page, "OGT-2001");
     // "Kaynak Yükle" in the HTML prototype of the package.
     await expect(page.getByText(/kaynak yükle/i).first()).toBeVisible({ timeout: 3000 });
   });
 
   test("act 2: the teacher can write a study plan note (#195)", async ({ page }) => {
-    test.fail(true, "#195: the plan note is not built yet");
     await login(page, "OGT-2001");
     await page.getByRole("button", { name: /Elif Aksoy/ }).click();
     // "Çalışma Planına Not Ekle" in the HTML prototype of the package.
@@ -316,7 +314,6 @@ test.describe("demo screens that are not built yet", () => {
   });
 
   test("act 3: a plan step can be ticked (#195)", async ({ page }) => {
-    test.fail(true, "#195: ticking a plan step is not built yet");
     await login(page, "OGR-1001");
     await page.goto("/ogrenci/calisma-plani");
     await expect(page.getByRole("checkbox", { name: /Mol ve Avogadro/ })).toBeVisible({

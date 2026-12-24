@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
-import { tr } from "../i18n/tr";
-import { Icon } from "../components/Icon";
 import { AccessCodeDialog, type CodeTarget } from "../components/AccessCodeDialog";
+import { Icon } from "../components/Icon";
+import { tr } from "../i18n/tr";
+import { MentorSection, type MentorModal } from "./mentor/MentorSection";
 
 type Student = components["schemas"]["StudentPerformance"];
 const copy = tr.dashboard;
@@ -61,10 +62,12 @@ function Detail({
   id,
   subject,
   back,
+  onAddNote,
 }: {
   id: string;
   subject: string;
   back: () => void;
+  onAddNote?: (studentId: string) => void;
 }) {
   const { api } = useAuth();
   const [data, setData] = useState<Student>();
@@ -117,10 +120,21 @@ function Detail({
         </p>
       ) : data ? (
         <>
-          <h2 className="my-4 text-xl font-bold">
-            {data.student.full_name} ·{" "}
-            {data.student.class_name || copy.unclassified}
-          </h2>
+          <div className="my-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">
+              {data.student.full_name} ·{" "}
+              {data.student.class_name || copy.unclassified}
+            </h2>
+            {onAddNote && (
+              <button
+                type="button"
+                className="min-h-11 rounded-lg border border-(--border) bg-(--canvas) px-4 text-sm font-semibold hover:bg-(--soft)"
+                onClick={() => onAddNote(data.student.id)}
+              >
+                {tr.mentor.planNoteBtn}
+              </button>
+            )}
+          </div>
           <Topics
             topics={data.topics.filter(
               (t) => !subject || t.subject.id === subject,
@@ -142,8 +156,22 @@ export function DashboardPage() {
   const [group, setGroup] = useState("");
   const [filter, setFilter] = useState("");
   const [active, setActive] = useState("");
+  const [mentorModal, setMentorModal] = useState<MentorModal>(null);
   const [codes, setCodes] = useState<CodeTarget>();
   const returnTo = useRef("");
+  function openMentor(next: Exclude<MentorModal, null>) {
+    setCodes(undefined);
+    setMentorModal(next);
+  }
+  function openCodes(target: CodeTarget) {
+    setMentorModal(null);
+    setCodes(target);
+  }
+  function selectStudent(nextId: string) {
+    setMentorModal(null);
+    setCodes(undefined);
+    setActive(nextId);
+  }
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -205,6 +233,15 @@ export function DashboardPage() {
     .filter((row) => teacher || !filter || row.topics.length);
   return (
     <div className="register mt-10 grid min-w-0 items-start gap-9 wrap-anywhere">
+      {teacher && (
+        <MentorSection
+          students={students}
+          modal={codes ? null : mentorModal}
+          hideToolbar={Boolean(active)}
+          onOpen={openMentor}
+          onClose={() => setMentorModal(null)}
+        />
+      )}
       {codes && (
         <AccessCodeDialog target={codes} onClose={() => setCodes(undefined)} />
       )}
@@ -212,7 +249,12 @@ export function DashboardPage() {
         <Detail
           id={active}
           subject={subject ?? ""}
-          back={() => setActive("")}
+          back={() => selectStudent("")}
+          onAddNote={
+            teacher
+              ? (studentId) => openMentor({ kind: "note", studentId })
+              : undefined
+          }
         />
       )}
       {!active && (
@@ -261,7 +303,7 @@ export function DashboardPage() {
                 className="choice self-end"
                 disabled={!members.length}
                 onClick={() =>
-                  setCodes({
+                  openCodes({
                     kind: "group",
                     ids: members.map((row) => row.student.id),
                     name: group || tr.accessCodes.allStudents,
@@ -305,7 +347,7 @@ export function DashboardPage() {
                         }}
                         onClick={() => {
                           returnTo.current = student.id;
-                          setActive(student.id);
+                          selectStudent(student.id);
                         }}
                       >
                         {student.full_name}{" "}
@@ -320,7 +362,7 @@ export function DashboardPage() {
                         className="text-button min-h-11 text-sm"
                         aria-describedby={"student-" + student.id}
                         onClick={() =>
-                          setCodes({
+                          openCodes({
                             kind: "user",
                             id: student.id,
                             name: student.full_name,
