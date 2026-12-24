@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../frontend/src/App";
 import {
+  blobToBase64,
   createCapacitorFileBridge,
   NativeFileOpenError,
   SUMMARY_CACHE_DIR,
@@ -204,4 +205,92 @@ test("MOB-07 UI: opening a ready summary on mobile uses native file opener and s
   await userEvent.click(screen.getByRole("link", { name: "Hesabım" }));
   await userEvent.click(await screen.findByRole("button", { name: "Çıkış yap" }));
   expect(clearSummaryCache).toHaveBeenCalledTimes(1);
+});
+
+function openTokenAnalytics(files: NativeFileBridge, csv: () => Promise<Response>) {
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const fetch = vi.fn(async (req: Request) => {
+    const url = new URL(req.url);
+    if (url.pathname.endsWith("/auth/refresh"))
+      return Response.json({
+        access_token: "mobile-access",
+        refresh_token: "rt-2",
+        token_type: "bearer",
+        expires_in: 900,
+      });
+    if (url.pathname.endsWith("/me"))
+      return Response.json({
+        id: "a1",
+        portal_id: "YON-3001",
+        role: "administrator",
+        full_name: "Test",
+      });
+    if (url.searchParams.get("format") === "csv") return csv();
+    // The report itself is not needed for the CSV button.
+    return new Response(null, { status: 503 });
+  });
+  return render(
+    <MemoryRouter initialEntries={["/yonetici/token-analitigi"]}>
+      <App fetch={fetch} mobile={createFakeRuntime(files)} />
+    </MemoryRouter>,
+  );
+}
+
+const csvResponse = async () =>
+  new Response("\ufeffÖğrenci\n", { headers: { "Content-Type": "text/csv" } });
+
+test("CSV indir on mobile opens the file with the native file opener (FR-34)", async () => {
+  const writeFile = vi.fn(async () => ({ uri: "file:///cache/summaries/token.csv" }));
+  const open = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    // The Android plugin rejects with this code and message when no application opens CSV.
+    .mockRejectedValueOnce(Object.assign(new Error("Activity not found: x"), { code: "8" }));
+  const files = createCapacitorFileBridge({ writeFile, open, rmdir: vi.fn(async () => {}) });
+  openTokenAnalytics(files, csvResponse);
+
+  const button = await screen.findByRole("button", { name: "CSV indir" }, { timeout: 5000 });
+  await userEvent.click(button);
+  await vi.waitFor(() =>
+    expect(open).toHaveBeenCalledWith({
+      filePath: "file:///cache/summaries/token.csv",
+      contentType: "text/csv",
+    }),
+  );
+  expect(writeFile).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: expect.stringMatching(/^summaries\/token-analitigi-.*\.csv$/),
+      data: await blobToBase64(await (await csvResponse()).blob()),
+    }),
+  );
+  expect(screen.queryByText(/^CSV dosyası/)).toBeNull();
+
+  await userEvent.click(button);
+  await screen.findByText(/CSV dosyası açılamadı\. .*Google E-Tablolar/);
+});
+
+test("a CSV that arrives after the page closed does not open", async () => {
+  let send!: (response: Response) => void;
+  const csv = vi.fn(() => new Promise<Response>((resolve) => (send = resolve)));
+  const openDownloadedFile = vi.fn(async () => {});
+  const { unmount } = openTokenAnalytics(
+    { openSummaryPdf: vi.fn(async () => {}), openDownloadedFile, clearSummaryCache: vi.fn(async () => {}) },
+    csv,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "CSV indir" }, { timeout: 5000 }),
+  );
+  await vi.waitFor(() => expect(csv).toHaveBeenCalled());
+  unmount();
+  send(await csvResponse());
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  expect(openDownloadedFile).not.toHaveBeenCalled();
 });

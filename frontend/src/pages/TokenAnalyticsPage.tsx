@@ -1,6 +1,6 @@
 // UI-10 AI Token Analitiği (#194; FR-34, FR-07, NFR-15). Layout from the Stitch design of
 // the product package; the teacher view and the table view from its HTML prototype.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -14,6 +14,7 @@ import {
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
+import { NativeFileOpenError } from "../mobile/files";
 
 type Report = components["schemas"]["TokenAnalyticsReport"];
 type Purpose = Report["by_purpose"][number]["purpose"];
@@ -95,7 +96,7 @@ function Select({
 }
 
 export function TokenAnalyticsPage() {
-  const { api, session } = useAuth();
+  const { api, session, mobile } = useAuth();
   const [preset, setPreset] = useState<Preset>("days30");
   const [query, setQuery] = useState<Query>(() => presetPeriod("days30"));
   const [draft, setDraft] = useState({ from: query.from, to: query.to });
@@ -105,7 +106,10 @@ export function TokenAnalyticsPage() {
   const [attempt, setAttempt] = useState(0);
   const [tables, setTables] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: "tokens", up: false });
-  const [csvFailed, setCsvFailed] = useState(false);
+  const [csvError, setCsvError] = useState("");
+  // A CSV that arrives after the page closed or after the log out must not open.
+  const csvRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => csvRequest.current?.abort(), []);
   // Filter options from every report of this role, so a filter does not hide the others.
   const [options, setOptions] = useState({
     classes: new Map<string, string>(),
@@ -156,14 +160,28 @@ export function TokenAnalyticsPage() {
     }
   }
   async function download() {
-    setCsvFailed(false);
+    setCsvError("");
+    csvRequest.current?.abort();
+    csvRequest.current = new AbortController();
+    const { signal } = csvRequest.current;
     const { data } = await api.client
-      .GET(URL_PATH, { params: { query: { ...query, format: "csv" } }, parseAs: "blob" })
+      .GET(URL_PATH, { params: { query: { ...query, format: "csv" } }, parseAs: "blob", signal })
       .catch(() => ({ data: undefined }));
-    if (!data) return setCsvFailed(true);
+    if (signal.aborted) return;
+    if (!data) return setCsvError(copy.csvError);
+    const fileName = `token-analitigi-${query.from}-${query.to}.csv`;
+    if (mobile.files) {
+      // The WebView of the phone cannot save a file from a link.
+      try {
+        await mobile.files.openDownloadedFile(fileName, "text/csv", data as Blob);
+      } catch (error) {
+        setCsvError(error instanceof NativeFileOpenError ? copy.csvOpenError : copy.csvError);
+      }
+      return;
+    }
     const link = document.createElement("a");
     link.href = URL.createObjectURL(data as Blob);
-    link.download = `token-analitigi-${query.from}-${query.to}.csv`;
+    link.download = fileName;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href));
   }
@@ -219,9 +237,9 @@ export function TokenAnalyticsPage() {
           {copy.csv}
         </button>
       </div>
-      {csvFailed && (
+      {csvError && (
         <p className="mt-2 text-(--error)" role="alert">
-          {copy.csvError}
+          {csvError}
         </p>
       )}
 
