@@ -1,5 +1,5 @@
 import { useMaterialRequest } from "./useMaterialRequest";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { components } from "../api/generated/schema";
 import { useAuth } from "../app/auth-context";
 import { tr } from "../i18n/tr";
@@ -7,8 +7,8 @@ import { tr } from "../i18n/tr";
 type Schema = components["schemas"];
 const copy = tr.materials;
 
-import { RichText } from "../components/StudyTools";
 import { Citation } from "../components/Citation";
+const StudyMarkdown = lazy(() => import("../components/StudyMarkdown"));
 
 export function QuizPanel({ id, close }: { id: string; close: () => void }) {
   const { api } = useAuth();
@@ -102,7 +102,7 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
       ) : !quiz ? (
         <p role="status">{copy.loading}</p>
       ) : (
-        <>
+        <Suspense fallback={<p role="status">{copy.loading}</p>}>
           {result ? (
             <div
               className="grid gap-2 rounded-xl bg-(--soft) p-5"
@@ -174,7 +174,7 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
                         {tr.studyUI.difficulty[q.difficulty]}
                       </span>
                     )}
-                    <RichText text={q.text} />
+                    <StudyMarkdown text={q.text} />
                   </legend>
                   {q.options.map((option) => (
                     <label
@@ -194,7 +194,7 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
                           setAnswers({ ...answers, [q.id]: option.id })
                         }
                       />
-                      <RichText text={option.text} />
+                      <StudyMarkdown text={option.text} />
                     </label>
                   ))}
                 </fieldset>
@@ -231,7 +231,7 @@ export function QuizPanel({ id, close }: { id: string; close: () => void }) {
               </button>
             </div>
           )}
-        </>
+        </Suspense>
       )}
     </section>
   );

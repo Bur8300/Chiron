@@ -34,6 +34,24 @@ Type checking, lint and build passed. All 83 unit tests and 23 browser tests pas
 The browser suite used simulated API responses. Axe checked the selected WCAG A and AA rules.
 Viewport changes simulate layout changes. They do not exercise native orientation events.
 
+## Quiz input on 24 December 2026
+
+Codex prepared this follow-up for #106 on main at `0df3d62`. Human review is pending.
+The [Android CI run](https://github.com/Bur8300/Chiron/actions/runs/51625430513/job/159571397876)
+recorded four taps but only three answers. The second answer was blank.
+The trace shows that the question renderer loaded during the second tap.
+Eight local runs on `581d1c2` passed without the patch. The trace suggests a timing issue.
+
+The [loading test](../../tests/frontend/QuizLoading.test.tsx) holds the renderer until the test releases it.
+Before the change, the radio buttons appeared while the renderer was still loading.
+The [quiz panel](../../frontend/src/pages/QuizPanel.tsx) now shows one loading message until the questions and options can appear together.
+The [phone test](../../tests/mobile/browser/student.browser.ts) checks each selection before the next tap.
+It still checks the score, the blank answer and the submitted data.
+
+On the patched branch, 156 frontend tests, 38 browser tests and 13 Android browser tests passed.
+The Android quiz test passed eight more runs. All five Docker scenarios passed with a simulated EVREN service.
+These results do not verify a physical phone.
+
 ## Remaining device checks
 
 Use the builds from [#78](https://github.com/Bur8300/Chiron/issues/78) and the mock school.

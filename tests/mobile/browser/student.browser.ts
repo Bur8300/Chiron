@@ -111,8 +111,11 @@ test("student creates a quiz, submits it and sees the result", async ({
   // Four correct answers. The last question stays blank.
   const questions = page.getByRole("group");
   await expect(questions).toHaveCount(5);
-  for (let i = 0; i < 4; i++)
-    await questions.nth(i).getByLabel("Avogadro sabiti").tap();
+  for (let i = 0; i < 4; i++) {
+    const answer = questions.nth(i).getByLabel("Avogadro sabiti");
+    await answer.tap();
+    await expect(answer).toBeChecked();
+  }
   await expect(page.getByText("Yanıtlanan · 4/5")).toBeVisible();
   await expectFitsPhone(page);
   await page.getByRole("button", { name: "Sınavı gönder" }).tap();
