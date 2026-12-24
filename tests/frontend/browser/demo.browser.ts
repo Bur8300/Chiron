@@ -257,7 +257,7 @@ for (const width of [1360, 360]) {
         .first()
         .check();
     await page.getByRole("button", { name: "Sınavı gönder" }).click();
-    await expect(page.getByText(/Puanın/)).toBeVisible();
+    await expect(page.getByText(/Puanın/)).toBeInViewport();
     await expect(page.getByText("%80")).toBeVisible();
     await fitsAndIsAccessible(page, width);
 
@@ -273,6 +273,16 @@ for (const width of [1360, 360]) {
     await expect(table.getByText("Elif Aksoy")).toBeVisible();
     await expect(table.getByText("%45")).toBeVisible();
     await fitsAndIsAccessible(page, width);
+    // The browser Back button returns from the detail to the list. Forward opens it again.
+    const back = page.getByRole("button", { name: "Listeye dön" });
+    await table.getByRole("button", { name: /Elif Aksoy/ }).click();
+    await expect(back).toBeFocused();
+    await page.goBack();
+    await expect(table.getByRole("button", { name: /Elif Aksoy/ })).toBeFocused();
+    await page.goForward();
+    await back.click();
+    await expect(table.getByRole("button", { name: /Elif Aksoy/ })).toBeFocused();
+    await expect(page).toHaveURL(/ogretmen\/ogrenciler$/);
 
     if (width === 360) await page.getByRole("button", { name: "Menüyü aç" }).click();
     await page

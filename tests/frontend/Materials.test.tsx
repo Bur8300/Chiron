@@ -133,7 +133,8 @@ test("submit once with blanks, display topic scores and open a passage", async (
   await userEvent.click(await screen.findByText("Sınavı çöz"));
   await userEvent.click(await screen.findByLabelText("A0"));
   await userEvent.click(screen.getByText("Sınavı gönder"));
-  await screen.findByText(/%20/);
+  // The score is above the questions, so the page moves to it.
+  expect(document.activeElement).toBe(await screen.findByRole("heading", { name: /%20/ }));
   expect(body).toEqual({ answers: [{ question_id: "0", option_id: "x" }] });
   expect(screen.getAllByText("Doğru")).toHaveLength(1);
   expect(screen.getAllByText("Yanlış")).toHaveLength(4);

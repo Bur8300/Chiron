@@ -410,6 +410,8 @@ export const tr = {
     error: "Veriler alınamadı.",
     retry: "Tekrar dene",
     csvError: "CSV dosyası indirilemedi.",
+    csvOpenError:
+      "CSV dosyası açılamadı. Cihazında Google E-Tablolar gibi CSV açabilen bir uygulama olmalı.",
   },
   qa: {
     limit: "Aylık token sınırına ulaştın.",

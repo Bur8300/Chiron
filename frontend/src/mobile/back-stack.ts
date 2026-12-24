@@ -1,6 +1,6 @@
 /**
- * LIFO registry for dismissible overlays (navigation drawer, confirmation dialogs,
- * passage viewer) so the Android hardware back button closes them before navigating
+ * LIFO registry for dismissible views (navigation drawer, confirmation dialogs,
+ * passage viewer, student detail) so the Android hardware back button closes them before navigating
  * (docs/design/mobile.md section 4.8).
  */
 export type BackDismissHandler = () => boolean;

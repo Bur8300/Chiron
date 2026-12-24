@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -8,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../frontend/src/App";
+import { runBackHandlers } from "../../frontend/src/mobile/back-stack";
 
 const chem = { id: "c", name: "Kimya" };
 const math = { id: "m", name: "Matematik" };
@@ -112,6 +114,49 @@ test("subject filters grades only, class filters both, detail preserves filters"
   expect(
     (screen.getByRole("combobox", { name: "Ders" }) as HTMLSelectElement).value,
   ).toBe("c");
+});
+test.each(["teacher", "administrator"])(
+  "the back button returns the %s from the detail to the same student (FR-41)",
+  async (role) => {
+    mount(role);
+    await userEvent.click(await screen.findByRole("button", { name: /Örnek Bir/ }));
+    expect(document.activeElement).toBe(
+      await screen.findByRole("button", { name: "Listeye dön" }),
+    );
+    // Two fast presses go back only one step.
+    act(() => {
+      expect(runBackHandlers()).toBe(true);
+      expect(runBackHandlers()).toBe(true);
+    });
+    const student = await screen.findByRole("button", { name: /Örnek Bir/ });
+    expect(screen.queryByRole("button", { name: "Listeye dön" })).toBeNull();
+    expect(document.activeElement).toBe(student);
+    // The list has nothing to close.
+    expect(runBackHandlers()).toBe(false);
+  },
+);
+test("two fast taps on a student open the detail only one time", async () => {
+  mount("teacher");
+  const student = await screen.findByRole("button", { name: /Örnek Bir/ });
+  // Both taps arrive before the page shows the detail.
+  act(() => {
+    student.click();
+    student.click();
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Listeye dön" }));
+  await screen.findByRole("button", { name: /Örnek Bir/ });
+  expect(screen.queryByRole("button", { name: "Listeye dön" })).toBeNull();
+});
+test("the back button closes an open dialog before the detail", async () => {
+  mount("teacher");
+  await userEvent.click(await screen.findByRole("button", { name: /Örnek Bir/ }));
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Çalışma planına not ekle" }),
+  );
+  await screen.findByRole("dialog");
+  act(() => expect(runBackHandlers()).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  screen.getByRole("button", { name: "Listeye dön" });
 });
 test("unassigned detail does not fall back to a cached grade", async () => {
   mount("teacher", (url) =>

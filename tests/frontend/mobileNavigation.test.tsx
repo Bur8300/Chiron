@@ -216,3 +216,40 @@ test("Android WebView older than Chrome 111 shows Turkish update warning", async
     await screen.findByText(/Android System WebView \(Chrome 111 veya üzeri\)/),
   ).toBeTruthy();
 });
+
+test("the phone back button returns from the student detail to the list (FR-41)", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const harness = createInteractiveRuntime({ initialToken: "rt-1" });
+  const row = {
+    student: { id: "1", full_name: "Örnek Bir", class_name: "10-A" },
+    assigned_quiz_average: null,
+    topics: [],
+  };
+  const common = studentFetch();
+  const fetch = vi.fn(async (req: Request) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/api/v1/me")
+      return Response.json({
+        id: "t1",
+        portal_id: "OGT-2001",
+        role: "teacher",
+        full_name: "Murat Ercan",
+        subject: { id: "c", name: "Kimya" },
+      });
+    if (path === "/api/v1/dashboard/students") return Response.json([row]);
+    if (path === "/api/v1/dashboard/students/1") return Response.json(row);
+    return common(req);
+  });
+  render(
+    <MemoryRouter initialEntries={["/ogretmen/ogrenciler"]}>
+      <App fetch={fetch} mobile={harness.runtime} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: /Örnek Bir/ }));
+  await screen.findByRole("button", { name: "Listeye dön" });
+  harness.pressBack();
+  await screen.findByRole("button", { name: /Örnek Bir/ });
+  expect(harness.minimizeApp).not.toHaveBeenCalled();
+  harness.pressBack();
+  expect(harness.minimizeApp).toHaveBeenCalledTimes(1);
+});

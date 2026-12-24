@@ -19,6 +19,7 @@ Each student row shows the topic names, rates and bars on the same 0 to 100 scal
 The printed percentage provides the same information as the bar.
 Selecting a name requests the student detail from the API.
 A denied request shows an access message. The page does not use cached grades for that detail.
+The open detail is a step in the browser history. The Back button of the browser and the back button of the phone return to the list (FR-41).
 Returning to the list keeps the filters and restores keyboard focus to the student.
 Each topic rate has a trend arrow (`↑`, `↓` or `→`) when the API gives a trend.
 A text for screen readers says the same thing. A topic without a trend has no arrow.
@@ -39,6 +40,7 @@ The teacher view and the table view follow the HTML prototype of the same packag
 - **Charts:** daily tokens stacked by course, the purpose split in percent, and the average per class with the school average as a dashed line. The administrator also sees classes, not courses: a class average and the school average both cover all courses, so the line is a fair comparison (review of #210).
 - **Accessibility (NFR-15):** the charts are hidden from screen readers. "Tablo görünümü" gives the same data as tables. The quota badge shows the percentage and, at ≥80%, the text "Sınıra yakın". The student table scrolls inside its own keyboard-reachable region on small screens.
 - **CSV:** the page downloads the CSV with the current filters through the authenticated API client.
+  The phone application saves the file in its cache and opens it with an application of the phone. The application deletes the file on log out. If the file does not open, the page shows a message.
 - **With `role=teacher`:** the quota card and the quota column show the usage of the teachers, because a teacher has the same monthly limit as a student (#215, decision 3). The comparison chart is hidden, because it compares classes and teachers have no class.
 - The page is loaded on demand, because Recharts is large. Students do not load it.
 
