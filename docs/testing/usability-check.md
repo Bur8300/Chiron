@@ -1,8 +1,8 @@
 # Usability and accessibility check
 
 Abdullah Faruk Özbek owns [#90](https://github.com/Bur8300/Chiron/issues/90) and Hasan Yalçın Arıkanoğlu owns [#91](https://github.com/Bur8300/Chiron/issues/91) for T-10, WBS-10.4.
-This document records three checks: local browser snapshots on 19 December 2026 (`858846d`), a live 15-page accessibility audit on 24 December 2026 (`52a2fb9`), and five student SUS sessions on 24 December 2026 (`3e6cfab`).
-The unrounded SUS mean across five students is **85.0**, which meets NFR-14 (`>= 70`) and Deliverable D-03.
+This document records three checks: local browser snapshots on 19 December 2026 (`858846d`), a live 15-page accessibility audit on 24 December 2026 (`52a2fb9`), and six student SUS sessions on 24 December 2026 (`3e6cfab`).
+The unrounded SUS mean across six students is **86.67** (`520.0 / 6`), which meets NFR-14 (`>= 70`) and Deliverable D-03.
 
 The [Project Plan](../ProjectPlan.md) and [Requirements Specification](../RequirementsSpec.md)
 define NFR-11 to NFR-15. See the [phone layouts](../design/phone-layouts.md).
@@ -47,7 +47,7 @@ DESIGN_AUDIT=1 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/google-chrome npm ru
 |---|---|
 | NFR-11 | The headings above are Turkish. Live generated content still needs evaluation. |
 | NFR-12 and NFR-13 | The browser tests checked navigation and horizontal overflow. Observe independent student use in the sessions. |
-| NFR-14 | The Lighthouse scores do not measure SUS. Completed in the 24 December 2026 student sessions below (**SUS mean 85.0**, `n = 5`). |
+| NFR-14 | The Lighthouse scores do not measure SUS. Completed in the 24 December 2026 student sessions below (**SUS mean 86.67**, `n = 6`). |
 | NFR-15 | Automated checks covered the menu, Escape, skip link, validation focus and dashboard details; a live 15-page keyboard/ARIA walkthrough ran on 24 December 2026 (`52a2fb9`, recorded below). |
 
 ### Manual walkthrough
@@ -83,10 +83,10 @@ Do not count browser checks as student sessions.
 
 | Evidence | Status |
 |---|---|
-| Build, session date and device types | Cloud Run deployment at `3e6cfab`, 24 December 2026; 3 mobile phones and 2 computers (1 PC, 1 MacBook) |
-| Student count and completed questionnaires | 5 students, 5 complete 10-item Turkish SUS questionnaires (individual responses kept outside the repository) |
-| SUS score and comparison with NFR-14 | Unrounded mean **85.0** (range **80.0–90.0**, all 5 scores above 70); **Passed** vs. NFR-14 (`>= 70`) and D-03 |
-| Tasks that needed help and observed barriers | All 5 students completed the 5 tasks without blocking errors. One participant noted that Chiron does not answer questions outside the uploaded book, which matches the source-grounded refusal requirement (FR-19, NFR-07) and highlights the value of keeping that scope clear in the UI. |
+| Build, session date and device types | Cloud Run deployment at `3e6cfab`, 24 December 2026; 4 mobile phones and 2 computers (1 PC, 1 MacBook) |
+| Student count and completed questionnaires | 6 students, 6 complete 10-item Turkish SUS questionnaires (individual responses kept outside the repository) |
+| SUS score and comparison with NFR-14 | Unrounded mean **86.67** (`520.0 / 6`; range **80.0–95.0**, all 6 scores above 70); **Passed** vs. NFR-14 (`>= 70`) and D-03 |
+| Tasks that needed help and observed barriers | All 6 students completed the 5 tasks without blocking errors. One participant noted that Chiron does not answer questions outside the uploaded book, which matches the source-grounded refusal requirement (FR-19, NFR-07) and highlights the value of keeping that scope clear in the UI. |
 | Corrections and retest results | Real-device mobile layout fixes (`#254`) and quiz option loading stability (`#255`) merged before the student sessions; `/api/v1/me/token-usage` merged in `#253`. Three non-blocking accessibility observations from the 24 December live audit are recorded below. |
 
 ## Live accessibility check on 24 December 2026 (`52a2fb9`)
